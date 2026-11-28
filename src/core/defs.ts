@@ -1,0 +1,170 @@
+import { Big, hyper, norm, num, pow10 } from './big';
+
+export type BType =
+  | 'well' | 'gate' | 'merge' | 'bigx' | 'smallx' | 'splitter' | 'generator'
+  | 'iterator' | 'bottle' | 'burner' | 'accel' | 'digitcopy' | 'fullcopy' | 'diag';
+
+export type PortKind = 'm' | 'r';
+// 方向：0=東 1=南 2=西 3=北（格子の y は南向きに増える）
+export type Dir = 0 | 1 | 2 | 3;
+export const DX = [1, 0, -1, 0];
+export const DY = [0, 1, 0, -1];
+export const DIR_NAME = ['東', '南', '西', '北'];
+
+export interface PortDef {
+  lx: number;
+  ly: number;
+  dir: Dir;
+  io: 'in' | 'out';
+  kind: PortKind;
+}
+
+export interface BDef {
+  name: string;
+  en: string; // 英語名（i18n 用）
+  size: 1 | 2;
+  build: number;
+  upkeep: number;
+  desc: string;
+  ports: PortDef[];
+  color: number;
+  fixed?: boolean;
+  generates?: boolean;
+  maxCount?: number;
+}
+
+const inW = (lx = 0, ly = 0): PortDef => ({ lx, ly, dir: 2, io: 'in', kind: 'm' });
+const outE = (lx = 0, ly = 0): PortDef => ({ lx, ly, dir: 0, io: 'out', kind: 'm' });
+
+export const DEFS: Record<BType, BDef> = {
+  well: { name: '特異点', en: 'Singularity', size: 1, build: 0, upkeep: 0, desc: '虚無の穴から物質が湧く。累計 x を出力する。', ports: [outE()], color: 0x9a7cff, fixed: true },
+  gate: { name: '具現化装置', en: 'Materializer', size: 1, build: 0, upkeep: 0, desc: '世界への出口。届いた物質の級に応じて反物質を生む。', ports: [inW()], color: 0xffb347, fixed: true, generates: true },
+  merge: { name: '収束結節', en: 'Convergence Node', size: 1, build: 8, upkeep: 0.5, desc: '2本の物質を足して1本にする。', ports: [inW(), { lx: 0, ly: 0, dir: 3, io: 'in', kind: 'm' }, outE()], color: 0xc9a46b },
+  bigx: { name: '倍積エンジン', en: 'Multiply Engine', size: 2, build: 20, upkeep: 1.5, desc: '流れに等級の倍率を掛ける。安いが場所を取る。', ports: [inW(0, 0), outE(1, 0)], color: 0xff7a3d },
+  smallx: { name: 'コンパクト倍積機', en: 'Compact Multiplier', size: 1, build: 45, upkeep: 2.5, desc: '流れに等級の倍率を掛ける。場所を取らないが高い。', ports: [inW(), outE()], color: 0xff5a2a },
+  splitter: { name: '発散プリズム', en: 'Divergence Prism', size: 1, build: 8, upkeep: 0.5, desc: '量を r と 1−r に分ける（東へ r、南へ 1−r）。', ports: [inW(), outE(), { lx: 0, ly: 0, dir: 1, io: 'out', kind: 'm' }], color: 0xd8c27a },
+  generator: { name: '対消滅炉', en: 'Annihilation Reactor', size: 2, build: 30, upkeep: 1, desc: '物質を流し込むと、その級に応じて反物質を生む（定格あり）。物質は消費される。', ports: [inW(0, 0)], color: 0x6be07a, generates: true },
+  iterator: { name: '再帰炉', en: 'Recursive Reactor', size: 2, build: 50, upkeep: 3, desc: '指定した瓶を「回数」だけ繰り返し適用する。回数口（南）を配線しなければ時間で回る。', ports: [inW(0, 0), outE(1, 0), { lx: 0, ly: 1, dir: 1, io: 'in', kind: 'r' }], color: 0x52b6ff },
+  bottle: { name: '封印宇宙', en: 'Sealed Cosmos', size: 1, build: 0, upkeep: 0, desc: '前の世代の工場を1つの関数として使う。定格で反物質を生む。', ports: [inW(), outE()], color: 0xbfe8ff, generates: true },
+  burner: { name: '燃焼炉', en: 'Order Incinerator', size: 1, build: 35, upkeep: 2, desc: '物質を燃やし、その桁数を回転にする（燃やした分は世界に届かない）。', ports: [inW(), { lx: 0, ly: 0, dir: 0, io: 'out', kind: 'r' }], color: 0xff3d6e },
+  accel: { name: '時間圧縮機', en: 'Temporal Compressor', size: 2, build: 120, upkeep: 5, desc: '回転を入れると、時間で回る再帰炉が速くなる（上限あり）。', ports: [{ lx: 0, ly: 0, dir: 2, io: 'in', kind: 'r' }], color: 0x3dffe0 },
+  digitcopy: { name: '桁数複製機', en: 'Order Replicator', size: 2, build: 160, upkeep: 6, desc: '物質を消費せずに、桁数だけを回転としてコピーする（南へ回転）。', ports: [inW(0, 0), outE(1, 0), { lx: 1, ly: 1, dir: 1, io: 'out', kind: 'r' }], color: 0x8affc1 },
+  fullcopy: { name: '禁忌複製機', en: 'Forbidden Replicator', size: 2, build: 800, upkeep: 30, desc: '値そのものをコピーする（東と南へ同じ値）。1台まで。', ports: [inW(0, 0), outE(1, 0), { lx: 1, ly: 1, dir: 1, io: 'out', kind: 'm' }], color: 0xffffff, maxCount: 1 },
+  diag: { name: '超越対角化炉', en: 'Transcendence Diagonalizer', size: 2, build: 240, upkeep: 9, desc: '瓶の増え方を「回転」の数だけ段上げして1回適用する。対角化そのものの対角化。', ports: [inW(0, 0), outE(1, 0), { lx: 0, ly: 1, dir: 1, io: 'in', kind: 'r' }], color: 0xff66ff },
+};
+
+export const PIPE_BUILD = 1;
+
+export function rotatePort(p: PortDef, size: number, rot: number): { lx: number; ly: number; dir: Dir } {
+  let { lx, ly } = p;
+  let dir = p.dir as number;
+  for (let i = 0; i < rot; i++) {
+    const nx = size - 1 - ly;
+    const ny = lx;
+    lx = nx;
+    ly = ny;
+    dir = (dir + 1) % 4;
+  }
+  return { lx, ly, dir: dir as Dir };
+}
+
+// ---- 名前のある数（星座） ----
+export interface Named {
+  id: string;
+  name: string;
+  value: Big;
+  note: string;
+}
+
+const tower = (h: number) => hyper(2, num(h));
+
+export const GOOGOL = pow10(num(100));
+export const GOOGOLPLEX = pow10(GOOGOL);
+// g1 = 3↑↑↑↑3 ≈ 10↑↑↑↑2.4、g2 ≈ A(g1)
+export const G1 = norm(0, 4, 2.4);
+export const G2: Big = { n: 1, k: 4, h: 2.4 };
+export const GRAHAM: Big = { n: 63, k: 4, h: 2.4 };
+export const TREE3: Big = { n: 1e15, k: 0, h: 1e9 };
+
+export const NAMED: Named[] = [
+  { id: 'hyaku', name: '百', value: num(100), note: '10²' },
+  { id: 'man', name: '万', value: num(1e4), note: '10⁴' },
+  { id: 'oku', name: '億', value: num(1e8), note: '10⁸' },
+  { id: 'cho', name: '兆', value: norm(0, 1, 12), note: '10¹²' },
+  { id: 'kei', name: '京', value: norm(0, 1, 16), note: '10¹⁶' },
+  { id: 'goku', name: '極', value: norm(0, 1, 48), note: '10⁴⁸' },
+  { id: 'muryo', name: '無量大数', value: norm(0, 1, 68), note: '10⁶⁸' },
+  { id: 'universe', name: '観測可能な宇宙の原子数', value: norm(0, 1, 80), note: '≈10⁸⁰' },
+  { id: 'googol', name: 'グーゴル', value: GOOGOL, note: '10¹⁰⁰' },
+  { id: 'centillion', name: 'センティリオン', value: norm(0, 1, 303), note: '10³⁰³' },
+  { id: 'millillion', name: 'ミリリオン', value: norm(0, 1, 3003), note: '10³⁰⁰³' },
+  { id: 'micrillion', name: 'マイクリリオン', value: norm(0, 1, 3000003), note: '10³⁰⁰⁰⁰⁰³' },
+  { id: 'googolplex', name: 'グーゴルプレックス', value: GOOGOLPLEX, note: '10^10^100' },
+  { id: 'skewes', name: 'スキューズ数', value: pow10(pow10(pow10(num(34)))), note: '10^10^10^34' },
+  { id: 'googolplexplex', name: 'グーゴルプレックスプレックス', value: pow10(GOOGOLPLEX), note: '10^10^10^100' },
+  { id: 'tet10', name: '10↑↑10', value: tower(10), note: '10 の 10 段の塔' },
+  { id: 'tet100', name: '10↑↑100', value: tower(100), note: 'テトレーション' },
+  { id: 'pent10', name: '10↑↑↑10', value: hyper(3, num(10)), note: 'ペンテーション' },
+  { id: 'hex10', name: '10↑↑↑↑10', value: hyper(4, num(10)), note: 'ヘキセーション' },
+  { id: 'g1', name: 'g₁ = 3↑↑↑↑3', value: G1, note: 'グラハム数の第1段' },
+  { id: 'arrow50', name: '10↑⁵⁰10', value: hyper(50, num(10)), note: '矢印50本' },
+  { id: 'arrowgoogol', name: 'グーゴル本の矢印', value: { n: 1, k: 1, h: 100 }, note: '10↑^(10¹⁰⁰)10' },
+  { id: 'g2', name: 'g₂', value: G2, note: '矢印が g₁ 本' },
+  { id: 'g10', name: 'g₁₀', value: { n: 9, k: 4, h: 2.4 }, note: '矢印の入れ子 10 段' },
+  { id: 'graham', name: 'グラハム数 g₆₄', value: GRAHAM, note: 'クリア' },
+  { id: 'tree3', name: 'TREE(3)', value: TREE3, note: '届かない星' },
+];
+
+export function namedById(id: string): Named {
+  return NAMED.find((x) => x.id === id)!;
+}
+
+// ---- 世代 ----
+export interface GenDef {
+  target: string; // NAMED id
+  hint: string;
+}
+
+export const GENS: GenDef[] = [
+  { target: 'oku', hint: '特異点から倍積エンジンを通して具現化装置へ。倍積エンジンを直列に並べるほど倍率が上がる。対消滅炉で反物質を補おう。' },
+  { target: 'centillion', hint: '再帰炉に瓶 #1 を入れ、特異点と具現化装置の間に置こう。回数口をつながなければ時間で回る。' },
+  { target: 'micrillion', hint: '燃焼炉で物質の桁数を回転に変え、再帰炉の回数口へ。発散プリズムで流れを分けると、自分の大きさで自分を回す「対角化」ができる。この仕組みを瓶に入れておくと、次の世代で一段上の増え方になる。' },
+  { target: 'googolplex', hint: '累乗の瓶を時間で回すと二重指数になる。燃焼炉で回す再帰炉も瓶に詰めておこう。時間圧縮機で時間の再帰炉を速くできる。' },
+  { target: 'tet100', hint: '指数の瓶を時間で回すと、指数の塔が伸びていく（テトレーション）。次に備えて、燃焼炉で回す部分も残しておこう。' },
+  { target: 'arrowgoogol', hint: '超越対角化炉：瓶の増え方を「回転」の数だけ段上げする。巨大な値を燃やした回転を入れれば、矢印の本数そのものが巨大数になる。' },
+  { target: 'graham', hint: '矢印の対角化を詰めた瓶を、再帰炉で回そう。1回ごとに矢印の入れ子が1段深くなる。64段でグラハム数。' },
+];
+
+export const MAX_GEN = GENS.length;
+
+// 世代ごとの反物質の目盛り（生成の稼働率は、前の目標から今の目標までの級で決まる）
+export function genRange(gen: number): [Big, Big] {
+  const lo = gen <= 1 ? num(10) : namedById(GENS[gen - 2].target).value;
+  const hi = namedById(GENS[gen - 1].target).value;
+  return [lo, hi];
+}
+
+// ---- ブレークスルー ----
+export interface Breakthrough {
+  id: string;
+  name: string;
+  desc: string;
+  requires?: string;
+}
+
+export const BREAKTHROUGHS: Breakthrough[] = [
+  { id: 'digitcopy', name: '桁数複製機', desc: '物質を消費せずに桁数を回転にする設備を解放する。' },
+  { id: 'fullcopy', name: '禁忌複製機', desc: '値そのものを複製する設備（1台まで）を解放する。', requires: 'digitcopy' },
+  { id: 'xgrade', name: '倍積エンジンの等級', desc: '倍積エンジンの倍率が ×10 から ×100 になる（重ねて取ると更に上がる）。' },
+  { id: 'power', name: '反物質の泉', desc: '基本供給が +12 増える。' },
+  { id: 'accelcap', name: '時間加速の上限', desc: '時間圧縮機の上限が +3 倍される。' },
+  { id: 'iterspeed', name: '速い再帰', desc: '時間で回る再帰炉の基本の速さが 0.5/秒 から +0.5/秒。' },
+  { id: 'grace', name: '崩壊の猶予', desc: '崩壊までの猶予が +30 秒。' },
+];
+
+export const UNLOCKS_BY_ASC: Record<number, BType[]> = {
+  1: ['iterator', 'bottle'],
+  2: ['burner'],
+  3: ['accel'],
+  5: ['diag'],
+};

@@ -1,0 +1,412 @@
+import './style.css';
+import { DEFS } from './core/defs';
+import {
+  Building, Derived, GameEvent, GameState, ascend, canAscend, canMove, moveBuilding, canPlace, canSubBottle, chooseBreakthrough, derive,
+  makeBottle, newGame, occupancy, place, placePipe, remove, step, key,
+} from './core/sim';
+import { GameView, cellCenter } from './render/view';
+import { Tool, UI, ascendHtml, choiceHtml, helpHtml, resultHtml, titleHtml, PALETTE_ORDER } from './ui';
+
+const SAVE_KEY = 'diagonalization-save-v1';
+const TICK = 0.1;
+
+let s: GameState;
+let d: Derived;
+let tool: Tool = { kind: 'select' };
+let placeRot = 0;
+let selected: number | null = null;
+let paused = false;
+let speed = 1;
+let busy = true; // タイトル・演出中はシミュレーションを止める
+let acc = 0;
+let hover: { x: number; y: number } | null = null;
+let dragging = false;
+let lastSave = 0;
+let ended = false;
+
+const view = new GameView(document.getElementById('view')!);
+const ui = new UI({
+  setTool,
+  togglePause: () => setPaused(!paused),
+  setSpeed: (n) => {
+    speed = n;
+    setPaused(false);
+  },
+  rotateSelected,
+  toggleStop,
+  startMove,
+  removeSelected,
+  setRatio: (v) => {
+    const b = sel();
+    if (b) b.ratio = v;
+  },
+  setBottle: (id) => {
+    const b = sel();
+    if (b) b.bottleId = id;
+  },
+  askAscend,
+  askSubBottle,
+  showHelp,
+  togglePanorama: () => view.setPanorama(view.zoomTarget < 0.5),
+});
+
+view.stageChanged = (name, layer, newLayer) => {
+  if (newLayer) ui.banner('宇宙がひと粒になった', `― 第${layer + 1}層宇宙へ ―`);
+  else ui.toast(`下の世界：${name}${layer > 0 ? `（第${layer + 1}層）` : ''}`);
+};
+
+function sel(): Building | null {
+  return selected != null ? s.buildings.find((b) => b.id === selected) ?? null : null;
+}
+
+function setTool(t: Tool) {
+  tool = t;
+  if (t.kind !== 'select') selected = null;
+}
+
+function setPaused(p: boolean) {
+  paused = p;
+  view.setPaused(p);
+}
+
+function rotateSelected() {
+  const b = sel();
+  if (tool.kind === 'build') placeRot = (placeRot + 1) & 3;
+  else if (b) b.rot = (b.rot + 1) & 3;
+}
+
+function toggleStop() {
+  const b = sel();
+  if (b && !DEFS[b.type].fixed) {
+    b.manualStop = !b.manualStop;
+    if (b.manualStop) b.autoStop = false;
+  }
+}
+
+function startMove() {
+  const b = sel();
+  if (b && DEFS[b.type].fixed) tool = { kind: 'move', id: b.id };
+}
+
+function removeSelected() {
+  const b = sel();
+  if (b && !DEFS[b.type].fixed) {
+    remove(s, b.x, b.y);
+    selected = null;
+  }
+}
+
+// ---- 保存 ----
+function save() {
+  if (ended) return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(s));
+  } catch { /* 保存できなくても遊べる */ }
+}
+
+function loadSave(): GameState | null {
+  try {
+    const t = localStorage.getItem(SAVE_KEY);
+    if (!t) return null;
+    const g = JSON.parse(t) as GameState;
+    return g.version === 1 && g.status === 'play' ? g : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearSave() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+  } catch { /* 無視 */ }
+}
+
+// ---- 開始 ----
+function start(state: GameState) {
+  s = state;
+  d = derive(s);
+  ended = false;
+  selected = null;
+  tool = { kind: 'select' };
+  view.collapsed = false;
+  view.cleared = false;
+  busy = false;
+  ui.closeModal();
+  setPaused(false);
+  if (s.pendingChoice) showChoice();
+}
+
+function showTitle() {
+  busy = true;
+  const seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 99999) + 1;
+  const saved = loadSave();
+  ui.modal(titleHtml(!!saved, seed), (act) => {
+    if (act === 'new') {
+      const v = Number((document.getElementById('seed') as HTMLInputElement).value) || seed;
+      restart(v);
+    } else if (act === 'continue' && saved) start(saved);
+    else if (act === 'help') {
+      ui.modal(helpHtml(), (a) => a === 'close' && showTitle());
+    }
+  });
+}
+
+function restart(seed: number) {
+  if (s && s.status !== 'play') {
+    location.href = `${location.pathname}?seed=${seed}&autostart=1`;
+    return;
+  }
+  start(newGame(seed));
+}
+
+function showHelp() {
+  const wasBusy = busy;
+  busy = true;
+  ui.modal(helpHtml(), (a) => {
+    if (a === 'close') {
+      ui.closeModal();
+      busy = wasBusy;
+    }
+  });
+}
+
+function showChoice() {
+  busy = true;
+  ui.modal(choiceHtml(s), (act, el) => {
+    if (act === 'pick') {
+      chooseBreakthrough(s, el.dataset.id!);
+      ui.closeModal();
+      busy = false;
+      save();
+    }
+  });
+}
+
+function askAscend() {
+  if (!canAscend(s)) return;
+  openBottleDialog(false);
+}
+
+function askSubBottle() {
+  if (!canSubBottle(s)) return;
+  openBottleDialog(true);
+}
+
+function openBottleDialog(sub: boolean) {
+  busy = true;
+  const preview = makeBottle(s, sub);
+  ui.modal(ascendHtml(s, preview, sub), (act) => {
+    if (act === 'cancel') {
+      ui.closeModal();
+      busy = false;
+    } else if (act === 'ok') {
+      ui.closeModal();
+      selected = null;
+      tool = { kind: 'select' };
+      const events: GameEvent[] = [];
+      const slot = s.bottles.length;
+      view.playAscend(slot, () => {
+        busy = false;
+        if (s.pendingChoice) showChoice();
+      });
+      ascend(s, sub, events);
+      d = derive(s);
+      handleEvents(events);
+      save();
+    }
+  });
+}
+
+function handleEvents(evs: GameEvent[]) {
+  for (const e of evs) {
+    if (e.kind === 'milestone') ui.banner(e.text, e.sub);
+    else if (e.kind === 'target') {
+      ui.toast(`${e.text} ― ${e.sub}`);
+    } else if (e.kind === 'ascend') ui.banner(e.text, e.sub);
+    else if (e.kind === 'collapse') {
+      ended = true;
+      clearSave();
+      ui.banner(e.text, e.sub);
+      view.playCollapse();
+      setTimeout(() => showResult(), 5500);
+    } else if (e.kind === 'clear') {
+      ended = true;
+      clearSave();
+      ui.banner('グラハム数を超えた', 'CLEAR');
+      view.playClear();
+      setTimeout(() => showResult(), 5000);
+    } else ui.toast(e.text);
+  }
+}
+
+function showResult() {
+  busy = true;
+  ui.modal(resultHtml(s), (act) => {
+    if (act === 'again') location.href = `${location.pathname}?seed=${Math.floor(Math.random() * 99999) + 1}&autostart=1`;
+    if (act === 'same') location.href = `${location.pathname}?seed=${s.seed}&autostart=1`;
+  });
+}
+
+// ---- 入力 ----
+const canvas = view.renderer.domElement;
+
+function applyTool(x: number, y: number, first: boolean) {
+  if (s.status !== 'play') return;
+  if (tool.kind === 'build' && first) {
+    if (!canPlace(s, tool.type, x, y, tool.bottleId)) place(s, tool.type, x, y, placeRot, tool.bottleId);
+    else ui.toast(canPlace(s, tool.type, x, y, tool.bottleId)!, true);
+  } else if (tool.kind === 'pipe') {
+    placePipe(s, x, y, tool.pipe);
+  } else if (tool.kind === 'move' && first) {
+    const b = s.buildings.find((o) => o.id === (tool as { id: number }).id);
+    if (!b) return setTool({ kind: 'select' });
+    const err = canMove(s, b, x, y);
+    if (err) ui.toast(err, true);
+    else {
+      moveBuilding(s, b, x, y);
+      tool = { kind: 'select' };
+      selected = b.id;
+    }
+  } else if (tool.kind === 'remove') {
+    remove(s, x, y);
+  } else if (tool.kind === 'select' && first) {
+    const o = occupancy(s).get(key(x, y));
+    selected = o?.b ? o.b.id : null;
+  }
+}
+
+let mouse = { x: 0, y: 0 };
+canvas.addEventListener('pointermove', (e) => {
+  mouse = { x: e.clientX, y: e.clientY };
+  hover = view.pick(e.clientX, e.clientY);
+  if (dragging && hover && !busy) applyTool(hover.x, hover.y, false);
+});
+canvas.addEventListener('pointerdown', (e) => {
+  if (busy) return;
+  if (e.button === 2) {
+    if (tool.kind !== 'select') setTool({ kind: 'select' });
+    else selected = null;
+    return;
+  }
+  if (e.button !== 0) return;
+  const c = view.pick(e.clientX, e.clientY);
+  if (!c) {
+    if (tool.kind === 'select') selected = null;
+    return;
+  }
+  dragging = tool.kind === 'pipe' || tool.kind === 'remove';
+  applyTool(c.x, c.y, true);
+});
+window.addEventListener('pointerup', () => (dragging = false));
+document.getElementById('compass')!.addEventListener('click', (e) => {
+  const r = (e.target as HTMLElement).closest('[data-rot]') as HTMLElement | null;
+  view.rotateView(r ? Number(r.dataset.rot) : 1);
+});
+canvas.addEventListener('pointerleave', () => (hover = null));
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  view.zoomBy(e.deltaY * 0.0012);
+}, { passive: false });
+
+window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+  if (ui.modalOpen) {
+    if (e.key === 'Escape' && document.querySelector('[data-act="close"]')) (document.querySelector('[data-act="close"]') as HTMLElement).click();
+    if (e.key === 'Escape' && document.querySelector('[data-act="cancel"]')) (document.querySelector('[data-act="cancel"]') as HTMLElement).click();
+    return;
+  }
+  if (!s) return;
+  const k = e.key.toLowerCase();
+  if (e.code === 'Space') {
+    e.preventDefault();
+    setPaused(!paused);
+  } else if (k === 'q') view.rotateView(-1);
+  else if (k === 'e') view.rotateView(1);
+  else if (k === 'r') rotateSelected();
+  else if (k === 'escape') {
+    if (tool.kind !== 'select') setTool({ kind: 'select' });
+    else selected = null;
+  } else if (k === 'x') setTool({ kind: 'remove' });
+  else if (k === 'delete' || k === 'backspace') removeSelected();
+  else if (k === 'p') setTool({ kind: 'pipe', pipe: 'm' });
+  else if (k === 'o' && s.unlocked.includes('burner')) setTool({ kind: 'pipe', pipe: 'r' });
+  else if (k === 'f') toggleStop();
+  else if (k === 'm') startMove();
+  else if (k === 'h') showHelp();
+  else if (k === 'tab') {
+    e.preventDefault();
+    view.setPanorama(view.zoomTarget < 0.5);
+  } else if (k === '+' || k === '=') speed = Math.min(4, speed * 2);
+  else if (k === '-') speed = Math.max(1, speed / 2);
+  else if (/^[1-9]$/.test(k)) {
+    const items = PALETTE_ORDER.filter((t) => s.unlocked.includes(t));
+    const t = items[Number(k) - 1];
+    if (t) setTool({ kind: 'build', type: t, bottleId: null });
+  }
+});
+
+// ---- ループ ----
+let last = performance.now();
+function loop(now: number) {
+  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
+  last = now;
+  if (s) {
+    const running = !busy && !paused && s.status === 'play';
+    if (running) {
+      acc += dt * speed;
+      let n = 0;
+      while (acc >= TICK && n < 8) {
+        const evs: GameEvent[] = [];
+        d = step(s, TICK, evs);
+        handleEvents(evs);
+        acc -= TICK;
+        n++;
+      }
+    } else {
+      d = derive(s);
+    }
+    if (selected != null && !sel()) selected = null;
+    view.sync(s, d, selected);
+    // ゴースト
+    if (hover && !busy && s.status === 'play') {
+      if (tool.kind === 'build') view.setGhost(s, tool.type, hover.x, hover.y, placeRot, !canPlace(s, tool.type, hover.x, hover.y, tool.bottleId), tool.bottleId);
+      else if (tool.kind === 'pipe') view.setGhost(s, tool.pipe === 'm' ? 'pipe-m' : 'pipe-r', hover.x, hover.y, 0, !occupancy(s).has(key(hover.x, hover.y)), null);
+      else if (tool.kind === 'remove') view.setGhost(s, 'remove', hover.x, hover.y, 0, true, null);
+      else if (tool.kind === 'move') {
+        const mb = s.buildings.find((o) => o.id === (tool as { id: number }).id);
+        if (mb) view.setGhost(s, mb.type, hover.x, hover.y, mb.rot, !canMove(s, mb, hover.x, hover.y), null);
+      }
+      else view.setGhost(s, null, hover.x, hover.y, 0, true, null);
+    } else view.setGhost(s, null, -1, -1, 0, true, null);
+    ui.update(s, d, tool, sel(), paused || busy, speed);
+    ui.compass(view.heading);
+    // 配置中・ドラッグ中はツールチップを出さない
+    ui.tooltip(s, d, !busy && !dragging && (tool.kind === 'select' || tool.kind === 'remove') ? hover : null, mouse.x, mouse.y);
+    if (now - lastSave > 5000 && s.status === 'play') {
+      lastSave = now;
+      save();
+    }
+  }
+  view.frame(dt, paused || busy || !s || s.status !== 'play');
+  requestAnimationFrame(loop);
+}
+
+// タイトルの背景用に空の世界を出しておく
+s = newGame(1);
+d = derive(s);
+const params = new URLSearchParams(location.search);
+if (params.get('autostart')) start(newGame(Number(params.get('seed')) || 1));
+else showTitle();
+requestAnimationFrame(loop);
+
+// デバッグ・ブラウザテスト用（開発時のみ）
+if (import.meta.env.DEV) (window as unknown as { game: unknown }).game = {
+  get s() { return s; }, get d() { return d; }, view, place: (t: string, x: number, y: number, r = 0, b: number | null = null) => place(s, t as never, x, y, r, b),
+  pipe: (x: number, y: number, k: 'm' | 'r' = 'm') => placePipe(s, x, y, k),
+  screen(x: number, y: number) {
+    const v = cellCenter(x, y).project(view.camera);
+    const r = view.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+  },
+};

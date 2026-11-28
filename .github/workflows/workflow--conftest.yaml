@@ -1,0 +1,28 @@
+name: workflow / conftest
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/*.yaml
+      - .github/workflows/*.yml
+      - conftest/workflow/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/*.yaml
+      - .github/workflows/*.yml
+      - conftest/workflow/**
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container: openpolicyagent/conftest:v0.71.0@sha256:3ec6dad358db08acecda56b7a3184037cd810394a65046fafa4f33c7750141b1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Validate workflow policies
+        run: conftest test -o github -p conftest/workflow .github/workflows

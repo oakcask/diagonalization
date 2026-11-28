@@ -1,0 +1,552 @@
+// DOM の HUD：上部バー、建設パレット、詳細、ヒント、通知、ダイアログ
+import { Big, fmt, isPlain, strength } from './core/big';
+import { BREAKTHROUGHS, BType, DEFS, DIR_NAME, DX, DY, GENS, MAX_GEN, NAMED, namedById } from './core/defs';
+import { describeLaw, lawClass, phi } from './core/law';
+import { portsOf } from './core/graph';
+import {
+  Bottle, Building, Derived, GameState, accelCap, bestBottleLevel, canAscend, canSubBottle, costOf, currentTarget,
+  absPorts, graceMax, iterRate, iterUpkeep, key, occupancy, rotatePortAbs,
+} from './core/sim';
+
+export type Tool =
+  | { kind: 'select' }
+  | { kind: 'build'; type: BType; bottleId: number | null }
+  | { kind: 'pipe'; pipe: 'm' | 'r' }
+  | { kind: 'remove' }
+  | { kind: 'move'; id: number };
+
+export interface UIHandlers {
+  setTool(t: Tool): void;
+  togglePause(): void;
+  setSpeed(n: number): void;
+  rotateSelected(): void;
+  toggleStop(): void;
+  startMove(): void;
+  removeSelected(): void;
+  setRatio(v: number): void;
+  setBottle(id: number): void;
+  askAscend(): void;
+  askSubBottle(): void;
+  showHelp(): void;
+  togglePanorama(): void;
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
+
+export const PALETTE_ORDER: BType[] = ['merge', 'bigx', 'smallx', 'splitter', 'generator', 'iterator', 'burner', 'accel', 'diag', 'digitcopy', 'fullcopy'];
+
+export interface Progress {
+  ratio: number;
+  unit: string;
+  cur: string;
+  goal: string;
+  v: number; // 進捗の座標での今の値
+  target: number; // 同じ座標での目標の値
+}
+
+function fmtPct(r: number): string {
+  const p = r * 100;
+  return p < 1 ? `${p.toFixed(2)}%` : p < 10 ? `${p.toFixed(1)}%` : `${Math.floor(p)}%`;
+}
+
+function fmtNum(x: number): string {
+  if (Math.abs(x) >= 1e6) return x.toExponential(2).replace('e+', 'e');
+  if (Math.abs(x) >= 100) return Math.floor(x).toLocaleString('en-US');
+  return x.toFixed(2);
+}
+
+// 目標の大きさに合わせて、時間に対してほぼ一定の速さで伸びる座標で進捗を測る
+//   普通の数 → 値そのもの、10^n → 桁数、10^10^n → 桁数の桁数、塔 → 塔の高さ、矢印の入れ子 → 段数
+export function progressInfo(cur: Big, target: Big): Progress {
+  const val = (j: number, x: Big) => {
+    const y = phi(j, x);
+    return isPlain(y) ? y.h : Infinity;
+  };
+  const mk = (unit: string, v: number, t: number, show: (x: number) => string): Progress => {
+    const ratio = Math.max(0, Math.min(1, v / t));
+    return { ratio: isFinite(ratio) ? ratio : v === Infinity ? 1 : 0, unit, cur: isFinite(v) ? show(v) : '—', goal: show(t), v, target: t };
+  };
+  if (target.n >= 1) {
+    if (cur.n >= 1 || target.n > 1) return mk('矢印の入れ子', cur.n, target.n, (x) => `${Math.floor(x)}重`);
+    // 矢印の本数（10 ↑^k …）の桁数で測る
+    const arrows = (x: Big) => (x.n >= 1 ? Infinity : x.k >= 2 ? Math.log10(x.k) : 0);
+    const t = target.k === 1 ? target.h : Math.log10(Math.max(1, target.h));
+    return mk('矢印の本数の桁数', arrows(cur), t, (x) => fmtNum(x));
+  }
+  if (target.k === 0) return mk('値', isPlain(cur) ? Math.max(0, cur.h) : Infinity, target.h, (x) => fmtNum(x));
+  if (target.k === 1) return mk('桁数', Math.max(0, val(1, cur)), target.h, (x) => fmtNum(x));
+  if (target.k === 2 && target.h < 4.5) return mk('桁数の桁数', Math.max(0, val(2, cur)), val(2, target), (x) => fmtNum(x));
+  const k = target.k;
+  const label = k === 2 ? '塔の高さ（10↑↑）' : `高さ（10${k <= 4 ? '↑'.repeat(k) : `↑^${k}`}）`;
+  return mk(label, Math.max(0, val(k + 1, cur)), target.h, (x) => x.toFixed(2));
+}
+
+export function fmtTime(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+export class UI {
+  paletteSig = '';
+  inspSig = '';
+  hintSig = '';
+  hintMin = false;
+  actionsSig = '';
+  infoHtml = '';
+  stateHtml = '';
+  info: HTMLElement;
+  stateEl: HTMLElement;
+  constructor(h: UIHandlers) {
+    this.info = document.createElement('div');
+    this.info.style.display = 'contents';
+    this.stateEl = document.createElement('div');
+    this.stateEl.style.display = 'contents';
+    $('topbar').append(this.info, this.stateEl);
+    $('palette').addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest('[data-tool]') as HTMLElement | null;
+      if (!el || el.classList.contains('locked')) return;
+      const t = el.dataset.tool!;
+      if (t === 'select') h.setTool({ kind: 'select' });
+      else if (t === 'remove') h.setTool({ kind: 'remove' });
+      else if (t === 'pipe-m') h.setTool({ kind: 'pipe', pipe: 'm' });
+      else if (t === 'pipe-r') h.setTool({ kind: 'pipe', pipe: 'r' });
+      else if (t.startsWith('bottle:')) h.setTool({ kind: 'build', type: 'bottle', bottleId: Number(t.slice(7)) });
+      else h.setTool({ kind: 'build', type: t as BType, bottleId: null });
+    });
+    $('topbar').addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+      if (!el) return;
+      const a = el.dataset.act!;
+      if (a === 'pause') h.togglePause();
+      else if (a.startsWith('speed')) h.setSpeed(Number(a.slice(5)));
+      else if (a === 'help') h.showHelp();
+      else if (a === 'pano') h.togglePanorama();
+    });
+    $('inspector').addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+      if (!el) return;
+      const a = el.dataset.act!;
+      if (a === 'rot') h.rotateSelected();
+      else if (a === 'move') h.startMove();
+      else if (a === 'stop') h.toggleStop();
+      else if (a === 'remove') h.removeSelected();
+    });
+    $('inspector').addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.id === 'ratio') h.setRatio(Number(t.value) / 100);
+    });
+    $('inspector').addEventListener('change', (e) => {
+      const t = e.target as HTMLSelectElement;
+      if (t.id === 'bottlesel') h.setBottle(Number(t.value));
+    });
+    $('actions').addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+      if (!el) return;
+      if (el.dataset.act === 'ascend') h.askAscend();
+      if (el.dataset.act === 'sub') h.askSubBottle();
+    });
+    $('hint').addEventListener('click', () => {
+      this.hintMin = !this.hintMin;
+      $('hint').classList.toggle('min', this.hintMin);
+    });
+  }
+
+  update(s: GameState, d: Derived, tool: Tool, selected: Building | null, paused: boolean, speed: number) {
+    this.topbar(s, d, paused, speed);
+    this.palette(s, tool);
+    this.inspector(s, d, selected);
+    this.actions(s);
+    this.hint(s);
+  }
+
+  topbar(s: GameState, d: Derived, paused: boolean, speed: number) {
+    const sup = d.supply;
+    const dem = d.demand;
+    const full = Math.max(sup, d.projectedDemand, 1);
+    const bd = d.breakdown;
+    const tgt = currentTarget(s);
+    const pg = progressInfo(d.gate, tgt.value);
+    const prog = s.targetReached ? 1 : pg.ratio;
+    const eta = s.targetReached ? null : this.eta(s, pg);
+    const deficit = d.deficit;
+    const tip = `基本供給 ${bd.base.toFixed(1)}\nマイルストーン +${bd.milestones}\n具現化装置 ${bd.gate.toFixed(1)}\n対消滅炉 ${bd.generators.toFixed(1)}\n瓶 ${bd.bottles.toFixed(1)}`;
+    const queue = s.buildings.filter((b) => !b.built).length + Object.values(s.pipes).filter((p) => !p.built).length;
+    const html = `
+      <div class="tb power" title="${tip}">
+        <div class="lab">反物質 ◈ 供給 / 維持 / 余剰</div>
+        <div class="gauge"><div class="dem" style="width:${(Math.min(dem, sup) / full) * 100}%"></div>${dem > sup ? `<div class="over" style="left:${(sup / full) * 100}%;width:${((dem - sup) / full) * 100}%"></div>` : ''}</div>
+        <div class="val">${sup.toFixed(1)} / ${dem.toFixed(1)} / <span style="color:${d.surplus > 0 ? 'var(--green)' : 'var(--red)'}">${(sup - dem).toFixed(1)}</span>${queue ? ` <span class="warn">建設待ち ${queue}</span>` : ''}</div>
+        ${d.warnProjected ? `<div class="warn">⚠ 建設中のものが完成すると不足（見込み ${d.projectedDemand.toFixed(1)}）</div>` : ''}
+      </div>
+      <div class="tb matter">
+        <div class="lab">具現化装置に届いている物質 <span class="badge">${strength(d.gate)}</span></div>
+        <div class="val" title="${esc(fmt(d.gate))}">${esc(fmt(d.gate))}</div>
+        <div class="lab">最大 ${esc(fmt(s.maxValue))}</div>
+      </div>
+      <div class="tb goal">
+        <div class="lab">第${s.gen}世代 / ${MAX_GEN} ・ ${s.gen === MAX_GEN ? 'クリア条件' : '大目標'}</div>
+        <div class="val">${esc(tgt.name)} <span class="badge">${esc(tgt.note)}</span></div>
+        <div class="gauge"><div class="prog" style="width:${prog * 100}%"></div></div>
+        <div class="lab prog-num">${s.targetReached ? '到達済み' : `${pg.unit} <b>${esc(pg.cur)}</b> / ${esc(pg.goal)}（${fmtPct(prog)}）${eta ? ` ・ ${eta}` : ''}`}</div>
+      </div>
+      ${deficit ? `<div class="tb grace"><div class="lab">反物質不足 ― 崩壊まで</div><div class="val">${Math.ceil(s.graceLeft)} 秒</div></div>` : s.graceLeft < graceMax(s) - 0.5 ? `<div class="tb"><div class="lab">猶予の回復</div><div class="val">${Math.floor(s.graceLeft)} / ${graceMax(s)}</div></div>` : ''}
+      <div class="tb"><div class="lab">経過</div><div class="val">${fmtTime(s.time)}</div></div>
+`;
+    if (html !== this.infoHtml) {
+      this.infoHtml = html;
+      this.info.innerHTML = html;
+    }
+    const st = `<div class="tb state">
+        <button data-act="pause" class="${paused ? 'on' : ''}" title="Space">${paused ? '▶ 再開' : '⏸ 停止'}</button>
+        ${[1, 2, 4].map((n) => `<button data-act="speed${n}" class="${speed === n && !paused ? 'on' : ''}">×${n}</button>`).join('')}
+        <button data-act="pano" title="Tab / ホイール">全景</button>
+        <button data-act="help" title="H">？</button>
+      </div>`;
+    if (st !== this.stateHtml) {
+      this.stateHtml = st;
+      this.stateEl.innerHTML = st;
+    }
+  }
+
+  // 進捗の座標の伸び方から、到達までの時間を見積もる
+  samples: { t: number; v: number }[] = [];
+  sampleKey = '';
+  eta(s: GameState, pg: Progress): string | null {
+    const k = `${s.gen}:${s.bottles.length}:${pg.unit}`;
+    if (k !== this.sampleKey) {
+      this.sampleKey = k;
+      this.samples = [];
+    }
+    const last = this.samples[this.samples.length - 1];
+    if (!last || s.time - last.t >= 0.5) this.samples.push({ t: s.time, v: pg.v });
+    else if (s.time < last.t) this.samples = [];
+    while (this.samples.length > 2 && s.time - this.samples[0].t > 10) this.samples.shift();
+    const first = this.samples[0];
+    if (!first || s.time - first.t < 2 || !isFinite(pg.v)) return null;
+    const rate = (pg.v - first.v) / (s.time - first.t);
+    if (rate <= 1e-12) return '伸びていない';
+    const rest = (pg.target - pg.v) / rate;
+    if (rest > 359999) return 'あと 100時間以上';
+    return `あと約 ${fmtTime(rest)}`;
+  }
+
+  palette(s: GameState, tool: Tool) {
+    const toolKey = tool.kind === 'build' ? `${tool.type}:${tool.bottleId}` : tool.kind === 'pipe' ? `pipe-${tool.pipe}` : tool.kind;
+    const items = PALETTE_ORDER.filter((t) => s.unlocked.includes(t));
+    const sig = JSON.stringify([toolKey, items, s.bottles.length, s.buildings.map((b) => b.type + b.bottleId).join(), s.unlocked]);
+    if (sig === this.paletteSig) return;
+    this.paletteSig = sig;
+    let hk = 1;
+    const tools = items.map((t) => {
+      const def = DEFS[t];
+      const { build, upkeep } = costOf(s, t, null);
+      const k = hk <= 9 ? String(hk++) : '';
+      const sel = toolKey === `${t}:null` ? 'sel' : '';
+      const extra = t === 'iterator' || t === 'diag' ? ' +瓶' : '';
+      return `<button class="tool ${sel}" data-tool="${t}" title="${esc(def.en)} ― ${esc(def.desc)}"><span class="sw" style="background:${hex(def.color)}"></span><span class="nm">${def.name} <small style="color:var(--dim)">${def.size}×${def.size}</small></span><span class="key">${k}</span><span class="cost">建設 ${build.toFixed(0)} ・ 維持 ${upkeep}${extra}</span></button>`;
+    }).join('');
+    const hasRot = s.unlocked.includes('burner');
+    const pipes = `
+      <button class="tool ${toolKey === 'pipe-m' ? 'sel' : ''}" data-tool="pipe-m" title="物質を運ぶ管。ドラッグで敷く。1本の網に出口1つ・入口1つまで。"><span class="sw" style="background:var(--amber)"></span><span class="nm">物質パイプ</span><span class="key">P</span><span class="cost">1マス 建設 1</span></button>
+      <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" title="回転を運ぶ管。"><span class="sw" style="background:var(--cyan)"></span><span class="nm">回転パイプ</span><span class="key">O</span><span class="cost">${hasRot ? '1マス 建設 1' : '2回目のアセンションで解放'}</span></button>
+      <button class="tool ${toolKey === 'remove' ? 'sel' : ''}" data-tool="remove" title="撤去すると建設費の半分が返ってくる"><span class="sw" style="background:var(--red)"></span><span class="nm">撤去</span><span class="key">X</span><span class="cost">半額返却</span></button>
+      <button class="tool ${toolKey === 'select' ? 'sel' : ''}" data-tool="select"><span class="sw" style="background:#fff"></span><span class="nm">選択</span><span class="key">Esc</span><span class="cost">設備をクリックして詳細</span></button>`;
+    const bottles = s.unlocked.includes('bottle')
+      ? s.bottles.map((b) => {
+        const { build } = costOf(s, 'bottle', b.id);
+        const sel = toolKey === `bottle:${b.id}` ? 'sel' : '';
+        return `<button class="tool bottle ${sel}" data-tool="bottle:${b.id}" title="${esc(describeLaw(b.law))}"><span class="sw" style="background:#bfe8ff;border-radius:50%"></span><span class="nm">瓶 #${b.id} <small style="color:var(--dim)">${b.sub ? '詰め直し' : `第${b.gen}世代`} ${b.size}×${b.size}</small></span><span class="key"></span><span class="cost">${esc(lawClass(b.law))}：${esc(describeLaw(b.law))}<br>建設 ${build.toFixed(0)} ・ 維持 ${b.upkeep.toFixed(1)} ・ 生成 ${b.power.toFixed(1)}</span></button>`;
+      }).join('') || '<div style="color:var(--dim);padding:4px">まだ瓶はありません</div>'
+      : '<div style="color:var(--dim);padding:4px 6px;font-size:11px">1回目のアセンションで、この世代の工場が瓶になります</div>';
+    $('palette').innerHTML = `<h3>設備</h3>${tools}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`;
+  }
+
+  // 画面のコンパス。heading は北が画面の上から時計回りに何ラジアン回っているか
+  compassDeg = NaN;
+  compass(heading: number) {
+    const deg = (heading * 180) / Math.PI;
+    if (Math.abs(deg - this.compassDeg) < 0.05) return;
+    this.compassDeg = deg;
+    const rose = document.querySelector('#compass svg') as SVGElement;
+    rose.style.transform = `rotate(${deg}deg)`;
+  }
+
+  tipHtml = '';
+  // マップ上でポインタが乗っているもののツールチップ
+  tooltip(s: GameState, d: Derived, cell: { x: number; y: number } | null, mx: number, my: number) {
+    const el = $('tooltip');
+    const html = cell ? tooltipHtml(s, d, cell.x, cell.y) : '';
+    if (!html) {
+      el.classList.add('hidden');
+      this.tipHtml = '';
+      return;
+    }
+    if (html !== this.tipHtml) {
+      this.tipHtml = html;
+      el.innerHTML = html;
+    }
+    el.classList.remove('hidden');
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const x = mx + 18 + w > window.innerWidth ? mx - 14 - w : mx + 18;
+    const y = Math.min(window.innerHeight - h - 8, my + 16);
+    el.style.transform = `translate(${x}px, ${y}px)`;
+  }
+
+  inspector(s: GameState, d: Derived, b: Building | null) {
+    const el = $('inspector');
+    if (!b) {
+      el.classList.add('hidden');
+      this.inspSig = '';
+      return;
+    }
+    el.classList.remove('hidden');
+    const def = DEFS[b.type];
+    const ni = d.nodeIds.indexOf(b.id);
+    const nd = ni >= 0 ? d.graph.nodes[ni] : null;
+    const sig = `${b.id}:${b.type}:${b.bottleId}:${s.bottles.length}`;
+    const bt = b.bottleId != null ? s.bottles.find((x) => x.id === b.bottleId) : null;
+    if (sig !== this.inspSig) {
+      this.inspSig = sig;
+      const controls: string[] = [];
+      if (b.type === 'splitter') controls.push(`<div class="row"><span class="k">分配比 r（東へ）</span><span class="v" id="ratiov"></span></div><input id="ratio" type="range" min="5" max="95" step="5" value="${Math.round(b.ratio * 100)}">`);
+      if (b.type === 'iterator' || b.type === 'diag') {
+        controls.push(`<div class="row"><span class="k">入れる瓶</span></div><select id="bottlesel">${s.bottles.map((x) => `<option value="${x.id}" ${x.id === b.bottleId ? 'selected' : ''}>#${x.id} ${esc(lawClass(x.law))}：${esc(describeLaw(x.law))}</option>`).join('')}</select>`);
+      }
+      const fixed = def.fixed;
+      el.innerHTML = `<div class="en">${esc(def.en)}</div><h2>${def.name}${bt ? ` <small style="color:var(--dim)">瓶 #${bt.id}</small>` : ''}</h2>
+        <div class="desc">${esc(def.desc)}${b.type === 'diag' ? '<br>回転 m を入れると、瓶の増え方を m 段持ち上げる。m が巨大なら矢印の本数そのものが巨大数になる（f_ω）。' : ''}</div>
+        <div id="insp-dyn"></div>
+        ${controls.join('')}
+        <div class="btns">
+          <button class="btn" data-act="rot">回転 (R)</button>
+          ${fixed ? '<button class="btn" data-act="move">移動 (M)</button>' : `<button class="btn" data-act="stop" id="stopbtn">停止 (F)</button><button class="btn danger" data-act="remove">撤去 (Del)</button>`}
+        </div>`;
+    }
+    const rows: string[] = [];
+    const state = !b.built ? `建設中 ${b.progress.toFixed(0)} / ${b.cost.toFixed(0)}` : b.manualStop ? '手動停止（素通し）' : b.autoStop ? '<span style="color:var(--red)">自動停止：反物質不足（素通し）</span>' : '<span style="color:var(--green)">稼働中</span>';
+    rows.push(`<div class="row"><span class="k">状態</span><span class="v">${state}</span></div>`);
+    if (!def.fixed) rows.push(`<div class="row"><span class="k">維持費</span><span class="v">${iterUpkeep(s, b).toFixed(1)} /秒</span></div>`);
+    const gp = d.genPower.get(b.id);
+    if (gp != null) rows.push(`<div class="row"><span class="k">生成</span><span class="v">${gp.toFixed(1)} /秒</span></div>`);
+    if (b.type === 'gate') rows.push(`<div class="row"><span class="k">生成</span><span class="v">${d.breakdown.gate.toFixed(1)} /秒</span></div>`);
+    if (bt && b.type === 'bottle') rows.push(`<div class="row"><span class="k">増え方</span><span class="v">${esc(describeLaw(bt.law))}</span></div>`);
+    if (b.type === 'iterator' && nd) {
+      rows.push(nd.rotWired
+        ? `<div class="row"><span class="k">回数</span><span class="v">回転口から ${esc(fmt(d.values.ins[ni][2]))}</span></div>`
+        : `<div class="row"><span class="k">回数（時間）</span><span class="v">${b.count.toFixed(1)}（+${(iterRate(s) * d.speed).toFixed(2)}/秒）</span></div>`);
+    }
+    if (b.type === 'diag' && nd) rows.push(`<div class="row"><span class="k">段上げ m</span><span class="v">${nd.rotWired ? esc(fmt(d.values.ins[ni][2])) : '未接続（瓶を1回だけ適用）'}</span></div>`);
+    if (b.type === 'accel') rows.push(`<div class="row"><span class="k">時間の速さ</span><span class="v">×${d.speed.toFixed(2)}（上限 ×${accelCap(s)}）</span></div>`);
+    if (ni >= 0) {
+      portsOf(b.type, b.size).forEach((p, pi) => {
+        const r = rotatePortAbs(p, b);
+        const v: Big | undefined = p.io === 'in' ? d.values.ins[ni][pi] : d.values.outs[ni][pi];
+        const conn = d.connected.get(`${b.id}:${pi}`);
+        rows.push(`<div class="row"><span class="k">${DIR_NAME[r]}の${p.io === 'in' ? '入口' : '出口'}（${p.kind === 'm' ? '物質' : '回転'}）</span><span class="v">${conn ? esc(fmt(v ?? { n: 0, k: 0, h: 0 })) : '<span style="color:var(--dim)">未接続</span>'}</span></div>`);
+      });
+    }
+    $('insp-dyn').innerHTML = rows.join('');
+    const rv = document.getElementById('ratiov');
+    if (rv) rv.textContent = `${Math.round(b.ratio * 100)}% / ${Math.round((1 - b.ratio) * 100)}%`;
+    const sb = document.getElementById('stopbtn');
+    if (sb) sb.textContent = b.manualStop ? '再開 (F)' : '停止 (F)';
+  }
+
+  actions(s: GameState) {
+    const can = canAscend(s);
+    const sig = `${can}:${canSubBottle(s)}:${s.gen}:${s.status}`;
+    if (sig === this.actionsSig) return;
+    this.actionsSig = sig;
+    const last = s.gen >= MAX_GEN;
+    $('actions').innerHTML = `
+      ${last ? '' : `<button class="ascend ${can ? 'ready' : ''}" data-act="ascend" ${can ? '' : 'disabled'}>${can ? '✦ アセンション（瓶詰め）' : `大目標「${esc(currentTarget(s).name)}」で瓶詰め可能`}</button>`}
+      <button class="btn small" data-act="sub" ${canSubBottle(s) ? '' : 'disabled'} title="世代を進めずに、今の工場を瓶に詰め直す（マップはリセットされる）">詰め直し（世代はそのまま）</button>`;
+  }
+
+  hint(s: GameState) {
+    const sig = `${s.gen}`;
+    if (sig === this.hintSig) return;
+    this.hintSig = sig;
+    $('hint').innerHTML = `<div><b>第${s.gen}世代</b> ― ${esc(GENS[s.gen - 1].hint)}</div><div class="body keys">クリックで配置 ・ R 向きを回す ・ ドラッグでパイプ ・ 右クリック/Esc で取消 ・ Q/E 視点を回す ・ Space 一時停止 ・ ホイール 全景（この欄をクリックで折りたたみ）</div>`;
+  }
+
+  toast(text: string, warn = false) {
+    const t = document.createElement('div');
+    t.className = 'toast' + (warn ? ' warn' : '');
+    t.textContent = text;
+    $('toasts').appendChild(t);
+    setTimeout(() => t.remove(), 4000);
+  }
+
+  banner(title: string, sub = '') {
+    const b = $('banner');
+    b.innerHTML = `<div class="b"><div class="t">${esc(title)}</div><div class="s">${esc(sub)}</div></div>`;
+  }
+
+  modal(html: string, onClick?: (act: string, el: HTMLElement) => void) {
+    const m = $('modal');
+    m.innerHTML = `<div class="card">${html}</div>`;
+    m.classList.remove('hidden');
+    m.onclick = (e) => {
+      const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
+      if (el && onClick) onClick(el.dataset.act!, el);
+    };
+  }
+
+  closeModal() {
+    $('modal').classList.add('hidden');
+    $('modal').innerHTML = '';
+  }
+
+  get modalOpen() {
+    return !$('modal').classList.contains('hidden');
+  }
+}
+
+function row(k: string, v: string) {
+  return `<div class="tr"><span>${k}</span><b>${v}</b></div>`;
+}
+
+export function tooltipHtml(s: GameState, d: Derived, x: number, y: number): string {
+  const o = occupancy(s).get(key(x, y));
+  if (!o) return '';
+  if (o.obstacle) return `<div class="tn">岩塊</div><div class="te">OBSTACLE</div><div class="td">建設できないマス</div>`;
+  if (o.p) {
+    const p = o.p;
+    const rows: string[] = [];
+    if (!p.built) rows.push(row('状態', `建設待ち ${p.progress.toFixed(1)} / ${p.cost}`));
+    else if (d.badNets.has(key(x, y))) rows.push(row('状態', '<span style="color:var(--red)">違反（出口か入口が2つ以上）</span>'));
+    else {
+      // 同じ網につながる出口の値を流量として出す
+      const net = d.netOf.get(key(x, y));
+      let flow: Big | null = null;
+      d.nodeIds.forEach((id, i) => {
+        const b = s.buildings.find((q) => q.id === id);
+        if (!b) return;
+        for (const ap of absPorts(b)) {
+          if (ap.io !== 'out' || ap.kind !== p.kind) continue;
+          if (d.netOf.get(key(ap.x + DX[ap.dir], ap.y + DY[ap.dir])) === net) flow = d.values.outs[i][ap.pi];
+        }
+      });
+      rows.push(row('流れ', flow ? esc(fmt(flow)) : '<span style="color:var(--dim)">なし</span>'));
+    }
+    return `<div class="tn">${p.kind === 'm' ? '物質パイプ' : '回転パイプ'}</div><div class="te">${p.kind === 'm' ? 'MATTER' : 'ROTATION'} CONDUIT</div>${rows.join('')}`;
+  }
+  const b = o.b!;
+  const def = DEFS[b.type];
+  const ni = d.nodeIds.indexOf(b.id);
+  const nd = ni >= 0 ? d.graph.nodes[ni] : null;
+  const bt = b.bottleId != null ? s.bottles.find((q) => q.id === b.bottleId) : null;
+  const rows: string[] = [];
+  const state = !b.built ? `建設中 ${b.progress.toFixed(0)} / ${b.cost.toFixed(0)}` : b.manualStop ? '手動停止' : b.autoStop ? '<span style="color:var(--red)">自動停止（反物質不足）</span>' : '<span style="color:var(--green)">稼働中</span>';
+  rows.push(row('状態', state));
+  if (!def.fixed) rows.push(row('維持費', `${iterUpkeep(s, b).toFixed(1)} /秒`));
+  const gp = b.type === 'gate' ? d.breakdown.gate : d.genPower.get(b.id);
+  if (gp != null) rows.push(row('生成', `${gp.toFixed(1)} /秒`));
+  if (bt) rows.push(row(b.type === 'bottle' ? '増え方' : `封印宇宙 #${bt.id}`, esc(describeLaw(bt.law))));
+  if (b.type === 'splitter') rows.push(row('分配比', `東 ${Math.round(b.ratio * 100)}% / 南 ${Math.round((1 - b.ratio) * 100)}%`));
+  if (b.type === 'iterator' && nd) rows.push(row('回数', nd.rotWired ? `回転口 ${esc(fmt(d.values.ins[ni][2]))}` : `${b.count.toFixed(1)}（時間）`));
+  if (b.type === 'diag' && nd) rows.push(row('段上げ m', nd.rotWired ? esc(fmt(d.values.ins[ni][2])) : '未接続'));
+  if (b.type === 'accel') rows.push(row('時間の速さ', `×${d.speed.toFixed(2)}`));
+  if (ni >= 0) {
+    const ports = portsOf(b.type, b.size);
+    ports.forEach((p, pi) => {
+      if (b.type === 'gate' || p.io === 'out' || ports.every((q) => q.io === 'in')) {
+        if (!d.connected.get(`${b.id}:${pi}`)) return;
+        const v = p.io === 'in' ? d.values.ins[ni][pi] : d.values.outs[ni][pi];
+        rows.push(row(`${DIR_NAME[rotatePortAbs(p, b)]}${p.io === 'in' ? '入口' : '出口'}`, esc(fmt(v))));
+      }
+    });
+  }
+  return `<div class="tn">${def.name}</div><div class="te">${esc(def.en)}</div>${rows.join('')}`;
+}
+
+export function titleHtml(hasSave: boolean, seed: number): string {
+  return `<h1>DIAGONALIZATION<small>Beyond Graham</small></h1>
+  <p>虚無に開いた特異点から、毎秒ひと粒の物質が湧く。世界の外側に浮かぶ岩の上に工場を建て、物質を増幅して煙突から下の世界へ撒こう。<br>
+  世代の大目標に届いたら、工場ごと<b>瓶に詰めて</b>（アセンション）次の世代の部品にする。瓶を回し、燃やし、対角化して、増え方の段を一つずつ駆け上がる。</p>
+  <p><b>グラハム数</b>を超えればクリア。反物質の不足が <b>60秒</b> 続くと世界は崩壊する。</p>
+  <div class="btns">
+    <button class="btn primary" data-act="new">新しく始める</button>
+    ${hasSave ? '<button class="btn" data-act="continue">続きから</button>' : ''}
+    <button class="btn" data-act="help">遊び方</button>
+    <span style="align-self:center;color:var(--dim)">条件（シード） <input class="seed" id="seed" value="${seed}"></span>
+  </div>`;
+}
+
+export function helpHtml(): string {
+  return `<h2>遊び方</h2>
+  <div class="help-grid">
+    <span>目的</span><span>具現化装置に届く物質を大きくする。世代の大目標に届いたらアセンションして、工場を瓶にする。第7世代でグラハム数を超えればクリア。</span>
+    <span>反物質</span><span>毎秒の予算（貯められない）。稼働中の設備が維持費を食い、余った分（余剰）で建設が進む。具現化装置・対消滅炉・瓶が反物質を生む。</span>
+    <span>崩壊</span><span>維持費が供給を超えると、新しい設備から自動停止する。自動停止が続くと猶予が減り、0 で崩壊。手動停止（F）や撤去で需要を下げて立て直す。</span>
+    <span>配線</span><span>設備の三角が口（内向き＝入口、外向き＝出口）。口が向かい合えば直結、離れていればパイプでつなぐ。1つの網には出口1つ・入口1つまで（違反すると赤くなる）。物質（琥珀）と回転（シアン）は別のパイプ。</span>
+    <span>コピー禁止</span><span>物質は複製できない。分けたいときは発散プリズム（量が分かれるだけ）。</span>
+    <span>瓶</span><span>アセンションで工場全体が1つの関数（瓶）になる。再帰炉に入れて何度も適用できる。時間で回った回数は瓶に閉じ込められる。待つほど強い瓶になる。</span>
+    <span>対角化</span><span>燃焼炉で物質の桁数を回転に変え、再帰炉の回数に入れる。自分の大きさで自分を回すと、増え方が一段上がる。その仕組みを瓶に詰めることが次の世代への鍵。</span>
+    <span>詰め直し</span><span>行き詰まったら、世代を進めずに今の工場を瓶に詰め直せる（マップはリセット）。</span>
+  </div>
+  <h2 style="margin-top:14px">操作</h2>
+  <div class="help-grid">
+    <kbd>左クリック</kbd><span>配置 / 選択（パイプ・撤去はドラッグ可）</span>
+    <kbd>右クリック・Esc</kbd><span>ツールの取消・選択解除</span>
+    <kbd>1〜9</kbd><span>設備を選ぶ</span>
+    <kbd>P / O / X</kbd><span>物質パイプ / 回転パイプ / 撤去</span>
+    <kbd>R</kbd><span>置く向き・選択中の設備を回す（無料）</span>
+    <kbd>M</kbd><span>選択中の特異点・具現化装置を移動（無料）</span>
+    <kbd>F / Delete</kbd><span>選択中の設備を停止・再開 / 撤去</span>
+    <kbd>Q / E</kbd><span>視点を 90° 回す</span>
+    <kbd>ホイール・Tab</kbd><span>建築ビュー ↔ 全景</span>
+    <kbd>Space</kbd><span>一時停止（止めている間に設計できる）</span>
+    <kbd>+ / -</kbd><span>時間の速さ</span>
+  </div>
+  <div class="btns"><button class="btn primary" data-act="close">閉じる</button></div>`;
+}
+
+export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string {
+  const best = bestBottleLevel(s);
+  const lvl = preview.law.kind === 'shift' ? preview.law.j : -1;
+  const weak = s.bottles.length > 0 && lvl <= best;
+  const next = sub ? null : s.gen < MAX_GEN ? namedById(GENS[s.gen].target) : null;
+  const unlock = sub ? '' : ({ 1: '再帰炉・封印宇宙', 2: '燃焼炉・回転パイプ', 3: '時間圧縮機', 4: 'ブレークスルーを1つ選択', 5: '超越対角化炉 ＋ ブレークスルー', 6: 'ブレークスルーを1つ選択' } as Record<number, string>)[s.gen] ?? '';
+  return `<h2>${sub ? '詰め直し' : 'アセンション ― 瓶詰め'}</h2>
+  <p>今の岩と工場が、まるごと1つの瓶に圧縮されます。マップは空に戻り、特異点の累計もリセットされます。${sub ? '<br><b>世代は進みません。</b>' : ''}</p>
+  <table>
+    <tr><th>この瓶の増え方</th><td class="m">${esc(lawClass(preview.law))}：${esc(describeLaw(preview.law))}</td></tr>
+    <tr><th>大きさ</th><td class="m">${preview.size}×${preview.size}（中の面積 ${preview.area} マス）</td></tr>
+    <tr><th>建設費 / 維持費</th><td class="m">${preview.build.toFixed(0)} / ${preview.upkeep.toFixed(1)}</td></tr>
+    <tr><th>定格生成</th><td class="m">${preview.power.toFixed(1)}</td></tr>
+    ${next ? `<tr><th>次の大目標</th><td>${esc(next.name)}（${esc(next.note)}）</td></tr>` : ''}
+    ${unlock ? `<tr><th>ブレークスルー</th><td>${unlock}</td></tr>` : ''}
+  </table>
+  ${weak ? `<div class="alert">⚠ この瓶の増え方は、すでに持っている瓶より上の段ではありません。次の世代の目標に届かない可能性があります。燃焼炉で自分を回す再帰炉（対角化）を工場に入れてから詰めると、増え方が一段上がります。</div>` : ''}
+  ${!sub && preview.law.kind === 'shift' ? '<p style="font-size:12px;color:var(--dim)">時間で回る再帰炉の回数は瓶に閉じ込められます。待つほど強い瓶になります。</p>' : ''}
+  <div class="btns"><button class="btn primary" data-act="ok">${sub ? '詰め直す' : '瓶に詰める'}</button><button class="btn" data-act="cancel">まだ待つ</button></div>`;
+}
+
+export function choiceHtml(s: GameState): string {
+  const cs = (s.pendingChoice ?? []).map((id) => BREAKTHROUGHS.find((b) => b.id === id)!);
+  return `<h2>ブレークスルー</h2><p>第${s.gen}世代の始まりに、1つを選んでください。</p>
+  <div class="choices">${cs.map((c) => `<button class="choice" data-act="pick" data-id="${c.id}"><b>${esc(c.name)}</b>${esc(c.desc)}</button>`).join('')}</div>`;
+}
+
+export function resultHtml(s: GameState): string {
+  const cleared = s.status === 'cleared';
+  const reached = NAMED.filter((n) => s.milestones.includes(n.id));
+  const jars = s.bottles.map((b) => `<div class="jar"><div class="orb"></div>#${b.id}<br>${esc(lawClass(b.law))}</div>`).join('');
+  return `<h1>${cleared ? 'CLEAR' : '崩壊'}<small>${cleared ? 'グラハム数を超えた' : '反物質の不足が続き、世界は闇に沈んだ'}</small></h1>
+  <p>到達した最大の数</p>
+  <div class="big">${esc(fmt(s.maxValue))}</div>
+  <p>強さ：<span class="badge" style="font-size:14px">${strength(s.maxValue)}</span>　第${s.gen}世代で終了 ・ 瓶 ${s.bottles.length} 個 ・ 経過 ${fmtTime(s.time)}</p>
+  <div class="monument">${jars}<div class="jar last"><div class="orb"></div>${cleared ? '到達' : '墓標'}<br>${esc(strength(s.maxValue))}</div></div>
+  <table><tr><th>世代</th><th>到達</th><th>時間</th></tr>${s.history.map((h) => `<tr><td>第${h.gen}世代</td><td class="m">${esc(fmt(h.reached))}</td><td class="m">${fmtTime(h.time)}</td></tr>`).join('')}</table>
+  <p style="font-size:12px;color:var(--dim)">超えた名前のある数：${reached.map((n) => esc(n.name)).join('、') || 'なし'}</p>
+  ${cleared ? '<p style="font-size:12px;color:var(--dim)">夜空の向こうには、まだ TREE(3) が光っている。</p>' : ''}
+  <div class="btns"><button class="btn primary" data-act="again">新しい条件で遊ぶ</button><button class="btn" data-act="same">同じ条件でもう一度</button></div>`;
+}
+
+export { lawClass };

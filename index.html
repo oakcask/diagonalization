@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Diagonalization ― Beyond Graham</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div id="app">
+    <div id="view"></div>
+    <header id="topbar"></header>
+    <aside id="palette"></aside>
+    <aside id="inspector" class="hidden"></aside>
+    <div id="compass" title="クリックで視点を 90° 回す（Q / E）">
+      <div class="rose">
+        <svg viewBox="-50 -50 100 100" aria-hidden="true">
+          <circle r="46" class="ring" />
+          <g class="ticks">
+            <line y1="-46" y2="-40" /><line y1="40" y2="46" /><line x1="-46" x2="-40" /><line x1="40" x2="46" />
+          </g>
+          <polygon points="0,-36 7,0 0,6 -7,0" class="n" />
+          <polygon points="0,36 7,0 0,-6 -7,0" class="s" />
+        </svg>
+      </div>
+      <button class="rot l" data-rot="-1">⟲</button><button class="rot r" data-rot="1">⟳</button>
+    </div>
+    <div id="actions"></div>
+    <div id="hint"></div>
+    <div id="toasts"></div>
+    <div id="banner"></div>
+    <div id="modal" class="hidden"></div>
+    <div id="tooltip" class="hidden"></div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

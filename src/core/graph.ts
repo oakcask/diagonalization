@@ -1,0 +1,139 @@
+// 回路の評価。工場（マップ）と瓶の中身の両方で使う。
+import { Big, ZERO, add, isPlain, log10, mulNum, num } from './big';
+import { BType, DEFS, PortDef } from './defs';
+import { Law, applyLaw, applyLifted } from './law';
+
+export interface GNode {
+  type: BType;
+  active: boolean;
+  ratio: number;
+  bottleId: number | null;
+  count: number; // 時間で回った回数（瓶の中では固定）
+  size: 1 | 2;
+  rotWired: boolean;
+}
+
+export interface GEdge {
+  from: number;
+  fromPort: number;
+  to: number;
+  toPort: number;
+}
+
+export interface Graph {
+  nodes: GNode[];
+  edges: GEdge[];
+  order: number[]; // 評価順（閉路に入ったものは含まない）
+  cyclic: boolean[];
+}
+
+export interface EvalCtx {
+  laws: Map<number, Law>;
+  xfactor: number;
+}
+
+export interface EvalResult {
+  ins: Big[][];
+  outs: Big[][];
+  gate: Big;
+}
+
+export function portsOf(type: BType, size: 1 | 2): PortDef[] {
+  if (type === 'bottle' && size === 2) return DEFS.iterator.ports.slice(0, 2);
+  return DEFS[type].ports;
+}
+
+export function topoOrder(n: number, edges: GEdge[]): { order: number[]; cyclic: boolean[] } {
+  const indeg = new Array(n).fill(0);
+  const adj: number[][] = Array.from({ length: n }, () => []);
+  for (const e of edges) {
+    adj[e.from].push(e.to);
+    indeg[e.to]++;
+  }
+  const q: number[] = [];
+  for (let i = 0; i < n; i++) if (indeg[i] === 0) q.push(i);
+  const order: number[] = [];
+  while (q.length) {
+    const v = q.shift()!;
+    order.push(v);
+    for (const w of adj[v]) if (--indeg[w] === 0) q.push(w);
+  }
+  const cyclic = new Array(n).fill(true);
+  for (const v of order) cyclic[v] = false;
+  return { order, cyclic };
+}
+
+function nonneg(a: Big): Big {
+  return isPlain(a) && a.h < 0 ? ZERO : a;
+}
+
+export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
+  const N = g.nodes.length;
+  const ins: Big[][] = g.nodes.map((nd) => portsOf(nd.type, nd.size).map(() => ZERO));
+  const outs: Big[][] = g.nodes.map((nd) => portsOf(nd.type, nd.size).map(() => ZERO));
+  const inEdges: GEdge[][] = Array.from({ length: N }, () => []);
+  for (const e of g.edges) inEdges[e.to].push(e);
+  let gate: Big = ZERO;
+  for (const i of g.order) {
+    const nd = g.nodes[i];
+    for (const e of inEdges[i]) ins[i][e.toPort] = outs[e.from][e.fromPort];
+    const ports = portsOf(nd.type, nd.size);
+    const inp = ins[i];
+    const o = outs[i];
+    const x = inp[0] ?? ZERO;
+    if (!nd.active && nd.type !== 'well' && nd.type !== 'gate') {
+      // 止まった設備は素通し
+      const first = ports.findIndex((p) => p.io === 'out' && p.kind === 'm');
+      if (first >= 0 && ports[0].kind === 'm') o[first] = x;
+      continue;
+    }
+    const law = nd.bottleId != null ? ctx.laws.get(nd.bottleId) : undefined;
+    switch (nd.type) {
+      case 'well':
+        o[0] = input;
+        break;
+      case 'gate':
+        gate = x;
+        break;
+      case 'merge':
+        o[2] = add(inp[0], inp[1]);
+        break;
+      case 'bigx':
+      case 'smallx':
+        o[1] = mulNum(x, ctx.xfactor);
+        break;
+      case 'splitter':
+        o[1] = mulNum(x, nd.ratio);
+        o[2] = mulNum(x, 1 - nd.ratio);
+        break;
+      case 'iterator': {
+        const n = nd.rotWired ? inp[2] : num(nd.count);
+        o[1] = law ? nonneg(applyLaw(law, x, n)) : x;
+        break;
+      }
+      case 'bottle':
+        o[1] = law ? nonneg(applyLaw(law, x, num(1))) : x;
+        break;
+      case 'diag': {
+        if (!law) o[1] = x;
+        else if (nd.rotWired) o[1] = nonneg(applyLifted(law, x, inp[2]));
+        else o[1] = nonneg(applyLaw(law, x, num(1)));
+        break;
+      }
+      case 'burner':
+        o[1] = nonneg(log10(x));
+        break;
+      case 'digitcopy':
+        o[1] = x;
+        o[2] = nonneg(log10(x));
+        break;
+      case 'fullcopy':
+        o[1] = x;
+        o[2] = x;
+        break;
+      default:
+        break;
+    }
+  }
+  return { ins, outs, gate };
+}
