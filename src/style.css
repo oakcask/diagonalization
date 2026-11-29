@@ -9,6 +9,7 @@
   --red: #ff4a5a;
   --green: #6be07a;
   --violet: #9a7cff;
+  --antimatter: #c4a8ff;
   --mono: 'JetBrains Mono', ui-monospace, monospace;
 }
 
@@ -94,6 +95,11 @@ button { font: inherit; color: inherit; }
 .pm { display: inline-block; width: 7px; height: 8px; margin-right: 5px; vertical-align: 0; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .pm.m { background: var(--amber); }
 .pm.r { background: var(--cyan); }
+/* 資源の印。物質とカウントは口の印と同じ色 */
+.res { font-style: normal; }
+.res.a { color: var(--antimatter); }
+.res.m { color: var(--amber); }
+.res.r { color: var(--cyan); }
 #inspector .btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .btn { background: rgba(154,124,255,0.18); border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; cursor: pointer; }
 .btn:hover { background: rgba(154,124,255,0.35); }

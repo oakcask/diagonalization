@@ -5,7 +5,7 @@ import {
   PortDef, genRange, namedById, rotatePort,
 } from './defs';
 import { EvalResult, GEdge, GNode, Graph, evalGraph, portsOf, topoOrder } from './graph';
-import { Law, OMEGA, measureLaw, phi } from './law';
+import { Law, OMEGA, measureLaw, phi, phiInv } from './law';
 
 export const MAP = 16;
 
@@ -105,7 +105,7 @@ export interface Derived {
   graph: Graph;
   nodeIds: number[]; // graph node index -> building id
   values: EvalResult;
-  gate: Big; // 具現化装置に今届いている流量（反物質の生成はこれで決まる）
+  gate: Big; // 具現化装置に今届いている流量（反物質の生成は、これではなく回路に基準の値を入れたときの出力で決まる）
   matter: Big; // 世界に残っている物質（目標・マイルストーン・世界の段階はこれで決まる）
   linked: boolean; // 特異点から具現化装置まで配線がつながっているか
   supply: number;
@@ -221,6 +221,16 @@ export function mindex(v: Big): number {
   return L.length - 1 + Math.min(1, (r - L[L.length - 1]) / 100);
 }
 
+// mindex の逆関数（最初の名前のある数から先だけ）
+function mindexInv(m: number): Big {
+  const last = NAMED_VALUES.length - 1;
+  const i = Math.max(0, Math.min(last, Math.floor(m)));
+  const c = NAMED_COORDS[i];
+  if (i === last || !c) return NAMED_VALUES[i];
+  const y = c.a + (c.b - c.a) * Math.max(0, m - i);
+  return phiInv(c.j, num(c.log ? Math.exp(y) : y));
+}
+
 export function utilization(gen: number, v: Big): number {
   const [lo, hi] = genRange(gen);
   const a = mindex(lo);
@@ -228,11 +238,30 @@ export function utilization(gen: number, v: Big): number {
 }
 
 // 反物質炉は前の目標から、今の目標までの道のりの 35% の級で定格に達する
-export function genUtilization(gen: number, v: Big): number {
+function genScale(gen: number): [number, number] {
   const [lo, hi] = genRange(gen);
   const a = mindex(lo);
-  const b = a + (mindex(hi) - a) * 0.35;
+  return [a, a + (mindex(hi) - a) * 0.35];
+}
+
+export function genUtilization(gen: number, v: Big): number {
+  const [a, b] = genScale(gen);
   return Math.max(0, Math.min(1, (mindex(v) - a) / (b - a)));
+}
+
+// 対消滅炉が定格に達する入力
+export function genRatedInput(gen: number): Big {
+  return mindexInv(genScale(gen)[1]);
+}
+
+// 対消滅炉の効率：入力のうち、定格に達するまでに使われる量の割合（定格までは 1、余分に流し込むほど下がる）
+export function genEfficiency(gen: number, v: Big): number {
+  const rated = genRatedInput(gen);
+  if (cmp(v, rated) <= 0) return 1;
+  const a = log10(rated);
+  const b = log10(v);
+  if (!isPlain(b)) return 0; // 差が大きすぎて比を数で表せない
+  return Math.pow(10, a.h - b.h);
 }
 
 function layoutMap(s: GameState) {

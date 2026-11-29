@@ -38,7 +38,7 @@ const outE = (lx = 0, ly = 0): PortDef => ({ lx, ly, dir: 0, io: 'out', kind: 'm
 
 export const DEFS: Record<BType, BDef> = {
   well: { name: '特異点', en: 'Singularity', size: 1, build: 0, upkeep: 0, desc: '虚無の穴から物質が湧く。累計 x を出力する。', ports: [outE()], color: 0x9a7cff, fixed: true },
-  gate: { name: '具現化装置', en: 'Materializer', size: 1, build: 0, upkeep: 0, desc: '世界への出口。届いた物質の級に応じて反物質を生む。', ports: [inW()], color: 0xffb347, fixed: true, generates: true },
+  gate: { name: '具現化装置', en: 'Materializer', size: 1, build: 0, upkeep: 0, desc: '世界への出口。特異点からここまでの回路の増幅力に応じて反物質を生む（定格あり。届いた物質の量そのものには左右されない）。', ports: [inW()], color: 0xffb347, fixed: true, generates: true },
   merge: { name: '収束ノード', en: 'Convergence Node', size: 1, build: 8, upkeep: 0.5, desc: '2本の物質を足して1本にする。', ports: [inW(), { lx: 0, ly: 0, dir: 3, io: 'in', kind: 'm' }, outE()], color: 0xc9a46b },
   bigx: { name: '倍積エンジン', en: 'Multiply Engine', size: 2, build: 20, upkeep: 1.5, desc: '流れに等級の倍率を掛ける。安いが場所を取る。', ports: [inW(0, 0), outE(1, 0)], color: 0xff7a3d },
   smallx: { name: 'コンパクト倍積機', en: 'Compact Multiplier', size: 1, build: 45, upkeep: 2.5, desc: '流れに等級の倍率を掛ける。場所を取らないが高い。', ports: [inW(), outE()], color: 0xff5a2a },
@@ -156,7 +156,7 @@ export const BREAKTHROUGHS: Breakthrough[] = [
   { id: 'digitcopy', name: '階数的複製器', desc: '物質を消費せずにカウントを生成する設備を解放する。' },
   { id: 'fullcopy', name: '禁忌複製器', desc: '値そのものを複製する設備（1台まで）を解放する。', requires: 'digitcopy' },
   { id: 'xgrade', name: '倍積エンジンの等級', desc: '倍積エンジンの倍率が ×10 から ×100 になる（重ねて取ると更に上がる）。' },
-  { id: 'power', name: '反物質の泉', desc: '基本供給が +12 増える。' },
+  { id: 'power', name: '反物質の泉', desc: '反物質の基本供給が +12 /秒 増える。' },
   { id: 'accelcap', name: '時間加速の上限', desc: '時間圧縮機の上限が +3 倍される。' },
   { id: 'iterspeed', name: '速い再帰', desc: '時間で回る再帰的リアクターの基本の速さが 0.5/秒 から +0.5/秒。' },
   { id: 'grace', name: '崩壊の猶予', desc: '崩壊までの猶予が +30 秒。' },
