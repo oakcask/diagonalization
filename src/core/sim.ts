@@ -1,5 +1,5 @@
 // ゲーム状態とシミュレーション。描画から独立していて、テストやボットからも動かせる。
-import { Big, ZERO, cmp, gte, isPlain, log10, max, num, rank } from './big';
+import { Big, ZERO, add, cmp, gte, isPlain, log10, max, num, rank } from './big';
 import {
   BREAKTHROUGHS, BType, DEFS, DX, DY, Dir, GENS, GRAHAM, MAX_GEN, NAMED, PIPE_BUILD, PortKind, TREE3, UNLOCKS_BY_ASC,
   PortDef, genRange, namedById, rotatePort,
@@ -93,6 +93,9 @@ export interface GameState {
   targetReached: boolean;
   maxValue: Big;
   genMax: Big;
+  // 具現化された物質。流れが止まっても世界に残る（流量 gate とは別）
+  matter: Big;
+  matterBase: Big; // 流れが途切れたときの matter。流れが戻ったらこれに流量を足す
   pendingChoice: string[] | null;
   wellType: number;
   history: { gen: number; reached: Big; time: number }[];
@@ -103,7 +106,8 @@ export interface Derived {
   graph: Graph;
   nodeIds: number[]; // graph node index -> building id
   values: EvalResult;
-  gate: Big;
+  gate: Big; // 具現化装置に今届いている流量（反物質の生成はこれで決まる）
+  matter: Big; // 世界に残っている物質（目標・マイルストーン・世界の段階はこれで決まる）
   supply: number;
   demand: number;
   surplus: number;
@@ -265,7 +269,7 @@ export function newGame(seed: number): GameState {
     version: 1, seed, gen: 1, time: 0, genTime: 0, buildings: [], pipes: {}, obstacles: [], nextId: 1, orderCounter: 1,
     wellCount: 0, refundPool: 0, bottles: [], unlocked: ['merge', 'bigx', 'smallx', 'splitter', 'generator'],
     breakthroughs: [], milestones: [], graceLeft: 60, status: 'play', targetReached: false, maxValue: ZERO, genMax: ZERO,
-    pendingChoice: null, wellType: 0, history: [],
+    matter: ZERO, matterBase: ZERO, pendingChoice: null, wellType: 0, history: [],
   };
   layoutMap(s);
   return s;
@@ -560,6 +564,7 @@ export function derive(s: GameState): Derived {
   const ctx = { laws: lawMap(s), xfactor: xfactor(s), progress: mindex };
   const values = evalGraph(topo.graph, num(s.wellCount), ctx);
   const gate = values.gate;
+  const matter = max(s.matter, add(s.matterBase, gate));
   const byId = new Map(s.buildings.map((b) => [b.id, b]));
   let genP = 0;
   let bottleP = 0;
@@ -599,7 +604,7 @@ export function derive(s: GameState): Derived {
   // パイプを流れる量（表示用）
   const pipeFlow = new Map<string, Big>();
   return {
-    graph: topo.graph, nodeIds: topo.nodeIds, values, gate, supply, demand, surplus: Math.max(0, supply - demand),
+    graph: topo.graph, nodeIds: topo.nodeIds, values, gate, matter, supply, demand, surplus: Math.max(0, supply - demand),
     breakdown: { base, gate: gateP, generators: genP, bottles: bottleP, milestones: ms }, deficit,
     warnProjected: projected > supply + 1e-9 && projected > demand, projectedDemand: projected,
     speed: Math.min(accelCap(s), 1 + accelSum), badNets: topo.badNets, netOf: topo.netOf, connected: topo.connected,
@@ -693,8 +698,11 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   }
   d = derive(s);
   d.deficit = deficit;
+  // 物質は世界に残す。流れが途切れたら、そこまでの量を次の流れの土台にする
+  s.matter = d.matter;
+  if (cmp(d.gate, ZERO) <= 0) s.matterBase = s.matter;
   // 記録とマイルストーン
-  const g = d.gate;
+  const g = s.matter;
   if (cmp(g, s.maxValue) > 0) s.maxValue = g;
   if (cmp(g, s.genMax) > 0) s.genMax = g;
   for (const nm of NAMED) {
@@ -748,7 +756,7 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
   return {
     id: s.bottles.length ? Math.max(...s.bottles.map((b) => b.id)) + 1 : 1,
     gen: s.gen, sub, law, build: Math.max(10, build * BALANCE.bottleBuild), upkeep: upkeep * BALANCE.bottleUpkeep, size: area <= 12 ? 1 : 2, power,
-    area, reached: d.gate,
+    area, reached: d.matter,
     mini: s.buildings.filter((b) => b.built).map((b) => ({ type: b.type, x: b.x, y: b.y, size: b.size })),
     pipes: Object.values(s.pipes).filter((p) => p.built).map((p) => ({ x: p.x, y: p.y, kind: p.kind })),
     graph,
@@ -781,6 +789,8 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
   s.refundPool = 0;
   s.targetReached = false;
   s.genMax = ZERO;
+  s.matter = ZERO;
+  s.matterBase = ZERO;
   s.graceLeft = graceMax(s);
   layoutMap(s);
   return bottle;

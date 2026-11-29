@@ -1,5 +1,6 @@
 import './style.css';
 import { DEFS } from './core/defs';
+import { ZERO } from './core/big';
 import {
   Building, Derived, GameEvent, GameState, ascend, canAscend, canMove, moveBuilding, canPlace, canSubBottle, chooseBreakthrough, derive,
   makeBottle, newGame, occupancy, place, placePipe, remove, step, key,
@@ -109,6 +110,8 @@ function loadSave(): GameState | null {
     const t = localStorage.getItem(SAVE_KEY);
     if (!t) return null;
     const g = JSON.parse(t) as GameState;
+    g.matter ??= g.genMax ?? ZERO;
+    g.matterBase ??= ZERO;
     return g.version === 1 && g.status === 'play' ? g : null;
   } catch {
     return null;

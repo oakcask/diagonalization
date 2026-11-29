@@ -168,7 +168,7 @@ export class UI {
     const full = Math.max(sup, d.projectedDemand, 1);
     const bd = d.breakdown;
     const tgt = currentTarget(s);
-    const pg = progressInfo(d.gate, tgt.value);
+    const pg = progressInfo(d.matter, tgt.value);
     const prog = s.targetReached ? 1 : pg.ratio;
     const eta = s.targetReached ? null : this.eta(s, pg);
     const deficit = d.deficit;
@@ -182,9 +182,9 @@ export class UI {
         ${d.warnProjected ? `<div class="warn">⚠ 建設中のものが完成すると不足（見込み ${d.projectedDemand.toFixed(1)}）</div>` : ''}
       </div>
       <div class="tb matter">
-        <div class="lab">具現化装置に届いている物質 <span class="badge">${strength(d.gate)}</span></div>
-        <div class="val" title="${esc(fmt(d.gate))}">${esc(fmt(d.gate))}</div>
-        <div class="lab">最大 ${esc(fmt(s.maxValue))}</div>
+        <div class="lab">具現化された物質 <span class="badge">${strength(d.matter)}</span></div>
+        <div class="val" title="${esc(fmt(d.matter))}">${esc(fmt(d.matter))}</div>
+        <div class="lab">流入 ${esc(fmt(d.gate))} ・ 最大 ${esc(fmt(s.maxValue))}</div>
       </div>
       <div class="tb goal">
         <div class="lab">第${s.gen}世代 / ${MAX_GEN} ・ ${s.gen === MAX_GEN ? 'クリア条件' : '大目標'}</div>

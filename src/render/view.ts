@@ -393,7 +393,7 @@ export class GameView {
     this.updateFlowValues(d);
 
     // 下の世界
-    const st = stageOf(d.gate);
+    const st = stageOf(d.matter);
     this.worldTarget = this.worldOverride ?? st.local;
     if (st.s !== this.stageKey) {
       const newLayer = st.layer > this.layer && this.stageKey >= 0;
@@ -404,7 +404,7 @@ export class GameView {
     }
 
     // 星座
-    const gi = mindex(d.gate);
+    const gi = mindex(d.matter);
     const targetId = s.gen <= 7 ? ['oku', 'centillion', 'micrillion', 'googolplex', 'tet100', 'arrowgoogol', 'graham'][s.gen - 1] : 'graham';
     for (const c of this.constellations) {
       const nm = NAMED[c.idx];
