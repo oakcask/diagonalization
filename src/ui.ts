@@ -510,7 +510,8 @@ export function helpHtml(): string {
 export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string {
   const best = bestBottleLevel(s);
   const lvl = preview.law.kind === 'shift' ? preview.law.j : -1;
-  const weak = s.bottles.length > 0 && lvl <= best;
+  // 燃焼炉が無いうちは再帰炉に自分の大きさを入れられず段を上げる手段が無いので警告しない
+  const weak = s.unlocked.includes('burner') && s.bottles.length > 0 && lvl <= best;
   const next = sub ? null : s.gen < MAX_GEN ? namedById(GENS[s.gen].target) : null;
   const unlock = sub ? '' : ({ 1: '再帰炉・封印宇宙', 2: '燃焼炉・回転パイプ', 3: '時間圧縮機', 4: 'ブレークスルーを1つ選択', 5: '超越対角化炉 ＋ ブレークスルー', 6: 'ブレークスルーを1つ選択' } as Record<number, string>)[s.gen] ?? '';
   return `<h2>${sub ? '詰め直し' : 'アセンション ― 瓶詰め'}</h2>
