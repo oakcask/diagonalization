@@ -3,6 +3,7 @@ import { Big, cmp, fmt, isPlain, mulNum, num, pow10, strength, toNumber } from '
 import { BREAKTHROUGHS, BType, DEFS, DX, DY, GENS, MAX_GEN, NAMED, namedById, PortDef } from './core/defs';
 import { OMEGA, describeLaw, lawClass, phi } from './core/law';
 import { portsOf } from './core/graph';
+import { fmtWait } from './core/wait';
 import {
   Bottle, Building, Derived, GameState, accelCap, bestBottleLevel, canAscend, canSubBottle, costOf, currentTarget,
   absPorts, genEfficiency, genUtilization, graceMax, iterRate, iterUpkeep, key, occupancy,
@@ -137,20 +138,6 @@ export function fmtTime(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
-const YEAR = 365.25 * 86400;
-
-// 待ち時間の表記。1年を超えたら年で、巨大数のまま表す
-function fmtWait(sec: Big): string {
-  if (isPlain(sec)) {
-    const t = sec.h;
-    if (t < 60) return `約 ${Math.max(1, Math.ceil(t))} 秒`;
-    if (t < 3600) return `約 ${Math.round(t / 60)} 分`;
-    if (t < 86400) return `約 ${sig(t / 3600)} 時間`;
-    if (t < YEAR) return `約 ${Math.round(t / 86400)} 日`;
-  }
-  return `約 ${fmt(mulNum(sec, 1 / YEAR))} 年`;
 }
 
 // まだ超えていない最初の名前のある数
@@ -388,14 +375,18 @@ export class UI {
       const reached = s.milestones.includes(n.id);
       const tag = n.id === 'tree3' ? '届かない星' : g ? `第${g}世代の大目標` : '';
       let wait = '';
+      let tip = '';
       if (reached) wait = '到達';
       else if (n.id === 'tree3') wait = '―';
       else {
         const w = this.waitFor(d.matter, n.value);
-        wait = w ? fmtWait(w) : '―';
+        const f = w ? fmtWait(w) : { text: '―' };
+        wait = f.text;
+        // 年以外の単位なら、行どうしを比べられるよう年数をいつでも見せる
+        if (f.years) tip = tipText(f.years);
       }
       const cls = [reached ? 'reached' : '', n === next ? 'next' : '', g === s.gen ? 'cur' : ''].join(' ');
-      return `<div class="ms-row ${cls}"><span class="ic">${reached ? '✓' : n === next ? '▸' : '・'}</span><span class="nm">${esc(n.name)} <span class="note">${esc(n.note)}</span>${tag ? ` <span class="tag">${tag}</span>` : ''}</span><span class="wait" ${tipText(wait)} data-tip-clipped>${esc(wait)}</span></div>`;
+      return `<div class="ms-row ${cls}"><span class="ic">${reached ? '✓' : n === next ? '▸' : '・'}</span><span class="nm">${esc(n.name)} <span class="note">${esc(n.note)}</span>${tag ? ` <span class="tag">${tag}</span>` : ''}</span><span class="wait" ${tip || `${tipText(wait)} data-tip-clipped`}>${esc(wait)}</span></div>`;
     }).join('');
     const head = this.rate ? '今の増え方のまま待った場合の見込み' : d.linked ? '増え方を測っています…' : '具現化装置が止まっています';
     const html = `<div class="ms-head">マイルストーン<span>${head}</span></div><div class="ms-list">${rows}</div>`;
