@@ -1,5 +1,5 @@
 // DOM の HUD：上部バー、建設パレット、詳細、ヒント、通知、ダイアログ
-import { Big, cmp, fmt, isPlain, num, pow10, strength, toNumber } from './core/big';
+import { Big, cmp, fmt, isPlain, mulNum, num, pow10, strength, toNumber } from './core/big';
 import { BREAKTHROUGHS, BType, DEFS, DIR_NAME, DX, DY, GENS, MAX_GEN, NAMED, namedById } from './core/defs';
 import { OMEGA, describeLaw, lawClass, phi } from './core/law';
 import { portsOf } from './core/graph';
@@ -112,6 +112,25 @@ export function fmtTime(sec: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+const YEAR = 365.25 * 86400;
+
+// 待ち時間の表記。1年を超えたら年で、巨大数のまま表す
+function fmtWait(sec: Big): string {
+  if (isPlain(sec)) {
+    const t = sec.h;
+    if (t < 60) return `約 ${Math.max(1, Math.ceil(t))} 秒`;
+    if (t < 3600) return `約 ${Math.round(t / 60)} 分`;
+    if (t < 86400) return `約 ${sig(t / 3600)} 時間`;
+    if (t < YEAR) return `約 ${Math.round(t / 86400)} 日`;
+  }
+  return `約 ${fmt(mulNum(sec, 1 / YEAR))} 年`;
+}
+
+// まだ超えていない最初の名前のある数
+function nextMilestone(s: GameState) {
+  return NAMED.find((n) => !s.milestones.includes(n.id)) ?? NAMED[NAMED.length - 1];
+}
+
 export class UI {
   paletteSig = '';
   inspSig = '';
@@ -122,6 +141,9 @@ export class UI {
   stateHtml = '';
   info: HTMLElement;
   stateEl: HTMLElement;
+  msEl: HTMLElement;
+  msOpen = false;
+  msHtml = '';
   constructor(h: UIHandlers) {
     this.info = document.createElement('div');
     this.info.style.display = 'contents';
@@ -147,6 +169,18 @@ export class UI {
       else if (a.startsWith('speed')) h.setSpeed(Number(a.slice(5)));
       else if (a === 'help') h.showHelp();
       else if (a === 'pano') h.togglePanorama();
+    });
+    // 上部バーは毎フレーム描き直されるので、押した瞬間に開閉する
+    $('topbar').addEventListener('pointerdown', (e) => {
+      if ((e.target as HTMLElement).closest('[data-act="milestones"]')) this.msOpen = !this.msOpen;
+    });
+    this.msEl = document.createElement('div');
+    this.msEl.id = 'milestones';
+    this.msEl.className = 'hidden';
+    $('app').append(this.msEl);
+    document.addEventListener('pointerdown', (e) => {
+      const t = e.target as HTMLElement;
+      if (this.msOpen && !this.msEl.contains(t) && !t.closest('[data-act="milestones"]')) this.msOpen = false;
     });
     $('inspector').addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
@@ -179,6 +213,7 @@ export class UI {
 
   update(s: GameState, d: Derived, tool: Tool, selected: Building | null, paused: boolean, speed: number) {
     this.topbar(s, d, paused, speed);
+    this.milestones(s, d);
     this.palette(s, tool);
     this.inspector(s, d, selected);
     this.actions(s);
@@ -191,9 +226,10 @@ export class UI {
     const full = Math.max(sup, d.projectedDemand, 1);
     const bd = d.breakdown;
     const tgt = currentTarget(s);
-    const pg = progressInfo(d.matter, tgt.value);
-    const prog = s.targetReached ? 1 : pg.ratio;
-    const eta = s.targetReached ? null : this.eta(s, pg);
+    const next = nextMilestone(s);
+    const pg = progressInfo(d.matter, next.value);
+    const eta = this.eta(s, pg);
+    const tgtProg = s.targetReached ? '✓ 到達' : fmtPct(progressInfo(d.matter, tgt.value).ratio);
     const deficit = d.deficit;
     const growth = this.growth(s, d);
     const tip = `基本供給 ${bd.base.toFixed(1)}\nマイルストーン +${bd.milestones}\n具現化装置 ${bd.gate.toFixed(1)}\n対消滅炉 ${bd.generators.toFixed(1)}\n瓶 ${bd.bottles.toFixed(1)}`;
@@ -208,13 +244,13 @@ export class UI {
       <div class="tb matter">
         <div class="lab">具現化された物質 <span class="badge" title="${esc(growth.title)}">${esc(growth.label)}</span></div>
         <div class="val" title="${esc(fmt(d.matter))}">${esc(fmt(d.matter))}</div>
-        <div class="lab">${d.linked ? '' : '<span class="warn">途絶 ― 特異点が止まっています</span> ・ '}最大 ${esc(fmt(s.maxValue))}</div>
+        <div class="lab">${d.linked ? '' : '<span class="warn">途絶 ― 具現化装置が止まっています</span> ・ '}最大 ${esc(fmt(s.maxValue))}</div>
       </div>
       <div class="tb goal">
-        <div class="lab">第${s.gen}世代 / ${MAX_GEN} ・ ${s.gen === MAX_GEN ? 'クリア条件' : '大目標'}</div>
-        <div class="val">${esc(tgt.name)} <span class="badge">${esc(tgt.note)}</span></div>
-        <div class="gauge"><div class="prog" style="width:${prog * 100}%"></div></div>
-        <div class="lab prog-num">${s.targetReached ? '到達済み' : `${pg.unit} <b>${esc(pg.cur)}</b> / ${esc(pg.goal)}（${fmtPct(prog)}）${eta ? ` ・ ${eta}` : ''}`}</div>
+        <div class="lab goal-head"><span class="${s.targetReached ? 'ok' : ''}" title="${s.gen === MAX_GEN ? 'クリア条件' : 'アセンション（瓶詰め）の条件'}">第${s.gen}世代 / ${MAX_GEN} ・ ${s.gen === MAX_GEN ? 'クリア' : '瓶詰め'}：${esc(tgt.name)} ${tgtProg}</span><button class="ms-open ${this.msOpen ? 'on' : ''}" data-act="milestones">一覧 ${this.msOpen ? '▴' : '▾'}</button></div>
+        <div class="val"><span class="dim">次 ▸</span> ${esc(next.name)} <span class="badge">${esc(next.note)}</span></div>
+        <div class="gauge"><div class="prog" style="width:${pg.ratio * 100}%"></div></div>
+        <div class="lab prog-num">${pg.unit} <b>${esc(pg.cur)}</b> / ${esc(pg.goal)}（${fmtPct(pg.ratio)}）${eta ? ` ・ ${eta}` : ''}</div>
       </div>
       ${deficit ? `<div class="tb grace"><div class="lab">反物質不足 ― 崩壊まで</div><div class="val">${Math.ceil(s.graceLeft)} 秒</div></div>` : s.graceLeft < graceMax(s) - 0.5 ? `<div class="tb"><div class="lab">猶予の回復</div><div class="val">${Math.floor(s.graceLeft)} / ${graceMax(s)}</div></div>` : ''}
       <div class="tb"><div class="lab">経過</div><div class="val">${fmtTime(s.time)}</div></div>
@@ -237,6 +273,7 @@ export class UI {
 
   // 物質の増え方。グーゴルまではそのまま毎秒の増分、その先は時間に対してほぼ一定の速さで伸びる座標で測る
   matterSamples: { t: number; v: Big }[] = [];
+  rate: { j: number; d: number } | null = null; // 今の増え方（座標 φ_j で毎秒 d）
   matterKey = '';
   growth(s: GameState, d: Derived): { label: string; title: string } {
     const k = `${s.gen}:${s.bottles.length}`;
@@ -249,7 +286,8 @@ export class UI {
     if (!last || s.time - last.t >= 0.5) sm.push({ t: s.time, v: d.matter });
     else if (s.time < last.t) sm.length = 0;
     while (sm.length > 3 && s.time - sm[0].t > 6) sm.shift();
-    if (!d.linked) return { label: '停止', title: '具現化装置まで配線がつながっていないので、特異点が止まっています' };
+    this.rate = null;
+    if (!d.linked) return { label: '停止', title: '配線がつながっていないので、具現化装置が止まっています' };
     const a = sm[0];
     const b = sm[Math.floor(sm.length / 2)];
     const c = sm[sm.length - 1];
@@ -257,6 +295,7 @@ export class UI {
     if (cmp(c.v, a.v) <= 0) return { label: '伸びていない', title: '物質は今の最大値から増えていません' };
     if (cmp(c.v, GOOGOL) < 0) {
       const rate = (toNumber(c.v) - toNumber(a.v)) / (c.t - a.t);
+      this.rate = { j: 0, d: rate };
       return { label: rateLabel(0, rate), title: `毎秒の増分（値の大きさの目安 ${strength(d.matter)}）` };
     }
     for (let j = 1; j <= OMEGA; j++) {
@@ -269,6 +308,7 @@ export class UI {
       // 加速しているなら、もっと上の座標で一定の速さになっている
       if (j < OMEGA && d2 > d1 * 1.05 + 1e-9) continue;
       const rate = (yc - ya) / (c.t - a.t);
+      this.rate = { j, d: rate };
       const cls = lawClass({ kind: 'shift', j, d: rate });
       return { label: rateLabel(j, rate), title: `増え方：${cls}級（値の大きさの目安 ${strength(d.matter)}）` };
     }
@@ -295,6 +335,55 @@ export class UI {
     const rest = (pg.target - pg.v) / rate;
     if (rest > 359999) return 'あと 100時間以上';
     return `あと約 ${fmtTime(rest)}`;
+  }
+
+  // 名前のある数の一覧。今の増え方のまま待つとどれだけかかるかで、先の数の遠さを見せる
+  milestones(s: GameState, d: Derived) {
+    this.msEl.classList.toggle('hidden', !this.msOpen);
+    if (!this.msOpen) {
+      this.msHtml = '';
+      return;
+    }
+    const goal = this.info.querySelector('.tb.goal');
+    if (goal) {
+      const r = goal.getBoundingClientRect();
+      this.msEl.style.left = `${r.left}px`;
+      this.msEl.style.top = `${r.bottom + 6}px`;
+    }
+    const next = nextMilestone(s);
+    const rows = NAMED.map((n) => {
+      const g = GENS.findIndex((x) => x.target === n.id) + 1;
+      const reached = s.milestones.includes(n.id);
+      const tag = n.id === 'tree3' ? '届かない星' : g ? `第${g}世代の大目標` : '';
+      let wait = '';
+      if (reached) wait = '到達';
+      else if (n.id === 'tree3') wait = '―';
+      else {
+        const w = this.waitFor(d.matter, n.value);
+        wait = w ? fmtWait(w) : '―';
+      }
+      const cls = [reached ? 'reached' : '', n === next ? 'next' : '', g === s.gen ? 'cur' : ''].join(' ');
+      return `<div class="ms-row ${cls}"><span class="ic">${reached ? '✓' : n === next ? '▸' : '・'}</span><span class="nm">${esc(n.name)} <span class="note">${esc(n.note)}</span>${tag ? ` <span class="tag">${tag}</span>` : ''}</span><span class="wait" title="${esc(wait)}">${esc(wait)}</span></div>`;
+    }).join('');
+    const head = this.rate ? '今の増え方のまま待った場合の見込み' : d.linked ? '増え方を測っています…' : '具現化装置が止まっています';
+    const html = `<div class="ms-head">マイルストーン<span>${head}</span></div><div class="ms-list">${rows}</div>`;
+    if (html === this.msHtml) return;
+    this.msHtml = html;
+    const list = this.msEl.querySelector('.ms-list');
+    const top = list ? list.scrollTop : 0;
+    this.msEl.innerHTML = html;
+    const nl = this.msEl.querySelector('.ms-list');
+    if (nl) nl.scrollTop = top;
+  }
+
+  // 今の増え方（座標 φ_j で一定の速さ）のまま target に届くまでの秒数
+  waitFor(cur: Big, target: Big): Big | null {
+    const r = this.rate;
+    if (!r || r.d <= 1e-12) return null;
+    const yt = phi(r.j, target);
+    const yc = phi(r.j, cur);
+    if (isPlain(yt) && isPlain(yc)) return num(Math.max(0, yt.h - yc.h) / r.d);
+    return mulNum(yt, 1 / r.d);
   }
 
   palette(s: GameState, tool: Tool) {
