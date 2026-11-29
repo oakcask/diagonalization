@@ -251,7 +251,7 @@ export class UI {
     const hasRot = s.unlocked.includes('burner');
     const pipes = `
       <button class="tool ${toolKey === 'pipe-m' ? 'sel' : ''}" data-tool="pipe-m" title="物質を運ぶ管。ドラッグで敷く。1本の網に出口1つ・入口1つまで。"><span class="sw" style="background:var(--amber)"></span><span class="nm">物質パイプ</span><span class="key">P</span><span class="cost">1マス 建設 1</span></button>
-      <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" title="回転を運ぶ管。"><span class="sw" style="background:var(--cyan)"></span><span class="nm">回転パイプ</span><span class="key">O</span><span class="cost">${hasRot ? '1マス 建設 1' : '2回目のアセンションで解放'}</span></button>
+      <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" title="カウント（再帰的リアクター・対角化炉が何回適用するか）を運ぶ管。"><span class="sw" style="background:var(--cyan)"></span><span class="nm">カウントパイプ</span><span class="key">O</span><span class="cost">${hasRot ? '1マス 建設 1' : '2回目のアセンションで解放'}</span></button>
       <button class="tool ${toolKey === 'remove' ? 'sel' : ''}" data-tool="remove" title="撤去すると建設費の半分が返ってくる"><span class="sw" style="background:var(--red)"></span><span class="nm">撤去</span><span class="key">X</span><span class="cost">半額返却</span></button>
       <button class="tool ${toolKey === 'select' ? 'sel' : ''}" data-tool="select"><span class="sw" style="background:#fff"></span><span class="nm">選択</span><span class="key">Esc</span><span class="cost">設備をクリックして詳細</span></button>`;
     const bottles = s.unlocked.includes('bottle')
@@ -318,7 +318,7 @@ export class UI {
       }
       const fixed = def.fixed;
       el.innerHTML = `<div class="en">${esc(def.en)}</div><h2>${def.name}${bt ? ` <small style="color:var(--dim)">瓶 #${bt.id}</small>` : ''}</h2>
-        <div class="desc">${esc(def.desc)}${b.type === 'diag' ? '<br>回転 m を入れると、瓶の増え方を m 段持ち上げる。m が巨大なら矢印の本数そのものが巨大数になる（f_ω）。' : ''}</div>
+        <div class="desc">${esc(def.desc)}${b.type === 'diag' ? '<br>カウント m を入れると、瓶の増え方を m 段持ち上げる。m が巨大なら矢印の本数そのものが巨大数になる（f_ω）。' : ''}</div>
         <div id="insp-dyn"></div>
         ${controls.join('')}
         <div class="btns">
@@ -336,7 +336,7 @@ export class UI {
     if (bt && b.type === 'bottle') rows.push(`<div class="row"><span class="k">増え方</span><span class="v">${esc(describeLaw(bt.law))}</span></div>`);
     if (b.type === 'iterator' && nd) {
       rows.push(nd.rotWired
-        ? `<div class="row"><span class="k">回数</span><span class="v">回転口から ${esc(fmt(d.values.ins[ni][2]))}</span></div>`
+        ? `<div class="row"><span class="k">回数</span><span class="v">カウント口から ${esc(fmt(d.values.ins[ni][2]))}</span></div>`
         : `<div class="row"><span class="k">回数（時間）</span><span class="v">${b.count.toFixed(1)}（+${(iterRate(s) * d.speed).toFixed(2)}/秒）</span></div>`);
     }
     if (b.type === 'diag' && nd) rows.push(`<div class="row"><span class="k">段上げ m</span><span class="v">${nd.rotWired ? esc(fmt(d.values.ins[ni][2])) : '未接続（瓶を1回だけ適用）'}</span></div>`);
@@ -346,7 +346,7 @@ export class UI {
         const r = rotatePortAbs(p, b);
         const v: Big | undefined = p.io === 'in' ? d.values.ins[ni][pi] : d.values.outs[ni][pi];
         const conn = d.connected.get(`${b.id}:${pi}`);
-        rows.push(`<div class="row"><span class="k">${DIR_NAME[r]}の${p.io === 'in' ? '入口' : '出口'}（${p.kind === 'm' ? '物質' : '回転'}）</span><span class="v">${conn ? esc(fmt(v ?? { n: 0, k: 0, h: 0 })) : '<span style="color:var(--dim)">未接続</span>'}</span></div>`);
+        rows.push(`<div class="row"><span class="k">${DIR_NAME[r]}の${p.io === 'in' ? '入口' : '出口'}（${p.kind === 'm' ? '物質' : 'カウント'}）</span><span class="v">${conn ? esc(fmt(v ?? { n: 0, k: 0, h: 0 })) : '<span style="color:var(--dim)">未接続</span>'}</span></div>`);
       });
     }
     $('insp-dyn').innerHTML = rows.join('');
@@ -434,7 +434,7 @@ export function tooltipHtml(s: GameState, d: Derived, x: number, y: number): str
       });
       rows.push(row('流れ', flow ? esc(fmt(flow)) : '<span style="color:var(--dim)">なし</span>'));
     }
-    return `<div class="tn">${p.kind === 'm' ? '物質パイプ' : '回転パイプ'}</div><div class="te">${p.kind === 'm' ? 'MATTER' : 'ROTATION'} CONDUIT</div>${rows.join('')}`;
+    return `<div class="tn">${p.kind === 'm' ? '物質パイプ' : 'カウントパイプ'}</div><div class="te">${p.kind === 'm' ? 'MATTER' : 'COUNT'} CONDUIT</div>${rows.join('')}`;
   }
   const b = o.b!;
   const def = DEFS[b.type];
@@ -449,7 +449,7 @@ export function tooltipHtml(s: GameState, d: Derived, x: number, y: number): str
   if (gp != null) rows.push(row('生成', `${gp.toFixed(1)} /秒`));
   if (bt) rows.push(row(b.type === 'bottle' ? '増え方' : `封印宇宙 #${bt.id}`, esc(describeLaw(bt.law))));
   if (b.type === 'splitter') rows.push(row('分配比', `東 ${Math.round(b.ratio * 100)}% / 南 ${Math.round((1 - b.ratio) * 100)}%`));
-  if (b.type === 'iterator' && nd) rows.push(row('回数', nd.rotWired ? `回転口 ${esc(fmt(d.values.ins[ni][2]))}` : `${b.count.toFixed(1)}（時間）`));
+  if (b.type === 'iterator' && nd) rows.push(row('回数', nd.rotWired ? `カウント口 ${esc(fmt(d.values.ins[ni][2]))}` : `${b.count.toFixed(1)}（時間）`));
   if (b.type === 'diag' && nd) rows.push(row('段上げ m', nd.rotWired ? esc(fmt(d.values.ins[ni][2])) : '未接続'));
   if (b.type === 'accel') rows.push(row('時間の速さ', `×${d.speed.toFixed(2)}`));
   if (ni >= 0) {
@@ -468,7 +468,7 @@ export function tooltipHtml(s: GameState, d: Derived, x: number, y: number): str
 export function titleHtml(hasSave: boolean, seed: number): string {
   return `<h1>DIAGONALIZATION<small>Beyond Graham</small></h1>
   <p>虚無に開いた特異点から、毎秒ひと粒の物質が湧く。世界の外側に浮かぶ岩の上に工場を建て、物質を増幅して煙突から下の世界へ撒こう。<br>
-  世代の大目標に届いたら、工場ごと<b>瓶に詰めて</b>（アセンション）次の世代の部品にする。瓶を回し、燃やし、対角化して、増え方の段を一つずつ駆け上がる。</p>
+  世代の大目標に届いたら、工場ごと<b>瓶に詰めて</b>（アセンション）次の世代の部品にする。瓶を回し、数え上げ、対角化して、増え方の段を一つずつ駆け上がる。</p>
   <p><b>グラハム数</b>を超えればクリア。反物質の不足が <b>60秒</b> 続くと世界は崩壊する。</p>
   <div class="btns">
     <button class="btn primary" data-act="new">新しく始める</button>
@@ -484,10 +484,10 @@ export function helpHtml(): string {
     <span>目的</span><span>具現化装置に届く物質を大きくする。世代の大目標に届いたらアセンションして、工場を瓶にする。第7世代でグラハム数を超えればクリア。</span>
     <span>反物質</span><span>毎秒の予算（貯められない）。稼働中の設備が維持費を食い、余った分（余剰）で建設が進む。具現化装置・対消滅炉・瓶が反物質を生む。</span>
     <span>崩壊</span><span>維持費が供給を超えると、新しい設備から自動停止する。自動停止が続くと猶予が減り、0 で崩壊。手動停止（F）や撤去で需要を下げて立て直す。</span>
-    <span>配線</span><span>設備の三角が口（内向き＝入口、外向き＝出口）。口が向かい合えば直結、離れていればパイプでつなぐ。1つの網には出口1つ・入口1つまで（違反すると赤くなる）。物質（琥珀）と回転（シアン）は別のパイプ。</span>
+    <span>配線</span><span>設備の三角が口（内向き＝入口、外向き＝出口）。口が向かい合えば直結、離れていればパイプでつなぐ。1つの網には出口1つ・入口1つまで（違反すると赤くなる）。物質（琥珀）とカウント（シアン）は別のパイプ。</span>
     <span>コピー禁止</span><span>物質は複製できない。分けたいときは発散プリズム（量が分かれるだけ）。</span>
-    <span>瓶</span><span>アセンションで工場全体が1つの関数（瓶）になる。再帰炉に入れて何度も適用できる。時間で回った回数は瓶に閉じ込められる。待つほど強い瓶になる。</span>
-    <span>対角化</span><span>燃焼炉で物質の桁数を回転に変え、再帰炉の回数に入れる。自分の大きさで自分を回すと、増え方が一段上がる。その仕組みを瓶に詰めることが次の世代への鍵。</span>
+    <span>瓶</span><span>アセンションで工場全体が1つの関数（瓶）になる。再帰的リアクターに入れて何度も適用できる。時間で回った回数は瓶に閉じ込められる。待つほど強い瓶になる。</span>
+    <span>対角化</span><span>物質デジタイザーで物質の桁数をカウントに変え、再帰的リアクターのカウント口に入れる。自分の大きさで自分を回すと、増え方が一段上がる。その仕組みを瓶に詰めることが次の世代への鍵。</span>
     <span>詰め直し</span><span>行き詰まったら、世代を進めずに今の工場を瓶に詰め直せる（マップはリセット）。</span>
   </div>
   <h2 style="margin-top:14px">操作</h2>
@@ -495,7 +495,7 @@ export function helpHtml(): string {
     <kbd>左クリック</kbd><span>配置 / 選択（パイプ・撤去はドラッグ可）</span>
     <kbd>右クリック・Esc</kbd><span>ツールの取消・選択解除</span>
     <kbd>1〜9</kbd><span>設備を選ぶ</span>
-    <kbd>P / O / X</kbd><span>物質パイプ / 回転パイプ / 撤去</span>
+    <kbd>P / O / X</kbd><span>物質パイプ / カウントパイプ / 撤去</span>
     <kbd>R</kbd><span>置く向き・選択中の設備を回す（無料）</span>
     <kbd>M</kbd><span>選択中の特異点・具現化装置を移動（無料）</span>
     <kbd>F / Delete</kbd><span>選択中の設備を停止・再開 / 撤去</span>
@@ -510,10 +510,10 @@ export function helpHtml(): string {
 export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string {
   const best = bestBottleLevel(s);
   const lvl = preview.law.kind === 'shift' ? preview.law.j : -1;
-  // 燃焼炉が無いうちは再帰炉に自分の大きさを入れられず段を上げる手段が無いので警告しない
+  // デジタイザーが無いうちは再帰的リアクターに自分の大きさを入れられず段を上げる手段が無いので警告しない
   const weak = s.unlocked.includes('burner') && s.bottles.length > 0 && lvl <= best;
   const next = sub ? null : s.gen < MAX_GEN ? namedById(GENS[s.gen].target) : null;
-  const unlock = sub ? '' : ({ 1: '再帰炉・封印宇宙', 2: '燃焼炉・回転パイプ', 3: '時間圧縮機', 4: 'ブレークスルーを1つ選択', 5: '超越対角化炉 ＋ ブレークスルー', 6: 'ブレークスルーを1つ選択' } as Record<number, string>)[s.gen] ?? '';
+  const unlock = sub ? '' : ({ 1: '再帰的リアクター・封印宇宙', 2: '物質デジタイザー・カウントパイプ', 3: '時間圧縮機', 4: 'ブレークスルーを1つ選択', 5: '対角化超越炉 ＋ ブレークスルー', 6: 'ブレークスルーを1つ選択' } as Record<number, string>)[s.gen] ?? '';
   return `<h2>${sub ? '詰め直し' : 'アセンション ― 瓶詰め'}</h2>
   <p>今の岩と工場が、まるごと1つの瓶に圧縮されます。マップは空に戻り、特異点の累計もリセットされます。${sub ? '<br><b>世代は進みません。</b>' : ''}</p>
   <table>
@@ -524,8 +524,8 @@ export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string 
     ${next ? `<tr><th>次の大目標</th><td>${esc(next.name)}（${esc(next.note)}）</td></tr>` : ''}
     ${unlock ? `<tr><th>ブレークスルー</th><td>${unlock}</td></tr>` : ''}
   </table>
-  ${weak ? `<div class="alert">⚠ この瓶の増え方は、すでに持っている瓶より上の段ではありません。次の世代の目標に届かない可能性があります。燃焼炉で自分を回す再帰炉（対角化）を工場に入れてから詰めると、増え方が一段上がります。</div>` : ''}
-  ${!sub && preview.law.kind === 'shift' ? '<p style="font-size:12px;color:var(--dim)">時間で回る再帰炉の回数は瓶に閉じ込められます。待つほど強い瓶になります。</p>' : ''}
+  ${weak ? `<div class="alert">⚠ この瓶の増え方は、すでに持っている瓶より上の段ではありません。次の世代の目標に届かない可能性があります。デジタイザーで自分を回す再帰的リアクター（対角化）を工場に入れてから詰めると、増え方が一段上がります。</div>` : ''}
+  ${!sub && preview.law.kind === 'shift' ? '<p style="font-size:12px;color:var(--dim)">時間で回る再帰的リアクターの回数は瓶に閉じ込められます。待つほど強い瓶になります。</p>' : ''}
   <div class="btns"><button class="btn primary" data-act="ok">${sub ? '詰め直す' : '瓶に詰める'}</button><button class="btn" data-act="cancel">まだ待つ</button></div>`;
 }
 
