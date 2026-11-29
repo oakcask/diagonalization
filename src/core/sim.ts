@@ -307,6 +307,7 @@ export const BALANCE = {
   bottlePowerCap: Infinity, // 瓶の生成は維持費 × これまで
   iterPaysBottle: false, // 再帰的リアクター・対角化超越炉は入れる瓶の建設費も払う
   milestoneSupply: 1, // マイルストン1個あたりの供給
+  gateRefInput: 10, // 具現化装置の生成を測るときに回路へ入れる基準の値
   // 回数の買い方：time=時間で回る（現状） buy=反物質で買うだけ mixed=時間＋買い足し
   countMode: 'time' as 'time' | 'buy' | 'mixed',
   countShare: 0.5, // 余剰反物質のうち回数に回す割合
@@ -602,7 +603,8 @@ export function derive(s: GameState): Derived {
       accelSum += isPlain(r) ? Math.log10(1 + Math.max(0, r.h)) : 1e9;
     }
   });
-  const gateP = ratedGate(s.gen) * utilization(s.gen, gate);
+  // 具現化装置の生成は、回路を基準の入力で評価した出力で決まる（特異点の累計には左右されない）
+  const gateP = ratedGate(s.gen) * utilization(s.gen, evalGraph(topo.graph, num(BALANCE.gateRefInput), ctx).gate);
   const base = baseSupply(s);
   const ms = s.milestones.length * BALANCE.milestoneSupply;
   const supply = base + ms + gateP + genP + bottleP;
