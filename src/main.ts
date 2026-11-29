@@ -111,7 +111,6 @@ function loadSave(): GameState | null {
     if (!t) return null;
     const g = JSON.parse(t) as GameState;
     g.matter ??= g.genMax ?? ZERO;
-    g.matterBase ??= ZERO;
     return g.version === 1 && g.status === 'play' ? g : null;
   } catch {
     return null;

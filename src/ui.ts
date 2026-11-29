@@ -1,7 +1,7 @@
 // DOM の HUD：上部バー、建設パレット、詳細、ヒント、通知、ダイアログ
-import { Big, fmt, isPlain, strength } from './core/big';
+import { Big, cmp, fmt, isPlain, num, pow10, strength, toNumber } from './core/big';
 import { BREAKTHROUGHS, BType, DEFS, DIR_NAME, DX, DY, GENS, MAX_GEN, NAMED, namedById } from './core/defs';
-import { describeLaw, lawClass, phi } from './core/law';
+import { OMEGA, describeLaw, lawClass, phi } from './core/law';
 import { portsOf } from './core/graph';
 import {
   Bottle, Building, Derived, GameState, accelCap, bestBottleLevel, canAscend, canSubBottle, costOf, currentTarget,
@@ -55,6 +55,29 @@ function fmtNum(x: number): string {
   if (Math.abs(x) >= 1e6) return x.toExponential(2).replace('e+', 'e');
   if (Math.abs(x) >= 100) return Math.floor(x).toLocaleString('en-US');
   return x.toFixed(2);
+}
+
+function sig(x: number): string {
+  if (Math.abs(x) >= 1e4 || (Math.abs(x) < 0.01 && x !== 0)) return x.toExponential(2).replace('e+', 'e');
+  return x.toFixed(2).replace(/\.?0+$/, '');
+}
+
+// 座標 φ_j で毎秒 d ずつ伸びるときの表記
+function rateLabel(j: number, d: number): string {
+  if (j === 0) return `+${fmt(num(d))} /秒`;
+  if (j === 1) return `×${fmt(pow10(num(d)))} /秒`;
+  if (j === 2) return `^${fmt(pow10(num(d)))} /秒`;
+  if (j === 3) return `塔 +${sig(d)}段 /秒`;
+  if (j >= OMEGA) return `矢印の入れ子 +${sig(d)}重 /秒`;
+  const arrows = j - 1;
+  return `10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`} 高さ +${sig(d)} /秒`;
+}
+
+const GOOGOL = namedById('googol').value;
+
+function plainPhi(j: number, x: Big): number | null {
+  const y = phi(j, x);
+  return isPlain(y) && Number.isFinite(y.h) ? y.h : null;
 }
 
 // 目標の大きさに合わせて、時間に対してほぼ一定の速さで伸びる座標で進捗を測る
@@ -172,6 +195,7 @@ export class UI {
     const prog = s.targetReached ? 1 : pg.ratio;
     const eta = s.targetReached ? null : this.eta(s, pg);
     const deficit = d.deficit;
+    const growth = this.growth(s, d);
     const tip = `基本供給 ${bd.base.toFixed(1)}\nマイルストーン +${bd.milestones}\n具現化装置 ${bd.gate.toFixed(1)}\n対消滅炉 ${bd.generators.toFixed(1)}\n瓶 ${bd.bottles.toFixed(1)}`;
     const queue = s.buildings.filter((b) => !b.built).length + Object.values(s.pipes).filter((p) => !p.built).length;
     const html = `
@@ -182,9 +206,9 @@ export class UI {
         ${d.warnProjected ? `<div class="warn">⚠ 建設中のものが完成すると不足（見込み ${d.projectedDemand.toFixed(1)}）</div>` : ''}
       </div>
       <div class="tb matter">
-        <div class="lab">具現化された物質 <span class="badge">${strength(d.matter)}</span></div>
+        <div class="lab">具現化された物質 <span class="badge" title="${esc(growth.title)}">${esc(growth.label)}</span></div>
         <div class="val" title="${esc(fmt(d.matter))}">${esc(fmt(d.matter))}</div>
-        <div class="lab">流入 ${esc(fmt(d.gate))} ・ 最大 ${esc(fmt(s.maxValue))}</div>
+        <div class="lab">${d.linked ? '' : '<span class="warn">途絶 ― 特異点が止まっています</span> ・ '}最大 ${esc(fmt(s.maxValue))}</div>
       </div>
       <div class="tb goal">
         <div class="lab">第${s.gen}世代 / ${MAX_GEN} ・ ${s.gen === MAX_GEN ? 'クリア条件' : '大目標'}</div>
@@ -209,6 +233,46 @@ export class UI {
       this.stateHtml = st;
       this.stateEl.innerHTML = st;
     }
+  }
+
+  // 物質の増え方。グーゴルまではそのまま毎秒の増分、その先は時間に対してほぼ一定の速さで伸びる座標で測る
+  matterSamples: { t: number; v: Big }[] = [];
+  matterKey = '';
+  growth(s: GameState, d: Derived): { label: string; title: string } {
+    const k = `${s.gen}:${s.bottles.length}`;
+    if (k !== this.matterKey) {
+      this.matterKey = k;
+      this.matterSamples = [];
+    }
+    const sm = this.matterSamples;
+    const last = sm[sm.length - 1];
+    if (!last || s.time - last.t >= 0.5) sm.push({ t: s.time, v: d.matter });
+    else if (s.time < last.t) sm.length = 0;
+    while (sm.length > 3 && s.time - sm[0].t > 6) sm.shift();
+    if (!d.linked) return { label: '停止', title: '具現化装置まで配線がつながっていないので、特異点が止まっています' };
+    const a = sm[0];
+    const b = sm[Math.floor(sm.length / 2)];
+    const c = sm[sm.length - 1];
+    if (!a || c.t - a.t < 2 || b === a || b === c) return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
+    if (cmp(c.v, a.v) <= 0) return { label: '伸びていない', title: '物質は今の最大値から増えていません' };
+    if (cmp(c.v, GOOGOL) < 0) {
+      const rate = (toNumber(c.v) - toNumber(a.v)) / (c.t - a.t);
+      return { label: rateLabel(0, rate), title: `毎秒の増分（値の大きさの目安 ${strength(d.matter)}）` };
+    }
+    for (let j = 1; j <= OMEGA; j++) {
+      const ya = plainPhi(j, a.v);
+      const yb = plainPhi(j, b.v);
+      const yc = plainPhi(j, c.v);
+      if (ya === null || yb === null || yc === null) continue;
+      const d1 = (yb - ya) / (b.t - a.t);
+      const d2 = (yc - yb) / (c.t - b.t);
+      // 加速しているなら、もっと上の座標で一定の速さになっている
+      if (j < OMEGA && d2 > d1 * 1.05 + 1e-9) continue;
+      const rate = (yc - ya) / (c.t - a.t);
+      const cls = lawClass({ kind: 'shift', j, d: rate });
+      return { label: rateLabel(j, rate), title: `増え方：${cls}級（値の大きさの目安 ${strength(d.matter)}）` };
+    }
+    return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
   }
 
   // 進捗の座標の伸び方から、到達までの時間を見積もる

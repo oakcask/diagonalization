@@ -1,5 +1,5 @@
 // ゲーム状態とシミュレーション。描画から独立していて、テストやボットからも動かせる。
-import { Big, ZERO, add, cmp, gte, isPlain, log10, max, num, rank } from './big';
+import { Big, ZERO, cmp, gte, isPlain, log10, max, num, rank } from './big';
 import {
   BREAKTHROUGHS, BType, DEFS, DX, DY, Dir, GENS, GRAHAM, MAX_GEN, NAMED, PIPE_BUILD, PortKind, TREE3, UNLOCKS_BY_ASC,
   PortDef, genRange, namedById, rotatePort,
@@ -95,7 +95,6 @@ export interface GameState {
   genMax: Big;
   // 具現化された物質。流れが止まっても世界に残る（流量 gate とは別）
   matter: Big;
-  matterBase: Big; // 流れが途切れたときの matter。流れが戻ったらこれに流量を足す
   pendingChoice: string[] | null;
   wellType: number;
   history: { gen: number; reached: Big; time: number }[];
@@ -108,6 +107,7 @@ export interface Derived {
   values: EvalResult;
   gate: Big; // 具現化装置に今届いている流量（反物質の生成はこれで決まる）
   matter: Big; // 世界に残っている物質（目標・マイルストーン・世界の段階はこれで決まる）
+  linked: boolean; // 特異点から具現化装置まで配線がつながっているか
   supply: number;
   demand: number;
   surplus: number;
@@ -269,7 +269,7 @@ export function newGame(seed: number): GameState {
     version: 1, seed, gen: 1, time: 0, genTime: 0, buildings: [], pipes: {}, obstacles: [], nextId: 1, orderCounter: 1,
     wellCount: 0, refundPool: 0, bottles: [], unlocked: ['merge', 'bigx', 'smallx', 'splitter', 'generator'],
     breakthroughs: [], milestones: [], graceLeft: 60, status: 'play', targetReached: false, maxValue: ZERO, genMax: ZERO,
-    matter: ZERO, matterBase: ZERO, pendingChoice: null, wellType: 0, history: [],
+    matter: ZERO, pendingChoice: null, wellType: 0, history: [],
   };
   layoutMap(s);
   return s;
@@ -559,12 +559,25 @@ export function lawMap(s: GameState): Map<number, Law> {
 }
 
 // ---- 1ステップ ----
+function wellLinked(g: Graph): boolean {
+  const from = g.nodes.findIndex((n) => n.type === 'well');
+  const seen = new Set([from]);
+  const stack = [from];
+  while (stack.length) {
+    const v = stack.pop()!;
+    if (g.nodes[v].type === 'gate') return true;
+    for (const e of g.edges) if (e.from === v && !seen.has(e.to)) { seen.add(e.to); stack.push(e.to); }
+  }
+  return false;
+}
+
 export function derive(s: GameState): Derived {
   const topo = buildTopology(s);
   const ctx = { laws: lawMap(s), xfactor: xfactor(s), progress: mindex };
   const values = evalGraph(topo.graph, num(s.wellCount), ctx);
   const gate = values.gate;
-  const matter = max(s.matter, add(s.matterBase, gate));
+  const matter = max(s.matter, gate);
+  const linked = wellLinked(topo.graph);
   const byId = new Map(s.buildings.map((b) => [b.id, b]));
   let genP = 0;
   let bottleP = 0;
@@ -604,7 +617,7 @@ export function derive(s: GameState): Derived {
   // パイプを流れる量（表示用）
   const pipeFlow = new Map<string, Big>();
   return {
-    graph: topo.graph, nodeIds: topo.nodeIds, values, gate, matter, supply, demand, surplus: Math.max(0, supply - demand),
+    graph: topo.graph, nodeIds: topo.nodeIds, values, gate, matter, linked, supply, demand, surplus: Math.max(0, supply - demand),
     breakdown: { base, gate: gateP, generators: genP, bottles: bottleP, milestones: ms }, deficit,
     warnProjected: projected > supply + 1e-9 && projected > demand, projectedDemand: projected,
     speed: Math.min(accelCap(s), 1 + accelSum), badNets: topo.badNets, netOf: topo.netOf, connected: topo.connected,
@@ -617,7 +630,8 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   if (s.status !== 'play') return d;
   s.time += dt;
   s.genTime += dt;
-  s.wellCount += wellRate(s) * dt;
+  // 具現化装置まで配線が途切れている間は特異点も止まる（つなぎ直すと、切る前の続きから流れる）
+  if (d.linked) s.wellCount += wellRate(s) * dt;
   // 時間で回る反復器
   if (BALANCE.countMode !== 'buy') d.graph.nodes.forEach((nd, i) => {
     if ((nd.type === 'iterator') && nd.active && !nd.rotWired) {
@@ -698,9 +712,8 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   }
   d = derive(s);
   d.deficit = deficit;
-  // 物質は世界に残す。流れが途切れたら、そこまでの量を次の流れの土台にする
+  // 物質は世界に残す
   s.matter = d.matter;
-  if (cmp(d.gate, ZERO) <= 0) s.matterBase = s.matter;
   // 記録とマイルストーン
   const g = s.matter;
   if (cmp(g, s.maxValue) > 0) s.maxValue = g;
@@ -790,7 +803,6 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
   s.targetReached = false;
   s.genMax = ZERO;
   s.matter = ZERO;
-  s.matterBase = ZERO;
   s.graceLeft = graceMax(s);
   layoutMap(s);
   return bottle;
