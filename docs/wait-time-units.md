@@ -6,23 +6,23 @@ Checked on 2026-11-30 from web search results. The papers were not read in full.
 
 ## Units
 
-| Label | Meaning | Years | Source |
-|---|---|---|---|
-| ¹⁴Cの半減期 | Half-life of carbon-14 | 5,730 | [List of radioactive nuclides by half-life][nuclides] |
-| ²³⁹Puの半減期 | Half-life of plutonium-239 | 24,110 | [Caltech isotope table][caltech] |
-| 銀河年 | Galactic year: one orbit of the Sun around the Milky Way | 2.25×10⁸ | [Galactic year][galactic], [Live Science][livescience] |
-| ²³⁸Uの半減期 | Half-life of uranium-238 | 4.468×10⁹ | [Caltech isotope table][caltech] |
-| 太陽寿命 | Main-sequence lifetime of the Sun | 10¹⁰ | [Astronomy][sun], [UNLV][unlv] |
-| 赤色矮星寿命 | Lifetime of the longest-lived red dwarfs | 10¹³ | [Baez, "The End of the Universe"][baez] |
-| ²⁰⁹Biの半減期 | Half-life of bismuth-209 | 2.01×10¹⁹ | [Bismuth-209][bismuth] |
-| ¹²⁸Teの半減期 | Half-life of tellurium-128 | 2.2×10²⁴ | [List of radioactive nuclides by half-life][nuclides] |
-| 陽子寿命 | Lower limit on the proton lifetime | 2.4×10³⁴ | [Super-Kamiokande, arXiv:2010.16098][superk] |
-| 宇宙寿命 | Heat death: even the largest black holes have evaporated | 10¹⁰⁰ | [PBS NOVA][nova], [Discover][discover] |
+| Label         | Meaning                                                  | Years     | Source                                                 |
+| ------------- | -------------------------------------------------------- | --------- | ------------------------------------------------------ |
+| ¹⁴Cの半減期   | Half-life of carbon-14                                   | 5,730     | [List of radioactive nuclides by half-life][nuclides]  |
+| ²³⁹Puの半減期 | Half-life of plutonium-239                               | 24,110    | [Caltech isotope table][caltech]                       |
+| 銀河年        | Galactic year: one orbit of the Sun around the Milky Way | 2.25×10⁸  | [Galactic year][galactic], [Live Science][livescience] |
+| ²³⁸Uの半減期  | Half-life of uranium-238                                 | 4.468×10⁹ | [Caltech isotope table][caltech]                       |
+| 太陽寿命      | Main-sequence lifetime of the Sun                        | 10¹⁰      | [Astronomy][sun], [UNLV][unlv]                         |
+| 赤色矮星寿命  | Lifetime of the longest-lived red dwarfs                 | 10¹³      | [Baez, "The End of the Universe"][baez]                |
+| ²⁰⁹Biの半減期 | Half-life of bismuth-209                                 | 2.01×10¹⁹ | [Bismuth-209][bismuth]                                 |
+| ¹²⁸Teの半減期 | Half-life of tellurium-128                               | 2.2×10²⁴  | [List of radioactive nuclides by half-life][nuclides]  |
+| 陽子寿命      | Lower limit on the proton lifetime                       | 2.4×10³⁴  | [Super-Kamiokande, arXiv:2010.16098][superk]           |
+| 宇宙寿命      | Heat death: even the largest black holes have evaporated | 10¹⁰⁰     | [PBS NOVA][nova], [Discover][discover]                 |
 
 ## Threshold without a multiplier
 
-| Threshold | Meaning | Years | Source |
-|---|---|---|---|
+| Threshold    | Meaning                                     | Years     | Source                                                                                          |
+| ------------ | ------------------------------------------- | --------- | ----------------------------------------------------------------------------------------------- |
 | `RECURRENCE` | Poincaré recurrence time of de Sitter space | 10^10^120 | [Ropotenko, arXiv:0712.0993][ropotenko], [Goheer, Kleban & Susskind, arXiv:hep-th/0212209][gks] |
 
 From `RECURRENCE` on, the list shows ポアンカレ回帰時間より長い ("longer than the Poincaré recurrence time") without a multiplier, and the tooltip gives the years. There is no upper limit.

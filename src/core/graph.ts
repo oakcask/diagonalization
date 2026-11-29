@@ -1,7 +1,7 @@
 // 回路の評価。工場（マップ）と瓶の中身の両方で使う。
-import { Big, ZERO, add, isPlain, log10, mulNum, num, pow10 } from './big';
-import { BType, DEFS, PortDef } from './defs';
-import { Law, applyLaw, applyLifted } from './law';
+import { add, type Big, isPlain, log10, mulNum, num, pow10, ZERO } from './big';
+import { type BType, DEFS, type PortDef } from './defs';
+import { applyLaw, applyLifted, type Law } from './law';
 
 export interface GNode {
   type: BType;
@@ -66,7 +66,12 @@ export function topoOrder(n: number, edges: GEdge[]): { order: number[]; cyclic:
 }
 
 // 出力が目盛り cap を超えないように、カウントを 10^e の形で絞る
-function capped(f: (n: Big) => Big, n: Big, cap: number | undefined, progress: ((v: Big) => number) | undefined): Big {
+function capped(
+  f: (n: Big) => Big,
+  n: Big,
+  cap: number | undefined,
+  progress: ((v: Big) => number) | undefined,
+): Big {
   const out = f(n);
   if (cap == null || !progress || progress(out) <= cap) return out;
   let lo = 0;
@@ -125,7 +130,8 @@ export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
         break;
       case 'iterator': {
         if (!law) o[1] = x;
-        else if (nd.rotWired) o[1] = nonneg(capped((n) => applyLaw(law, x, n), inp[2], nd.cap, ctx.progress));
+        else if (nd.rotWired)
+          o[1] = nonneg(capped((n) => applyLaw(law, x, n), inp[2], nd.cap, ctx.progress));
         else o[1] = nonneg(applyLaw(law, x, num(nd.count)));
         break;
       }
@@ -134,7 +140,8 @@ export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
         break;
       case 'diag': {
         if (!law) o[1] = x;
-        else if (nd.rotWired) o[1] = nonneg(capped((m) => applyLifted(law, x, m), inp[2], nd.cap, ctx.progress));
+        else if (nd.rotWired)
+          o[1] = nonneg(capped((m) => applyLifted(law, x, m), inp[2], nd.cap, ctx.progress));
         else o[1] = nonneg(applyLaw(law, x, num(1)));
         break;
       }

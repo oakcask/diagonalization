@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { add, cmp, fmt, hyper, log10, mulNum, num, pow10, arrowBig } from '../src/core/big';
+import { add, arrowBig, cmp, fmt, hyper, log10, mulNum, num, pow10 } from '../src/core/big';
+import { applyLaw, applyLifted, describeLaw, measureLaw, OMEGA } from '../src/core/law';
 import { moveBuilding, newGame, place, placePipe } from '../src/core/sim';
-import { applyLaw, applyLifted, measureLaw, describeLaw, OMEGA } from '../src/core/law';
 
 describe('Big', () => {
   it('formats and orders', () => {
-    expect(fmt(num(1e100 > 1e10 ? 123 : 0))).toBe('123');
+    expect(fmt(num(123))).toBe('123');
     const g = pow10(num(100));
     expect(fmt(g)).toBe('1.00e100');
     const gp = pow10(g);
@@ -50,7 +50,8 @@ describe('placement', () => {
     const s = newGame(1);
     s.obstacles = [];
     const w = s.buildings.find((b) => b.type === 'well')!;
-    w.x = 0; w.y = 6;
+    w.x = 0;
+    w.y = 6;
     for (let x = 3; x < 8; x++) placePipe(s, x, 6, 'm');
     placePipe(s, 4, 7, 'm');
     const b = place(s, 'bigx', 4, 6, 0);

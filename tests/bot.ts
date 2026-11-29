@@ -1,9 +1,20 @@
 // 検証用のボット：決まった配置で各世代を進め、グラハム数まで到達できるか確かめる。
 import { fmt } from '../src/core/big';
+import { type BType, DEFS } from '../src/core/defs';
 import { describeLaw } from '../src/core/law';
-import { BType, DEFS } from '../src/core/defs';
 import {
-  GameEvent, GameState, ascend, chooseBreakthrough, currentTarget, newGame, place, placePipe, remove, step, Derived, MAP,
+  ascend,
+  chooseBreakthrough,
+  currentTarget,
+  type Derived,
+  type GameEvent,
+  type GameState,
+  MAP,
+  newGame,
+  place,
+  placePipe,
+  remove,
+  step,
 } from '../src/core/sim';
 
 const Y = 6;
@@ -12,8 +23,12 @@ function fixLayout(s: GameState) {
   s.obstacles = [];
   const well = s.buildings.find((b) => b.type === 'well')!;
   const gate = s.buildings.find((b) => b.type === 'gate')!;
-  well.x = 0; well.y = Y; well.rot = 0;
-  gate.x = MAP - 1; gate.y = Y; gate.rot = 0;
+  well.x = 0;
+  well.y = Y;
+  well.rot = 0;
+  gate.x = MAP - 1;
+  gate.y = Y;
+  gate.rot = 0;
 }
 
 type Block =
@@ -23,7 +38,14 @@ type Block =
 
 let lastS: GameState | null = null;
 function must<T>(v: T | null, what: string): T {
-  if (!v) throw new Error('place failed: ' + what + ' ' + JSON.stringify(lastS?.buildings.map((b) => [b.type, b.x, b.y])) + Object.keys(lastS?.pipes ?? {}).join(' '));
+  if (!v)
+    throw new Error(
+      'place failed: ' +
+        what +
+        ' ' +
+        JSON.stringify(lastS?.buildings.map((b) => [b.type, b.x, b.y])) +
+        Object.keys(lastS?.pipes ?? {}).join(' '),
+    );
   return v;
 }
 
@@ -37,7 +59,11 @@ function fillPipes(s: GameState, fromX: number) {
 
 // 建て終わるまで待ち、つないだまま少し流す（特異点の累計とマイルストンを育てる）
 function settle(s: GameState, maxT = 600, flow = 5) {
-  const r = runUntil(s, () => s.buildings.every((b) => b.built) && Object.values(s.pipes).every((p) => p.built), maxT);
+  const r = runUntil(
+    s,
+    () => s.buildings.every((b) => b.built) && Object.values(s.pipes).every((p) => p.built),
+    maxT,
+  );
   const w = runUntil(s, () => false, flow);
   return { d: w.d, t: r.t + w.t };
 }
@@ -51,16 +77,30 @@ export function build(s: GameState, blocks: Block[], say: (...a: unknown[]) => v
   fillPipes(s, x);
   elapsed += settle(s).t;
   for (const bl of blocks) {
-    const w = (bl.t === 'gen' ? (genCount > 0 ? 2 : 1) : bl.t === 'diagblk' ? 3 : DEFS[bl.type].size) + 0;
+    const w =
+      (bl.t === 'gen' ? (genCount > 0 ? 2 : 1) : bl.t === 'diagblk' ? 3 : DEFS[bl.type].size) + 0;
     // 電力の見込み
-    const add = bl.t === 'gen' ? 1.5 : bl.t === 'diagblk' ? 2.5 + DEFS[bl.type].upkeep + (s.bottles.find((b) => b.id === bl.bottle)?.upkeep ?? 0)
-      : DEFS[bl.type].upkeep + (bl.type === 'iterator' || bl.type === 'diag' ? (s.bottles.find((b) => b.id === bl.bottle)?.upkeep ?? 0) : 0);
+    const add =
+      bl.t === 'gen'
+        ? 1.5
+        : bl.t === 'diagblk'
+          ? 2.5 + DEFS[bl.type].upkeep + (s.bottles.find((b) => b.id === bl.bottle)?.upkeep ?? 0)
+          : DEFS[bl.type].upkeep +
+            (bl.type === 'iterator' || bl.type === 'diag'
+              ? (s.bottles.find((b) => b.id === bl.bottle)?.upkeep ?? 0)
+              : 0);
     const r = runUntil(s, (d) => d.supply - d.demand > add + 0.5, 300);
     elapsed += r.t;
-    if (r.d.supply - r.d.demand <= add + 0.5) say(`   (power tight: supply ${r.d.supply.toFixed(1)} demand ${r.d.demand.toFixed(1)} need ${add})`);
+    if (r.d.supply - r.d.demand <= add + 0.5)
+      say(
+        `   (power tight: supply ${r.d.supply.toFixed(1)} demand ${r.d.demand.toFixed(1)} need ${add})`,
+      );
     clearPipes(s, x);
     if (bl.t === 'gen') {
-      if (s.buildings.some((b) => b.type === 'generator' && b.x === x - 2)) { placePipe(s, x, Y, 'm'); x++; }
+      if (s.buildings.some((b) => b.type === 'generator' && b.x === x - 2)) {
+        placePipe(s, x, Y, 'm');
+        x++;
+      }
       const sp = must(place(s, 'splitter', x, Y, 0), 'splitter');
       sp.ratio = 0.9;
       placePipe(s, x, Y + 1, 'm');
@@ -89,14 +129,23 @@ export function build(s: GameState, blocks: Block[], say: (...a: unknown[]) => v
   return elapsed;
 }
 
-export function runUntil(s: GameState, cond: (d: Derived) => boolean, maxT: number, dt = 0.25, log?: (e: GameEvent) => void) {
+export function runUntil(
+  s: GameState,
+  cond: (d: Derived) => boolean,
+  maxT: number,
+  dt = 0.25,
+  log?: (e: GameEvent) => void,
+) {
   let d = step(s, 0);
   let t = 0;
   while (t < maxT && !cond(d) && s.status === 'play') {
     const ev: GameEvent[] = [];
     d = step(s, dt, ev);
     for (const e of ev) log?.(e);
-    if (process.env.BOTDBG && Math.floor(s.time * 4) % 20 === 0) console.log(`t=${s.time.toFixed(0)} gate=${fmt(d.gate)} sup=${d.supply.toFixed(1)} dem=${d.demand.toFixed(1)} grace=${s.graceLeft.toFixed(0)} q=${s.buildings.filter((b) => !b.built).length}+${Object.values(s.pipes).filter((p) => !p.built).length} stop=${s.buildings.filter((b) => b.autoStop).length}`);
+    if (process.env.BOTDBG && Math.floor(s.time * 4) % 20 === 0)
+      console.log(
+        `t=${s.time.toFixed(0)} gate=${fmt(d.gate)} sup=${d.supply.toFixed(1)} dem=${d.demand.toFixed(1)} grace=${s.graceLeft.toFixed(0)} q=${s.buildings.filter((b) => !b.built).length}+${Object.values(s.pipes).filter((p) => !p.built).length} stop=${s.buildings.filter((b) => b.autoStop).length}`,
+      );
     t += dt;
   }
   return { d, t };
@@ -106,32 +155,82 @@ export function playthrough(seed = 1, verbose = true) {
   const s = newGame(seed);
   const say = (...a: unknown[]) => verbose && console.log(...a);
   const plans: ((s: GameState) => Block[])[] = [
-    () => [{ t: 'dev', type: 'bigx' }, { t: 'dev', type: 'bigx' }, { t: 'gen' }, { t: 'dev', type: 'bigx' }, { t: 'dev', type: 'smallx' }, { t: 'gen' }, { t: 'dev', type: 'bigx' }, { t: 'dev', type: 'smallx' }],
-    () => [{ t: 'dev', type: 'iterator', bottle: 1 }, { t: 'gen' }, { t: 'dev', type: 'iterator', bottle: 1 }, { t: 'gen' }],
-    () => [{ t: 'dev', type: 'iterator', bottle: 2 }, { t: 'gen' }, { t: 'diagblk', type: 'iterator', bottle: 2 }, { t: 'gen' }, { t: 'dev', type: 'iterator', bottle: 2 }],
-    () => [{ t: 'dev', type: 'bottle', bottle: 3 }, { t: 'gen' }, { t: 'diagblk', type: 'iterator', bottle: 3 }, { t: 'gen' }, { t: 'diagblk', type: 'iterator', bottle: 3 }],
-    () => [{ t: 'diagblk', type: 'iterator', bottle: 4 }, { t: 'gen' }, { t: 'dev', type: 'iterator', bottle: 4 }, { t: 'gen' }],
-    () => [{ t: 'dev', type: 'iterator', bottle: 5 }, { t: 'gen' }, { t: 'diagblk', type: 'diag', bottle: 5 }, { t: 'gen' }],
+    () => [
+      { t: 'dev', type: 'bigx' },
+      { t: 'dev', type: 'bigx' },
+      { t: 'gen' },
+      { t: 'dev', type: 'bigx' },
+      { t: 'dev', type: 'smallx' },
+      { t: 'gen' },
+      { t: 'dev', type: 'bigx' },
+      { t: 'dev', type: 'smallx' },
+    ],
+    () => [
+      { t: 'dev', type: 'iterator', bottle: 1 },
+      { t: 'gen' },
+      { t: 'dev', type: 'iterator', bottle: 1 },
+      { t: 'gen' },
+    ],
+    () => [
+      { t: 'dev', type: 'iterator', bottle: 2 },
+      { t: 'gen' },
+      { t: 'diagblk', type: 'iterator', bottle: 2 },
+      { t: 'gen' },
+      { t: 'dev', type: 'iterator', bottle: 2 },
+    ],
+    () => [
+      { t: 'dev', type: 'bottle', bottle: 3 },
+      { t: 'gen' },
+      { t: 'diagblk', type: 'iterator', bottle: 3 },
+      { t: 'gen' },
+      { t: 'diagblk', type: 'iterator', bottle: 3 },
+    ],
+    () => [
+      { t: 'diagblk', type: 'iterator', bottle: 4 },
+      { t: 'gen' },
+      { t: 'dev', type: 'iterator', bottle: 4 },
+      { t: 'gen' },
+    ],
+    () => [
+      { t: 'dev', type: 'iterator', bottle: 5 },
+      { t: 'gen' },
+      { t: 'diagblk', type: 'diag', bottle: 5 },
+      { t: 'gen' },
+    ],
     () => [{ t: 'dev', type: 'iterator', bottle: 6 }, { t: 'gen' }],
   ];
   const extraWait = [20, 60, 60, 60, 60, 30, 0];
   let total = 0;
   for (let g = 1; g <= 7; g++) {
-    if (s.pendingChoice) chooseBreakthrough(s, s.pendingChoice.includes('iterspeed') ? 'iterspeed' : s.pendingChoice[0]);
+    if (s.pendingChoice)
+      chooseBreakthrough(
+        s,
+        s.pendingChoice.includes('iterspeed') ? 'iterspeed' : s.pendingChoice[0],
+      );
     fixLayout(s);
     const bt = build(s, plans[g - 1](s), say);
     total += bt;
     say(`  built in ${bt.toFixed(0)}s`);
     const tgt = currentTarget(s);
-    const r = runUntil(s, () => s.targetReached || s.status !== 'play', 3600, 0.25, (e) => say(`   [${e.kind}] ${e.text}`));
+    const r = runUntil(
+      s,
+      () => s.targetReached || s.status !== 'play',
+      3600,
+      0.25,
+      (e) => say(`   [${e.kind}] ${e.text}`),
+    );
     total += r.t;
-    say(`G${g}: target ${tgt.name} reached=${s.targetReached} in ${r.t.toFixed(0)}s  gate=${fmt(r.d.gate)} supply=${r.d.supply.toFixed(1)} demand=${r.d.demand.toFixed(1)} status=${s.status}`);
+    say(
+      `G${g}: target ${tgt.name} reached=${s.targetReached} in ${r.t.toFixed(0)}s  gate=${fmt(r.d.gate)} supply=${r.d.supply.toFixed(1)} demand=${r.d.demand.toFixed(1)} status=${s.status}`,
+    );
     if (s.status !== 'play') break;
     if (g === 7) break;
     const w = runUntil(s, () => false, extraWait[g - 1]);
     total += w.t;
     const b = ascend(s);
-    say(`   bottle #${b.id}: ${describeLaw(b.law)} size=${b.size} upkeep=${b.upkeep.toFixed(1)} build=${b.build.toFixed(0)} power=${b.power.toFixed(1)} gate=${fmt(w.d.gate)}`);
+    say(
+      `   bottle #${b.id}: ${describeLaw(b.law)} size=${b.size} upkeep=${b.upkeep.toFixed(1)} build=${b.build.toFixed(0)} power=${b.power.toFixed(1)} gate=${fmt(w.d.gate)}`,
+    );
   }
   say(`total ${(total / 60).toFixed(1)} min, status=${s.status}, max=${fmt(s.maxValue)}`);
   return s;

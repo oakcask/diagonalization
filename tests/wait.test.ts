@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Big, hyper, mulNum, norm, num, pow10 } from '../src/core/big';
+import { type Big, hyper, mulNum, norm, num, pow10 } from '../src/core/big';
 import { fmtWait } from '../src/core/wait';
 
 const years = (y: Big) => fmtWait(mulNum(y, 365.25 * 86400));
@@ -40,8 +40,14 @@ describe('fmtWait', () => {
     expect(years(pow10(e(121))).text).toBe('ポアンカレ回帰時間より長い');
     expect(years(pow10(e(121))).years).toBe('約 10^10^121 年');
     expect(years(hyper(2, num(5))).text).toBe('ポアンカレ回帰時間より長い');
-    expect(years(hyper(2, num(9)))).toEqual({ text: 'ポアンカレ回帰時間より長い', years: '約 10↑↑9.00 年' });
-    expect(years(hyper(3, num(9)))).toEqual({ text: 'ポアンカレ回帰時間より長い', years: '約 10↑↑↑9.00 年' });
+    expect(years(hyper(2, num(9)))).toEqual({
+      text: 'ポアンカレ回帰時間より長い',
+      years: '約 10↑↑9.00 年',
+    });
+    expect(years(hyper(3, num(9)))).toEqual({
+      text: 'ポアンカレ回帰時間より長い',
+      years: '約 10↑↑↑9.00 年',
+    });
     expect(years({ n: 5, k: 4, h: 3 }).text).toBe('ポアンカレ回帰時間より長い');
   });
 });
