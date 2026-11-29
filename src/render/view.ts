@@ -70,6 +70,7 @@ export class GameView {
   ghost = new THREE.Group();
   ghostKey = '';
   selRing: THREE.Mesh;
+  portRing: THREE.Mesh;
   hoverBox: THREE.Mesh;
   vis = new Map<number, BVis>();
   pipeSig = '';
@@ -141,6 +142,12 @@ export class GameView {
     this.selRing.rotation.z = Math.PI / 4;
     this.selRing.visible = false;
     this.rockRoot.add(this.selRing);
+    // 詳細パネルで指している口の足元の輪
+    this.portRing = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.32, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false }));
+    this.portRing.rotation.x = -Math.PI / 2;
+    this.portRing.renderOrder = 12;
+    this.portRing.visible = false;
+    this.rockRoot.add(this.portRing);
     this.hoverBox = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.12, depthWrite: false }));
     this.hoverBox.rotation.x = -Math.PI / 2;
     this.hoverBox.position.y = 0.01;
@@ -309,7 +316,7 @@ export class GameView {
   }
 
   // ---- 同期 ----
-  sync(s: GameState, d: Derived, selected: number | null) {
+  sync(s: GameState, d: Derived, selected: number | null, hotPort: string | null = null) {
     if (s.wellType !== this.holeType) {
       this.holeType = s.wellType;
       this.makeHole(s.wellType);
@@ -336,6 +343,7 @@ export class GameView {
     }
 
     // 設備
+    this.portRing.visible = false;
     const byNode = new Map<number, number>();
     d.nodeIds.forEach((id, i) => byNode.set(id, i));
     const alive = new Set<number>();
@@ -364,8 +372,18 @@ export class GameView {
       st.opacity = b.autoStop ? 0.5 + 0.5 * Math.sin(this.time * 8) : 0.7;
       for (const p of v.ports) {
         const on = d.connected.get(p.id);
-        (p.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = on ? 1.6 : 0.25;
-        (p.mesh.material as THREE.MeshStandardMaterial).opacity = on ? 1 : 0.6;
+        // 詳細パネルで行を指している口は、大きく脈打たせて目立たせる
+        const hot = p.id === hotPort;
+        (p.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = hot ? 3 + Math.sin(this.time * 10) : on ? 1.6 : 0.25;
+        (p.mesh.material as THREE.MeshStandardMaterial).opacity = hot || on ? 1 : 0.6;
+        p.mesh.scale.setScalar(hot ? 2 + 0.3 * Math.sin(this.time * 10) : 1);
+        p.mesh.position.y = hot ? 0.3 : 0.12;
+        if (hot) {
+          const ring = this.portRing;
+          ring.visible = true;
+          ring.position.copy(p.mesh.position).setY(0.04);
+          ring.scale.setScalar(1.4 + 0.25 * Math.sin(this.time * 10));
+        }
       }
       v.group.userData.active = b.built && !b.autoStop && !b.manualStop;
       v.group.userData.rate = b.type === 'iterator' && byNode.has(b.id) && !d.graph.nodes[byNode.get(b.id)!].rotWired ? d.speed : 1;
@@ -856,8 +874,8 @@ export class GameView {
     this.pipesG = new THREE.Group();
     this.portsG = new THREE.Group();
     this.obstaclesG = new THREE.Group();
-    old.remove(this.ghost, this.selRing, this.hoverBox, this.flowMesh);
-    newRoot.add(rock, top, this.buildingsG, this.pipesG, this.portsG, this.obstaclesG, this.ghost, this.selRing, this.hoverBox, this.flowMesh);
+    old.remove(this.ghost, this.selRing, this.portRing, this.hoverBox, this.flowMesh);
+    newRoot.add(rock, top, this.buildingsG, this.pipesG, this.portsG, this.obstaclesG, this.ghost, this.selRing, this.portRing, this.hoverBox, this.flowMesh);
     this.rockMesh = rock;
     this.vis.clear();
     this.pipeSig = '';

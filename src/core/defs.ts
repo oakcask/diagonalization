@@ -42,14 +42,14 @@ export const DEFS: Record<BType, BDef> = {
   merge: { name: '収束ノード', en: 'Convergence Node', size: 1, build: 8, upkeep: 0.5, desc: '2本の物質を足して1本にする。', ports: [inW(), { lx: 0, ly: 0, dir: 3, io: 'in', kind: 'm' }, outE()], color: 0xc9a46b },
   bigx: { name: '倍積エンジン', en: 'Multiply Engine', size: 2, build: 20, upkeep: 1.5, desc: '流れに等級の倍率を掛ける。安いが場所を取る。', ports: [inW(0, 0), outE(1, 0)], color: 0xff7a3d },
   smallx: { name: 'コンパクト倍積機', en: 'Compact Multiplier', size: 1, build: 45, upkeep: 2.5, desc: '流れに等級の倍率を掛ける。場所を取らないが高い。', ports: [inW(), outE()], color: 0xff5a2a },
-  splitter: { name: '発散プリズム', en: 'Divergence Prism', size: 1, build: 8, upkeep: 0.5, desc: '量を r と 1−r に分ける（東へ r、南へ 1−r）。', ports: [inW(), outE(), { lx: 0, ly: 0, dir: 1, io: 'out', kind: 'm' }], color: 0xd8c27a },
+  splitter: { name: '発散プリズム', en: 'Divergence Prism', size: 1, build: 8, upkeep: 0.5, desc: '量を r と 1−r に分ける（出力 1 へ r、出力 2 へ 1−r）。', ports: [inW(), outE(), { lx: 0, ly: 0, dir: 1, io: 'out', kind: 'm' }], color: 0xd8c27a },
   generator: { name: '対消滅炉', en: 'Annihilation Reactor', size: 2, build: 30, upkeep: 1, desc: '物質を流し込むと、その級に応じて反物質を生む（定格あり）。物質は消費される。', ports: [inW(0, 0)], color: 0x6be07a, generates: true },
-  iterator: { name: '再帰的リアクター', en: 'Recursive Reactor', size: 2, build: 50, upkeep: 3, desc: '指定した瓶を「回数」だけ繰り返し適用する。カウント口（南）を配線しなければ時間で回る。', ports: [inW(0, 0), outE(1, 0), { lx: 0, ly: 1, dir: 1, io: 'in', kind: 'r' }], color: 0x52b6ff },
+  iterator: { name: '再帰的リアクター', en: 'Recursive Reactor', size: 2, build: 50, upkeep: 3, desc: '指定した瓶を「回数」だけ繰り返し適用する。入力 2（カウント）を配線しなければ時間で回る。', ports: [inW(0, 0), outE(1, 0), { lx: 0, ly: 1, dir: 1, io: 'in', kind: 'r' }], color: 0x52b6ff },
   bottle: { name: '封印宇宙', en: 'Sealed Cosmos', size: 1, build: 0, upkeep: 0, desc: '前の世代の工場を1つの関数として使う。定格で反物質を生む。', ports: [inW(), outE()], color: 0xbfe8ff, generates: true },
   burner: { name: '物質デジタイザー', en: 'Matter Digitizer', size: 1, build: 35, upkeep: 2, desc: '物質を数値に変換し、その桁数をカウントにする（変換した物質は世界に届かない）。', ports: [inW(), { lx: 0, ly: 0, dir: 0, io: 'out', kind: 'r' }], color: 0xff3d6e },
   accel: { name: '時間圧縮機', en: 'Temporal Compressor', size: 2, build: 120, upkeep: 5, desc: 'カウントを入れると、時間で回る再帰的リアクターが速くなる（上限あり）。', ports: [{ lx: 0, ly: 0, dir: 2, io: 'in', kind: 'r' }], color: 0x3dffe0 },
-  digitcopy: { name: '階数的複製器', en: 'Order Replicator', size: 2, build: 160, upkeep: 6, desc: '物質を消費せずに、桁数だけをカウントとしてコピーする（南へカウント）。', ports: [inW(0, 0), outE(1, 0), { lx: 1, ly: 1, dir: 1, io: 'out', kind: 'r' }], color: 0x8affc1 },
-  fullcopy: { name: '禁忌複製器', en: 'Forbidden Replicator', size: 2, build: 800, upkeep: 30, desc: '値そのものをコピーする（東と南へ同じ値）。1台まで。', ports: [inW(0, 0), outE(1, 0), { lx: 1, ly: 1, dir: 1, io: 'out', kind: 'm' }], color: 0xffffff, maxCount: 1 },
+  digitcopy: { name: '階数的複製器', en: 'Order Replicator', size: 2, build: 160, upkeep: 6, desc: '物質を消費せずに、桁数だけをカウントとしてコピーする（出力 2 へカウント）。', ports: [inW(0, 0), outE(1, 0), { lx: 1, ly: 1, dir: 1, io: 'out', kind: 'r' }], color: 0x8affc1 },
+  fullcopy: { name: '禁忌複製器', en: 'Forbidden Replicator', size: 2, build: 800, upkeep: 30, desc: '値そのものをコピーする（出力 1 と出力 2 へ同じ値）。1台まで。', ports: [inW(0, 0), outE(1, 0), { lx: 1, ly: 1, dir: 1, io: 'out', kind: 'm' }], color: 0xffffff, maxCount: 1 },
   diag: { name: '対角化超越炉', en: 'Transcendence Diagonalizer', size: 2, build: 240, upkeep: 9, desc: '瓶の増え方をカウントの数だけ段上げして1回適用する。対角化そのものの対角化。', ports: [inW(0, 0), outE(1, 0), { lx: 0, ly: 1, dir: 1, io: 'in', kind: 'r' }], color: 0xff66ff },
 };
 

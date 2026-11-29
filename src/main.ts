@@ -369,7 +369,8 @@ function loop(now: number) {
       d = derive(s);
     }
     if (selected != null && !sel()) selected = null;
-    view.sync(s, d, selected);
+    const hp = selected != null ? ui.hoveredPort() : null;
+    view.sync(s, d, selected, hp != null ? `${selected}:${hp}` : null);
     // ゴースト
     if (hover && !busy && s.status === 'play') {
       if (tool.kind === 'build') view.setGhost(s, tool.type, hover.x, hover.y, placeRot, !canPlace(s, tool.type, hover.x, hover.y, tool.bottleId), tool.bottleId);
