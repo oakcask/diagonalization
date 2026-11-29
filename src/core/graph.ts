@@ -1,5 +1,5 @@
 // 回路の評価。工場（マップ）と瓶の中身の両方で使う。
-import { Big, ZERO, add, isPlain, log10, mulNum, num } from './big';
+import { Big, ZERO, add, isPlain, log10, mulNum, num, pow10 } from './big';
 import { BType, DEFS, PortDef } from './defs';
 import { Law, applyLaw, applyLifted } from './law';
 
@@ -11,6 +11,7 @@ export interface GNode {
   count: number; // 時間で回った回数（瓶の中では固定）
   size: 1 | 2;
   rotWired: boolean;
+  cap?: number; // カウント口を通した出力の上限（進み具合の目盛り）。買った分だけ進める
 }
 
 export interface GEdge {
@@ -30,6 +31,7 @@ export interface Graph {
 export interface EvalCtx {
   laws: Map<number, Law>;
   xfactor: number;
+  progress?: (v: Big) => number; // cap を測る目盛り
 }
 
 export interface EvalResult {
@@ -61,6 +63,21 @@ export function topoOrder(n: number, edges: GEdge[]): { order: number[]; cyclic:
   const cyclic = new Array(n).fill(true);
   for (const v of order) cyclic[v] = false;
   return { order, cyclic };
+}
+
+// 出力が目盛り cap を超えないように、カウントを 10^e の形で絞る
+function capped(f: (n: Big) => Big, n: Big, cap: number | undefined, progress: ((v: Big) => number) | undefined): Big {
+  const out = f(n);
+  if (cap == null || !progress || progress(out) <= cap) return out;
+  let lo = 0;
+  let hi = isPlain(n) ? Math.log10(Math.max(1, n.h)) : 1e12;
+  if (progress(f(num(1))) > cap) return f(ZERO);
+  for (let i = 0; i < 50; i++) {
+    const mid = (lo + hi) / 2;
+    if (progress(f(pow10(num(mid)))) <= cap) lo = mid;
+    else hi = mid;
+  }
+  return f(pow10(num(lo)));
 }
 
 function nonneg(a: Big): Big {
@@ -107,8 +124,9 @@ export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
         o[2] = mulNum(x, 1 - nd.ratio);
         break;
       case 'iterator': {
-        const n = nd.rotWired ? inp[2] : num(nd.count);
-        o[1] = law ? nonneg(applyLaw(law, x, n)) : x;
+        if (!law) o[1] = x;
+        else if (nd.rotWired) o[1] = nonneg(capped((n) => applyLaw(law, x, n), inp[2], nd.cap, ctx.progress));
+        else o[1] = nonneg(applyLaw(law, x, num(nd.count)));
         break;
       }
       case 'bottle':
@@ -116,7 +134,7 @@ export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
         break;
       case 'diag': {
         if (!law) o[1] = x;
-        else if (nd.rotWired) o[1] = nonneg(applyLifted(law, x, inp[2]));
+        else if (nd.rotWired) o[1] = nonneg(capped((m) => applyLifted(law, x, m), inp[2], nd.cap, ctx.progress));
         else o[1] = nonneg(applyLaw(law, x, num(1)));
         break;
       }
