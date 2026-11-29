@@ -5,7 +5,7 @@ import {
   PortDef, genRange, namedById, rotatePort,
 } from './defs';
 import { EvalResult, GEdge, GNode, Graph, evalGraph, portsOf, topoOrder } from './graph';
-import { Law, measureLaw } from './law';
+import { Law, OMEGA, measureLaw, phi, phiInv } from './law';
 
 export const MAP = 16;
 
@@ -25,6 +25,7 @@ export interface Building {
   ratio: number;
   bottleId: number | null;
   count: number;
+  charge?: number; // カウント口に買った進み具合（世代の範囲を 1 として）
   order: number;
 }
 
@@ -92,6 +93,8 @@ export interface GameState {
   targetReached: boolean;
   maxValue: Big;
   genMax: Big;
+  // 具現化された物質。流れが止まっても世界に残る（流量 gate とは別）
+  matter: Big;
   pendingChoice: string[] | null;
   wellType: number;
   history: { gen: number; reached: Big; time: number }[];
@@ -102,7 +105,9 @@ export interface Derived {
   graph: Graph;
   nodeIds: number[]; // graph node index -> building id
   values: EvalResult;
-  gate: Big;
+  gate: Big; // 具現化装置に今届いている流量（反物質の生成は、これではなく回路に基準の値を入れたときの出力で決まる）
+  matter: Big; // 世界に残っている物質（目標・マイルストーン・世界の段階はこれで決まる）
+  linked: boolean; // 特異点から具現化装置まで配線がつながっているか
   supply: number;
   demand: number;
   surplus: number;
@@ -168,13 +173,62 @@ export function ratedGenerator(gen: number): number {
 }
 
 // 名前のある数の並びを目盛りにした尺度。i 番目の数で i になる。
-const NAMED_RANKS = NAMED.filter((n) => n.id !== 'tree3').map((n) => rank(n.value));
+// 区間の中は、両端の比が COORD_RATIO 以内に収まる最も低い座標 φ_j で測る。
+// 増え方の法則が一定（φ_j で一定量ずつ進む）なら、目盛りもほぼ一定の速さで進む。
+// rank のままだと k の繰り上がりの前後で目盛りが詰まり、たとえば 10^10^10 から先のグーゴルプレックスまでがほとんど動かない。
+// 比が COORD_LOG_RATIO を超える広い区間は φ_j の対数で測り、前半を少し速く進める（反物質の立ち上がりを早めるため）。
+const COORD_RATIO = 20;
+const COORD_LOG_RATIO = 10;
+const NAMED_VALUES = NAMED.filter((n) => n.id !== 'tree3').map((n) => n.value);
+const NAMED_RANKS = NAMED_VALUES.map(rank);
+
+function plainPhi(j: number, x: Big): number | null {
+  const y = phi(j, x);
+  return isPlain(y) && Number.isFinite(y.h) ? y.h : null;
+}
+
+interface Coord { j: number; log: boolean; a: number; b: number }
+
+function coordOf(c: Coord, y: number): number {
+  return c.log ? Math.log(Math.max(1e-300, y)) : y;
+}
+
+const NAMED_COORDS: (Coord | null)[] = NAMED_VALUES.slice(0, -1).map((va, i) => {
+  const vb = NAMED_VALUES[i + 1];
+  for (let j = 0; j <= OMEGA; j++) {
+    const ya = plainPhi(j, va);
+    const yb = plainPhi(j, vb);
+    if (ya === null || yb === null || ya <= 0 || yb <= ya || yb / ya > COORD_RATIO) continue;
+    const c = { j, log: yb / ya > COORD_LOG_RATIO, a: 0, b: 0 };
+    c.a = coordOf(c, ya);
+    c.b = coordOf(c, yb);
+    return c;
+  }
+  return null;
+});
+
 export function mindex(v: Big): number {
   const r = rank(v);
   const L = NAMED_RANKS;
   if (r <= L[0]) return r / L[0] - 1;
-  for (let i = 0; i + 1 < L.length; i++) if (r < L[i + 1]) return i + (r - L[i]) / (L[i + 1] - L[i]);
+  for (let i = 0; i + 1 < L.length; i++) {
+    if (r >= L[i + 1]) continue;
+    const c = NAMED_COORDS[i];
+    const y = c ? plainPhi(c.j, v) : null;
+    if (c && y !== null) return i + Math.max(0, Math.min(1, (coordOf(c, y) - c.a) / (c.b - c.a)));
+    return i + (r - L[i]) / (L[i + 1] - L[i]);
+  }
   return L.length - 1 + Math.min(1, (r - L[L.length - 1]) / 100);
+}
+
+// mindex の逆関数（最初の名前のある数から先だけ）
+function mindexInv(m: number): Big {
+  const last = NAMED_VALUES.length - 1;
+  const i = Math.max(0, Math.min(last, Math.floor(m)));
+  const c = NAMED_COORDS[i];
+  if (i === last || !c) return NAMED_VALUES[i];
+  const y = c.a + (c.b - c.a) * Math.max(0, m - i);
+  return phiInv(c.j, num(c.log ? Math.exp(y) : y));
 }
 
 export function utilization(gen: number, v: Big): number {
@@ -184,11 +238,30 @@ export function utilization(gen: number, v: Big): number {
 }
 
 // 反物質炉は前の目標から、今の目標までの道のりの 35% の級で定格に達する
-export function genUtilization(gen: number, v: Big): number {
+function genScale(gen: number): [number, number] {
   const [lo, hi] = genRange(gen);
   const a = mindex(lo);
-  const b = a + (mindex(hi) - a) * 0.35;
+  return [a, a + (mindex(hi) - a) * 0.35];
+}
+
+export function genUtilization(gen: number, v: Big): number {
+  const [a, b] = genScale(gen);
   return Math.max(0, Math.min(1, (mindex(v) - a) / (b - a)));
+}
+
+// 対消滅炉が定格に達する入力
+export function genRatedInput(gen: number): Big {
+  return mindexInv(genScale(gen)[1]);
+}
+
+// 対消滅炉の効率：入力のうち、定格に達するまでに使われる量の割合（定格までは 1、余分に流し込むほど下がる）
+export function genEfficiency(gen: number, v: Big): number {
+  const rated = genRatedInput(gen);
+  if (cmp(v, rated) <= 0) return 1;
+  const a = log10(rated);
+  const b = log10(v);
+  if (!isPlain(b)) return 0; // 差が大きすぎて比を数で表せない
+  return Math.pow(10, a.h - b.h);
 }
 
 function layoutMap(s: GameState) {
@@ -225,7 +298,7 @@ export function newGame(seed: number): GameState {
     version: 1, seed, gen: 1, time: 0, genTime: 0, buildings: [], pipes: {}, obstacles: [], nextId: 1, orderCounter: 1,
     wellCount: 0, refundPool: 0, bottles: [], unlocked: ['merge', 'bigx', 'smallx', 'splitter', 'generator'],
     breakthroughs: [], milestones: [], graceLeft: 60, status: 'play', targetReached: false, maxValue: ZERO, genMax: ZERO,
-    pendingChoice: null, wellType: 0, history: [],
+    matter: ZERO, pendingChoice: null, wellType: 0, history: [],
   };
   layoutMap(s);
   return s;
@@ -255,6 +328,22 @@ export function countOf(s: GameState, type: BType, bottleId: number | null): num
   return s.buildings.filter((b) => b.type === type && (type !== 'bottle' || b.bottleId === bottleId)).length;
 }
 
+// 瓶まわりの釣り合い（bot での検討用に外から変えられる）
+export const BALANCE = {
+  bottleBuild: 0.5, // 瓶の建設費 = 工場の建設費の合計 × これ
+  bottleUpkeep: 0.4, // 瓶の維持費 = 工場の維持費の合計 × これ
+  bottlePower: 0.5, // 瓶の生成 = 工場の生成 × これ
+  bottlePowerCap: Infinity, // 瓶の生成は維持費 × これまで
+  iterPaysBottle: false, // 再帰的リアクター・対角化超越炉は入れる瓶の建設費も払う
+  milestoneSupply: 1, // マイルストン1個あたりの供給
+  gateRefInput: 10, // 具現化装置の生成を測るときに回路へ入れる基準の値
+  // 回数の買い方：time=時間で回る（現状） buy=反物質で買うだけ mixed=時間＋買い足し
+  countMode: 'time' as 'time' | 'buy' | 'mixed',
+  countShare: 0.5, // 余剰反物質のうち回数に回す割合
+  countPrice: 2, // 時間で回る再帰的リアクターの1回の値段（世代ごとに ×1.6）
+  rangePrice: 3500, // カウント口の出力を、世代の範囲（前の目標→今の目標）の分だけ進める値段（世代ごとに ×1.6）
+};
+
 export function costOf(s: GameState, type: BType, bottleId: number | null): { build: number; upkeep: number } {
   let build = DEFS[type].build;
   let upkeep = DEFS[type].upkeep;
@@ -262,6 +351,8 @@ export function costOf(s: GameState, type: BType, bottleId: number | null): { bu
     const bt = s.bottles.find((b) => b.id === bottleId);
     build = bt?.build ?? 0;
     upkeep = bt?.upkeep ?? 0;
+  } else if (BALANCE.iterPaysBottle && (type === 'iterator' || type === 'diag')) {
+    build += s.bottles.find((b) => b.id === (bottleId ?? latestBottle(s)))?.build ?? 0;
   }
   const n = countOf(s, type, bottleId);
   return { build: build * Math.pow(2, n), upkeep };
@@ -482,6 +573,12 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
     const nd = nodes[e.to];
     if ((nd.type === 'iterator' || nd.type === 'diag') && e.toPort === 2) nd.rotWired = true;
   }
+  if (BALANCE.countMode !== 'time') {
+    const [lo, hi] = genRange(s.gen);
+    const a = mindex(lo);
+    const b = mindex(hi);
+    nodes.forEach((nd, i) => { if (nd.rotWired) nd.cap = a + (b - a) * (live[i].charge ?? 0); });
+  }
   const { order, cyclic } = topoOrder(nodes.length, dedup);
   const pipeEdge = new Map<string, number>();
   return { graph: { nodes, edges: dedup, order, cyclic }, nodeIds: live.map((b) => b.id), badNets, netOf, connected, pipeEdge };
@@ -492,11 +589,25 @@ export function lawMap(s: GameState): Map<number, Law> {
 }
 
 // ---- 1ステップ ----
+function wellLinked(g: Graph): boolean {
+  const from = g.nodes.findIndex((n) => n.type === 'well');
+  const seen = new Set([from]);
+  const stack = [from];
+  while (stack.length) {
+    const v = stack.pop()!;
+    if (g.nodes[v].type === 'gate') return true;
+    for (const e of g.edges) if (e.from === v && !seen.has(e.to)) { seen.add(e.to); stack.push(e.to); }
+  }
+  return false;
+}
+
 export function derive(s: GameState): Derived {
   const topo = buildTopology(s);
-  const ctx = { laws: lawMap(s), xfactor: xfactor(s) };
+  const ctx = { laws: lawMap(s), xfactor: xfactor(s), progress: mindex };
   const values = evalGraph(topo.graph, num(s.wellCount), ctx);
   const gate = values.gate;
+  const matter = max(s.matter, gate);
+  const linked = wellLinked(topo.graph);
   const byId = new Map(s.buildings.map((b) => [b.id, b]));
   let genP = 0;
   let bottleP = 0;
@@ -521,9 +632,10 @@ export function derive(s: GameState): Derived {
       accelSum += isPlain(r) ? Math.log10(1 + Math.max(0, r.h)) : 1e9;
     }
   });
-  const gateP = ratedGate(s.gen) * utilization(s.gen, gate);
+  // 具現化装置の生成は、回路を基準の入力で評価した出力で決まる（特異点の累計には左右されない）
+  const gateP = ratedGate(s.gen) * utilization(s.gen, evalGraph(topo.graph, num(BALANCE.gateRefInput), ctx).gate);
   const base = baseSupply(s);
-  const ms = s.milestones.length;
+  const ms = s.milestones.length * BALANCE.milestoneSupply;
   const supply = base + ms + gateP + genP + bottleP;
   let demand = 0;
   let projected = 0;
@@ -536,7 +648,7 @@ export function derive(s: GameState): Derived {
   // パイプを流れる量（表示用）
   const pipeFlow = new Map<string, Big>();
   return {
-    graph: topo.graph, nodeIds: topo.nodeIds, values, gate, supply, demand, surplus: Math.max(0, supply - demand),
+    graph: topo.graph, nodeIds: topo.nodeIds, values, gate, matter, linked, supply, demand, surplus: Math.max(0, supply - demand),
     breakdown: { base, gate: gateP, generators: genP, bottles: bottleP, milestones: ms }, deficit,
     warnProjected: projected > supply + 1e-9 && projected > demand, projectedDemand: projected,
     speed: Math.min(accelCap(s), 1 + accelSum), badNets: topo.badNets, netOf: topo.netOf, connected: topo.connected,
@@ -549,9 +661,10 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   if (s.status !== 'play') return d;
   s.time += dt;
   s.genTime += dt;
-  s.wellCount += wellRate(s) * dt;
+  // 具現化装置まで配線が途切れている間は特異点も止まる（つなぎ直すと、切る前の続きから流れる）
+  if (d.linked) s.wellCount += wellRate(s) * dt;
   // 時間で回る反復器
-  d.graph.nodes.forEach((nd, i) => {
+  if (BALANCE.countMode !== 'buy') d.graph.nodes.forEach((nd, i) => {
     if ((nd.type === 'iterator') && nd.active && !nd.rotWired) {
       const b = s.buildings.find((x) => x.id === d.nodeIds[i])!;
       b.count += iterRate(s) * d.speed * dt;
@@ -591,8 +704,12 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   } else {
     s.graceLeft = Math.min(graceMax(s), s.graceLeft + dt * 0.5);
   }
-  // 建設：余剰反物質と返却分を、置いた順に流し込む
+  // 回数を買う分を先に取り分け、建設で余った分もあとで回数に回す
   let budget = Math.max(0, d.supply - demand) * dt;
+  const buying = BALANCE.countMode !== 'time';
+  let spend = buying ? budget * BALANCE.countShare : 0;
+  budget -= spend;
+  // 建設：余剰反物質と返却分を、置いた順に流し込む
   const queue: (Building | Pipe)[] = [
     ...s.buildings.filter((b) => !b.built),
     ...Object.values(s.pipes).filter((p) => !p.built),
@@ -611,10 +728,25 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     }
     if (budget <= 0 && s.refundPool <= 0) break;
   }
+  if (buying) {
+    // 回数を買う：瓶を使う設備（時間で回るリアクターと、カウント口をつないだもの）に等分する
+    spend += budget;
+    const users = d.graph.nodes.map((nd, i) => [nd, i] as const)
+      .filter(([nd]) => nd.active && nd.bottleId != null && (nd.rotWired || nd.type === 'iterator'));
+    for (const [nd, i] of users) {
+      const b = s.buildings.find((x) => x.id === d.nodeIds[i])!;
+      const share = spend / users.length;
+      const k = Math.pow(1.6, s.gen - 1);
+      if (nd.rotWired) b.charge = (b.charge ?? 0) + share / (BALANCE.rangePrice * k);
+      else b.count += share / (BALANCE.countPrice * k) * d.speed;
+    }
+  }
   d = derive(s);
   d.deficit = deficit;
+  // 物質は世界に残す
+  s.matter = d.matter;
   // 記録とマイルストーン
-  const g = d.gate;
+  const g = s.matter;
   if (cmp(g, s.maxValue) > 0) s.maxValue = g;
   if (cmp(g, s.genMax) > 0) s.genMax = g;
   for (const nm of NAMED) {
@@ -647,8 +779,9 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
   const d = derive(s);
   const graph = snapshotGraph(s);
   // 瓶の中では時間は止まる：回った回数は固定
-  graph.nodes = graph.nodes.map((n) => ({ ...n }));
-  const ctx = { laws: lawMap(s), xfactor: xfactor(s) };
+  // カウント口の上限は外の世界の制約なので、瓶の中では外す
+  graph.nodes = graph.nodes.map((n) => ({ ...n, cap: undefined }));
+  const ctx = { laws: lawMap(s), xfactor: xfactor(s), progress: mindex };
   const law = measureLaw((x) => evalGraph(graph, x, ctx).gate);
   let build = 0;
   let upkeep = 0;
@@ -660,11 +793,14 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
   for (const k in s.pipes) if (s.pipes[k].built) build += s.pipes[k].cost;
   const area = s.buildings.filter((b) => b.built).reduce((a, b) => a + b.size * b.size, 0)
     + Object.values(s.pipes).filter((p) => p.built).length;
-  const power = 0.5 * (d.breakdown.gate + d.breakdown.generators + d.breakdown.bottles);
+  const power = Math.min(
+    BALANCE.bottlePower * (d.breakdown.gate + d.breakdown.generators + d.breakdown.bottles),
+    BALANCE.bottlePowerCap * upkeep * BALANCE.bottleUpkeep,
+  );
   return {
     id: s.bottles.length ? Math.max(...s.bottles.map((b) => b.id)) + 1 : 1,
-    gen: s.gen, sub, law, build: Math.max(10, build * 0.5), upkeep: upkeep * 0.4, size: area <= 12 ? 1 : 2, power,
-    area, reached: d.gate,
+    gen: s.gen, sub, law, build: Math.max(10, build * BALANCE.bottleBuild), upkeep: upkeep * BALANCE.bottleUpkeep, size: area <= 12 ? 1 : 2, power,
+    area, reached: d.matter,
     mini: s.buildings.filter((b) => b.built).map((b) => ({ type: b.type, x: b.x, y: b.y, size: b.size })),
     pipes: Object.values(s.pipes).filter((p) => p.built).map((p) => ({ x: p.x, y: p.y, kind: p.kind })),
     graph,
@@ -697,6 +833,7 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
   s.refundPool = 0;
   s.targetReached = false;
   s.genMax = ZERO;
+  s.matter = ZERO;
   s.graceLeft = graceMax(s);
   layoutMap(s);
   return bottle;

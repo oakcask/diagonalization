@@ -35,8 +35,11 @@ function fillPipes(s: GameState, fromX: number) {
   for (let x = fromX; x < MAP - 1; x++) placePipe(s, x, Y, 'm');
 }
 
-function settle(s: GameState, maxT = 600) {
-  return runUntil(s, () => s.buildings.every((b) => b.built) && Object.values(s.pipes).every((p) => p.built), maxT);
+// 建て終わるまで待ち、つないだまま少し流す（特異点の累計とマイルストンを育てる）
+function settle(s: GameState, maxT = 600, flow = 5) {
+  const r = runUntil(s, () => s.buildings.every((b) => b.built) && Object.values(s.pipes).every((p) => p.built), maxT);
+  const w = runUntil(s, () => false, flow);
+  return { d: w.d, t: r.t + w.t };
 }
 
 // ブロックを1つずつ建てる。維持費が供給を超えそうなら、電力が育つまで待つ。
@@ -106,7 +109,7 @@ export function playthrough(seed = 1, verbose = true) {
     () => [{ t: 'dev', type: 'bigx' }, { t: 'dev', type: 'bigx' }, { t: 'gen' }, { t: 'dev', type: 'bigx' }, { t: 'dev', type: 'smallx' }, { t: 'gen' }, { t: 'dev', type: 'bigx' }, { t: 'dev', type: 'smallx' }],
     () => [{ t: 'dev', type: 'iterator', bottle: 1 }, { t: 'gen' }, { t: 'dev', type: 'iterator', bottle: 1 }, { t: 'gen' }],
     () => [{ t: 'dev', type: 'iterator', bottle: 2 }, { t: 'gen' }, { t: 'diagblk', type: 'iterator', bottle: 2 }, { t: 'gen' }, { t: 'dev', type: 'iterator', bottle: 2 }],
-    () => [{ t: 'diagblk', type: 'iterator', bottle: 3 }, { t: 'gen' }, { t: 'dev', type: 'iterator', bottle: 3 }, { t: 'gen' }],
+    () => [{ t: 'dev', type: 'bottle', bottle: 3 }, { t: 'gen' }, { t: 'diagblk', type: 'iterator', bottle: 3 }, { t: 'gen' }, { t: 'diagblk', type: 'iterator', bottle: 3 }],
     () => [{ t: 'diagblk', type: 'iterator', bottle: 4 }, { t: 'gen' }, { t: 'dev', type: 'iterator', bottle: 4 }, { t: 'gen' }],
     () => [{ t: 'dev', type: 'iterator', bottle: 5 }, { t: 'gen' }, { t: 'diagblk', type: 'diag', bottle: 5 }, { t: 'gen' }],
     () => [{ t: 'dev', type: 'iterator', bottle: 6 }, { t: 'gen' }],

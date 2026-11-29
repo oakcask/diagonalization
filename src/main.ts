@@ -1,5 +1,6 @@
 import './style.css';
 import { DEFS } from './core/defs';
+import { ZERO } from './core/big';
 import {
   Building, Derived, GameEvent, GameState, ascend, canAscend, canMove, moveBuilding, canPlace, canSubBottle, chooseBreakthrough, derive,
   makeBottle, newGame, occupancy, place, placePipe, remove, step, key,
@@ -109,6 +110,7 @@ function loadSave(): GameState | null {
     const t = localStorage.getItem(SAVE_KEY);
     if (!t) return null;
     const g = JSON.parse(t) as GameState;
+    g.matter ??= g.genMax ?? ZERO;
     return g.version === 1 && g.status === 'play' ? g : null;
   } catch {
     return null;
@@ -367,7 +369,8 @@ function loop(now: number) {
       d = derive(s);
     }
     if (selected != null && !sel()) selected = null;
-    view.sync(s, d, selected);
+    const hp = selected != null ? ui.hoveredPort() : null;
+    view.sync(s, d, selected, hp != null ? `${selected}:${hp}` : null);
     // ゴースト
     if (hover && !busy && s.status === 'play') {
       if (tool.kind === 'build') view.setGhost(s, tool.type, hover.x, hover.y, placeRot, !canPlace(s, tool.type, hover.x, hover.y, tool.bottleId), tool.bottleId);
