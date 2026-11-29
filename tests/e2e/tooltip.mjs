@@ -1,27 +1,50 @@
 import { chromium } from 'playwright';
+
 const [url = 'http://localhost:5179/?seed=3&autostart=1', out = '.'] = process.argv.slice(2);
-const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+});
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 const errs = [];
 page.on('pageerror', (e) => errs.push('pageerror: ' + e.stack));
 await page.goto(url);
 await page.waitForFunction(() => window.game && window.game.s);
 await page.evaluate(() => {
-  const g = window.game; const s = g.s; s.obstacles = [];
-  const w = s.buildings.find((b) => b.type === 'well'); w.x = 0; w.y = 6;
-  const gt = s.buildings.find((b) => b.type === 'gate'); gt.x = 15; gt.y = 6;
-  g.place('bigx', 1, 6); g.place('splitter', 3, 6);
+  const g = window.game;
+  const s = g.s;
+  s.obstacles = [];
+  const w = s.buildings.find((b) => b.type === 'well');
+  w.x = 0;
+  w.y = 6;
+  const gt = s.buildings.find((b) => b.type === 'gate');
+  gt.x = 15;
+  gt.y = 6;
+  g.place('bigx', 1, 6);
+  g.place('splitter', 3, 6);
   for (let x = 4; x < 15; x++) g.pipe(x, 6);
-  for (const b of s.buildings) { b.built = true; b.progress = b.cost; }
+  for (const b of s.buildings) {
+    b.built = true;
+    b.progress = b.cost;
+  }
   for (const p of Object.values(s.pipes)) p.built = true;
 });
 await page.waitForTimeout(2500);
-for (const [name, c] of [['bigx', [1, 6]], ['pipe', [8, 6]], ['gate', [15, 6]]]) {
+for (const [name, c] of [
+  ['bigx', [1, 6]],
+  ['pipe', [8, 6]],
+  ['gate', [15, 6]],
+]) {
   const p = await page.evaluate(([x, y]) => window.game.screen(x, y), c);
   await page.mouse.move(p.x, p.y);
   await page.waitForTimeout(300);
-  await page.screenshot({ path: `${out}/tip-${name}.png`, clip: { x: Math.max(0, p.x - 320), y: Math.max(0, p.y - 120), width: 640, height: 320 } });
-  console.log(name, await page.evaluate(() => document.getElementById('tooltip').innerText.replace(/\n/g, ' | ')));
+  await page.screenshot({
+    path: `${out}/tip-${name}.png`,
+    clip: { x: Math.max(0, p.x - 320), y: Math.max(0, p.y - 120), width: 640, height: 320 },
+  });
+  console.log(
+    name,
+    await page.evaluate(() => document.getElementById('tooltip').innerText.replace(/\n/g, ' | ')),
+  );
 }
 console.log(errs.join('\n') || 'no errors');
 await browser.close();

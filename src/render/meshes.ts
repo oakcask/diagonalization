@@ -1,16 +1,28 @@
 import * as THREE from 'three';
-import { BType, DEFS } from '../core/defs';
+import { type BType, DEFS } from '../core/defs';
 import type { MiniItem } from '../core/sim';
 
 export const AMBER = 0xffb347;
 export const CYAN = 0x3ddcff;
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
-export function mat(color: number, emissive = 0, ei = 0.6, opts: Partial<THREE.MeshStandardMaterialParameters> = {}): THREE.MeshStandardMaterial {
+export function mat(
+  color: number,
+  emissive = 0,
+  ei = 0.6,
+  opts: Partial<THREE.MeshStandardMaterialParameters> = {},
+): THREE.MeshStandardMaterial {
   const k = `${color}:${emissive}:${ei}:${JSON.stringify(opts)}`;
   let m = matCache.get(k);
   if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: ei, roughness: 0.55, metalness: 0.25, ...opts });
+    m = new THREE.MeshStandardMaterial({
+      color,
+      emissive,
+      emissiveIntensity: ei,
+      roughness: 0.55,
+      metalness: 0.25,
+      ...opts,
+    });
     matCache.set(k, m);
   }
   return m;
@@ -48,7 +60,14 @@ function box(w: number, h: number, d: number, m: THREE.Material, y = h / 2): THR
   return me;
 }
 
-function cyl(rt: number, rb: number, h: number, m: THREE.Material, seg = 20, y = h / 2): THREE.Mesh {
+function cyl(
+  rt: number,
+  rb: number,
+  h: number,
+  m: THREE.Material,
+  seg = 20,
+  y = h / 2,
+): THREE.Mesh {
   const me = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), m);
   me.position.y = y;
   me.castShadow = true;
@@ -82,7 +101,10 @@ export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D)
   const res: BuildingVisual = { group: g };
   switch (type) {
     case 'well': {
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.06, 8, 32), mat(0x2a1850, 0x9a7cff, 1.4));
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.34, 0.06, 8, 32),
+        mat(0x2a1850, 0x9a7cff, 1.4),
+      );
       ring.rotation.x = Math.PI / 2;
       ring.position.y = 0.08;
       const hole = cyl(0.3, 0.3, 0.05, mat(0x000000, 0x000000, 0), 24, 0.04);
@@ -93,7 +115,10 @@ export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D)
     }
     case 'gate': {
       g.add(cyl(0.3, 0.42, 1.6, mat(0x5a4a3a, 0, 0)));
-      const top = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.06, 8, 24), mat(0x3a2a1a, AMBER, 2).clone());
+      const top = new THREE.Mesh(
+        new THREE.TorusGeometry(0.3, 0.06, 8, 24),
+        mat(0x3a2a1a, AMBER, 2).clone(),
+      );
       top.rotation.x = Math.PI / 2;
       top.position.y = 1.6;
       g.add(top);
@@ -120,7 +145,10 @@ export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D)
     case 'generator': {
       g.add(box(s, 0.35, s, mat(0x1e3a22, 0, 0)));
       // 発光は台ごとに別のマテリアル（共有すると台ごとの揺らぎが打ち消し合ってちらつく）
-      const coil = new THREE.Mesh(new THREE.TorusKnotGeometry(0.35, 0.09, 64, 8), mat(0x103010, c, 0.7).clone());
+      const coil = new THREE.Mesh(
+        new THREE.TorusKnotGeometry(0.35, 0.09, 64, 8),
+        mat(0x103010, c, 0.7).clone(),
+      );
       coil.position.y = 0.8;
       g.add(coil);
       res.spin = coil;
@@ -135,7 +163,10 @@ export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D)
       const vortex = new THREE.Group();
       const m = mat(0x05101a, c, 1.6);
       for (let i = 0; i < 3; i++) {
-        const r = new THREE.Mesh(new THREE.TorusGeometry(0.25 + i * 0.18, 0.04, 6, 32, Math.PI * 1.4), m);
+        const r = new THREE.Mesh(
+          new THREE.TorusGeometry(0.25 + i * 0.18, 0.04, 6, 32, Math.PI * 1.4),
+          m,
+        );
         r.rotation.x = Math.PI / 2;
         r.rotation.z = i * 2.1;
         r.position.y = 0.45 + i * 0.12;
@@ -160,7 +191,16 @@ export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D)
       g.add(cyl(s * 0.35, s * 0.42, 0.15, mat(0x30383f, 0, 0), 24));
       const glass = new THREE.Mesh(
         new THREE.SphereGeometry(s * 0.46, 32, 16),
-        new THREE.MeshPhysicalMaterial({ color: 0xcfefff, roughness: 0.05, transmission: 0.0, transparent: true, opacity: 0.22, emissive: 0x335577, emissiveIntensity: 0.4, depthWrite: false }),
+        new THREE.MeshPhysicalMaterial({
+          color: 0xcfefff,
+          roughness: 0.05,
+          transmission: 0.0,
+          transparent: true,
+          opacity: 0.22,
+          emissive: 0x335577,
+          emissiveIntensity: 0.4,
+          depthWrite: false,
+        }),
       );
       glass.position.y = s * 0.55;
       g.add(glass);
@@ -222,22 +262,34 @@ export function portMarker(io: 'in' | 'out', kind: 'm' | 'r'): THREE.Mesh {
   const geo = new THREE.ConeGeometry(0.13, 0.26, 3);
   geo.rotateZ(-Math.PI / 2); // +x 向き
   const color = kind === 'm' ? AMBER : CYAN;
-  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 }));
+  const m = new THREE.Mesh(
+    geo,
+    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 }),
+  );
   m.userData.io = io;
   return m;
 }
 
 // 瓶の中のミニチュア（前の世代の岩と工場）
-export function miniDiorama(items: MiniItem[], pipes: { x: number; y: number; kind: string }[]): THREE.Group {
+export function miniDiorama(
+  items: MiniItem[],
+  pipes: { x: number; y: number; kind: string }[],
+): THREE.Group {
   const g = new THREE.Group();
   const scale = 1 / 16;
-  const rock = new THREE.Mesh(rockGeometry(0.5, 0.9, 3), mat(0x3a3048, 0, 0, { flatShading: true }));
+  const rock = new THREE.Mesh(
+    rockGeometry(0.5, 0.9, 3),
+    mat(0x3a3048, 0, 0, { flatShading: true }),
+  );
   g.add(rock);
   const top = new THREE.Mesh(new THREE.BoxGeometry(1, 0.02, 1), mat(0x2a2433, 0x2a2040, 0.3));
   g.add(top);
   for (const it of items) {
     const h = it.type === 'gate' ? 0.12 : 0.05;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(it.size * scale * 0.9, h, it.size * scale * 0.9), mat(DEFS[it.type].color, DEFS[it.type].color, 0.9));
+    const m = new THREE.Mesh(
+      new THREE.BoxGeometry(it.size * scale * 0.9, h, it.size * scale * 0.9),
+      mat(DEFS[it.type].color, DEFS[it.type].color, 0.9),
+    );
     m.position.set((it.x + it.size / 2) * scale - 0.5, h / 2, (it.y + it.size / 2) * scale - 0.5);
     g.add(m);
   }
@@ -254,13 +306,28 @@ export function glassBottle(radius: number): THREE.Group {
   const g = new THREE.Group();
   const glass = new THREE.Mesh(
     new THREE.SphereGeometry(radius, 32, 16),
-    new THREE.MeshPhysicalMaterial({ color: 0xcfefff, roughness: 0.05, transparent: true, opacity: 0.18, emissive: 0x335577, emissiveIntensity: 0.35, depthWrite: false, side: THREE.DoubleSide }),
+    new THREE.MeshPhysicalMaterial({
+      color: 0xcfefff,
+      roughness: 0.05,
+      transparent: true,
+      opacity: 0.18,
+      emissive: 0x335577,
+      emissiveIntensity: 0.35,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
   );
   g.add(glass);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.18, radius * 0.24, radius * 0.4, 16), glass.material);
+  const neck = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.18, radius * 0.24, radius * 0.4, 16),
+    glass.material,
+  );
   neck.position.y = radius * 1.05;
   g.add(neck);
-  const cork = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.17, radius * 0.15, radius * 0.25, 12), mat(0x8a6a40, 0, 0));
+  const cork = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.17, radius * 0.15, radius * 0.25, 12),
+    mat(0x8a6a40, 0, 0),
+  );
   cork.position.y = radius * 1.3;
   cork.name = 'cork';
   g.add(cork);

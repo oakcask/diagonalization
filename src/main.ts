@@ -1,12 +1,39 @@
 import './style.css';
-import { DEFS } from './core/defs';
 import { ZERO } from './core/big';
+import { DEFS } from './core/defs';
 import {
-  Building, Derived, GameEvent, GameState, ascend, canAscend, canMove, moveBuilding, canPlace, canSubBottle, chooseBreakthrough, derive,
-  makeBottle, newGame, occupancy, place, placePipe, remove, step, key,
+  ascend,
+  type Building,
+  canAscend,
+  canMove,
+  canPlace,
+  canSubBottle,
+  chooseBreakthrough,
+  type Derived,
+  derive,
+  type GameEvent,
+  type GameState,
+  key,
+  makeBottle,
+  moveBuilding,
+  newGame,
+  occupancy,
+  place,
+  placePipe,
+  remove,
+  step,
 } from './core/sim';
-import { GameView, cellCenter } from './render/view';
-import { Tool, UI, ascendHtml, choiceHtml, helpHtml, resultHtml, titleHtml, PALETTE_ORDER } from './ui';
+import { cellCenter, GameView } from './render/view';
+import {
+  ascendHtml,
+  choiceHtml,
+  helpHtml,
+  PALETTE_ORDER,
+  resultHtml,
+  type Tool,
+  titleHtml,
+  UI,
+} from './ui';
 
 const SAVE_KEY = 'diagonalization-save-v1';
 const TICK = 0.1;
@@ -57,7 +84,7 @@ view.stageChanged = (name, layer, newLayer) => {
 };
 
 function sel(): Building | null {
-  return selected != null ? s.buildings.find((b) => b.id === selected) ?? null : null;
+  return selected != null ? (s.buildings.find((b) => b.id === selected) ?? null) : null;
 }
 
 function setTool(t: Tool) {
@@ -102,7 +129,9 @@ function save() {
   if (ended) return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(s));
-  } catch { /* 保存できなくても遊べる */ }
+  } catch {
+    /* 保存できなくても遊べる */
+  }
 }
 
 function loadSave(): GameState | null {
@@ -120,7 +149,9 @@ function loadSave(): GameState | null {
 function clearSave() {
   try {
     localStorage.removeItem(SAVE_KEY);
-  } catch { /* 無視 */ }
+  } catch {
+    /* 無視 */
+  }
 }
 
 // ---- 開始 ----
@@ -140,7 +171,9 @@ function start(state: GameState) {
 
 function showTitle() {
   busy = true;
-  const seed = Number(new URLSearchParams(location.search).get('seed')) || Math.floor(Math.random() * 99999) + 1;
+  const seed =
+    Number(new URLSearchParams(location.search).get('seed')) ||
+    Math.floor(Math.random() * 99999) + 1;
   const saved = loadSave();
   ui.modal(titleHtml(!!saved, seed), (act) => {
     if (act === 'new') {
@@ -244,7 +277,8 @@ function handleEvents(evs: GameEvent[]) {
 function showResult() {
   busy = true;
   ui.modal(resultHtml(s), (act) => {
-    if (act === 'again') location.href = `${location.pathname}?seed=${Math.floor(Math.random() * 99999) + 1}&autostart=1`;
+    if (act === 'again')
+      location.href = `${location.pathname}?seed=${Math.floor(Math.random() * 99999) + 1}&autostart=1`;
     if (act === 'same') location.href = `${location.pathname}?seed=${s.seed}&autostart=1`;
   });
 }
@@ -255,7 +289,8 @@ const canvas = view.renderer.domElement;
 function applyTool(x: number, y: number, first: boolean) {
   if (s.status !== 'play') return;
   if (tool.kind === 'build' && first) {
-    if (!canPlace(s, tool.type, x, y, tool.bottleId)) place(s, tool.type, x, y, placeRot, tool.bottleId);
+    if (!canPlace(s, tool.type, x, y, tool.bottleId))
+      place(s, tool.type, x, y, placeRot, tool.bottleId);
     else ui.toast(canPlace(s, tool.type, x, y, tool.bottleId)!, true);
   } else if (tool.kind === 'pipe') {
     placePipe(s, x, y, tool.pipe);
@@ -306,16 +341,22 @@ document.getElementById('compass')!.addEventListener('click', (e) => {
 });
 canvas.addEventListener('pointerleave', () => (hover = null));
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('wheel', (e) => {
-  e.preventDefault();
-  view.zoomBy(e.deltaY * 0.0012);
-}, { passive: false });
+canvas.addEventListener(
+  'wheel',
+  (e) => {
+    e.preventDefault();
+    view.zoomBy(e.deltaY * 0.0012);
+  },
+  { passive: false },
+);
 
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
   if (ui.modalOpen) {
-    if (e.key === 'Escape' && document.querySelector('[data-act="close"]')) (document.querySelector('[data-act="close"]') as HTMLElement).click();
-    if (e.key === 'Escape' && document.querySelector('[data-act="cancel"]')) (document.querySelector('[data-act="cancel"]') as HTMLElement).click();
+    if (e.key === 'Escape' && document.querySelector('[data-act="close"]'))
+      (document.querySelector('[data-act="close"]') as HTMLElement).click();
+    if (e.key === 'Escape' && document.querySelector('[data-act="cancel"]'))
+      (document.querySelector('[data-act="cancel"]') as HTMLElement).click();
     return;
   }
   if (!s) return;
@@ -373,19 +414,51 @@ function loop(now: number) {
     view.sync(s, d, selected, hp != null ? `${selected}:${hp}` : null);
     // ゴースト
     if (hover && !busy && s.status === 'play') {
-      if (tool.kind === 'build') view.setGhost(s, tool.type, hover.x, hover.y, placeRot, !canPlace(s, tool.type, hover.x, hover.y, tool.bottleId), tool.bottleId);
-      else if (tool.kind === 'pipe') view.setGhost(s, tool.pipe === 'm' ? 'pipe-m' : 'pipe-r', hover.x, hover.y, 0, !occupancy(s).has(key(hover.x, hover.y)), null);
+      if (tool.kind === 'build')
+        view.setGhost(
+          s,
+          tool.type,
+          hover.x,
+          hover.y,
+          placeRot,
+          !canPlace(s, tool.type, hover.x, hover.y, tool.bottleId),
+          tool.bottleId,
+        );
+      else if (tool.kind === 'pipe')
+        view.setGhost(
+          s,
+          tool.pipe === 'm' ? 'pipe-m' : 'pipe-r',
+          hover.x,
+          hover.y,
+          0,
+          !occupancy(s).has(key(hover.x, hover.y)),
+          null,
+        );
       else if (tool.kind === 'remove') view.setGhost(s, 'remove', hover.x, hover.y, 0, true, null);
       else if (tool.kind === 'move') {
         const mb = s.buildings.find((o) => o.id === (tool as { id: number }).id);
-        if (mb) view.setGhost(s, mb.type, hover.x, hover.y, mb.rot, !canMove(s, mb, hover.x, hover.y), null);
-      }
-      else view.setGhost(s, null, hover.x, hover.y, 0, true, null);
+        if (mb)
+          view.setGhost(
+            s,
+            mb.type,
+            hover.x,
+            hover.y,
+            mb.rot,
+            !canMove(s, mb, hover.x, hover.y),
+            null,
+          );
+      } else view.setGhost(s, null, hover.x, hover.y, 0, true, null);
     } else view.setGhost(s, null, -1, -1, 0, true, null);
     ui.update(s, d, tool, sel(), paused || busy, speed);
     ui.compass(view.heading);
     // 配置中・ドラッグ中はツールチップを出さない
-    ui.tooltip(s, d, !busy && !dragging && (tool.kind === 'select' || tool.kind === 'remove') ? hover : null, mouse.x, mouse.y);
+    ui.tooltip(
+      s,
+      d,
+      !busy && !dragging && (tool.kind === 'select' || tool.kind === 'remove') ? hover : null,
+      mouse.x,
+      mouse.y,
+    );
     if (now - lastSave > 5000 && s.status === 'play') {
       lastSave = now;
       save();
@@ -404,12 +477,21 @@ else showTitle();
 requestAnimationFrame(loop);
 
 // デバッグ・ブラウザテスト用（開発時のみ）
-if (import.meta.env.DEV) (window as unknown as { game: unknown }).game = {
-  get s() { return s; }, get d() { return d; }, view, place: (t: string, x: number, y: number, r = 0, b: number | null = null) => place(s, t as never, x, y, r, b),
-  pipe: (x: number, y: number, k: 'm' | 'r' = 'm') => placePipe(s, x, y, k),
-  screen(x: number, y: number) {
-    const v = cellCenter(x, y).project(view.camera);
-    const r = view.renderer.domElement.getBoundingClientRect();
-    return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
-  },
-};
+if (import.meta.env.DEV)
+  (window as unknown as { game: unknown }).game = {
+    get s() {
+      return s;
+    },
+    get d() {
+      return d;
+    },
+    view,
+    place: (t: string, x: number, y: number, r = 0, b: number | null = null) =>
+      place(s, t as never, x, y, r, b),
+    pipe: (x: number, y: number, k: 'm' | 'r' = 'm') => placePipe(s, x, y, k),
+    screen(x: number, y: number) {
+      const v = cellCenter(x, y).project(view.camera);
+      const r = view.renderer.domElement.getBoundingClientRect();
+      return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    },
+  };

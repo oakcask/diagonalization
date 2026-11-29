@@ -5,6 +5,10 @@
   "type": "module",
   "packageManager": "pnpm@11.1.2",
   "scripts": {
+    "check": "biome check .",
+    "check:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "lint": "biome lint .",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
@@ -15,6 +19,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
     "playwright": "^1.65.1",

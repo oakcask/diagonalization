@@ -28,9 +28,9 @@ export function isPlain(a: Big): boolean {
 // V(k, h) を double で。表せなければ Infinity。
 function plainV(k: number, h: number): number {
   if (k === 0) return h;
-  if (k === 1) return Math.pow(10, h);
+  if (k === 1) return 10 ** h;
   if (h <= 0) return Math.max(0, 1 + h);
-  if (h <= 1) return Math.pow(10, h);
+  if (h <= 1) return 10 ** h;
   if (h >= 3) return Infinity;
   const inner = plainV(k, h - 1);
   if (!isFinite(inner)) return Infinity;
@@ -62,7 +62,7 @@ export function norm(n: number, k: number, h: number): Big {
   }
   while (k >= 1) {
     let below: number;
-    if (k === 1) below = Math.pow(10, h);
+    if (k === 1) below = 10 ** h;
     else if (h <= 0) {
       k = 0;
       h = Math.max(0, 1 + h);
@@ -107,8 +107,8 @@ export function add(a: Big, b: Big): Big {
   if (cmp(a, b) < 0) [a, b] = [b, a];
   if (isPlain(a)) return norm(0, 0, a.h + b.h);
   if (a.n === 0 && a.k === 1) {
-    if (isPlain(b)) return norm(0, 1, a.h + Math.log10(Math.max(1e-300, 1 + b.h / Math.pow(10, a.h))));
-    if (b.n === 0 && b.k === 1) return norm(0, 1, a.h + Math.log10(1 + Math.pow(10, b.h - a.h)));
+    if (isPlain(b)) return norm(0, 1, a.h + Math.log10(Math.max(1e-300, 1 + b.h / 10 ** a.h)));
+    if (b.n === 0 && b.k === 1) return norm(0, 1, a.h + Math.log10(1 + 10 ** (b.h - a.h)));
   }
   return a;
 }
@@ -186,7 +186,7 @@ export function nestInv(s: Big): Big {
   const L = f * KLIM;
   const k = Math.floor(L);
   const u = L - k;
-  const h = Math.pow(10, Math.pow(11, u) - 1) - 1;
+  const h = 10 ** (11 ** u - 1) - 1;
   const inner = norm(0, k, h);
   if (n === 0) return inner;
   return norm(n + inner.n, inner.k, inner.h);
@@ -197,7 +197,13 @@ export function rank(a: Big): number {
   if (a.n >= 1) return KLIM + (a.n - 1) + fracOf(a);
   if (a.k === 0) return a.h <= 1 ? 0 : Math.log10(a.h) / 10;
   if (a.k === 1) return 1 + Math.min(0.9999, (Math.log10(a.h) - 1) / 9);
-  return a.k + Math.min(0.9999, Math.max(0, (Math.log10(Math.max(1, a.h)) - Math.log10(2)) / (10 - Math.log10(2))));
+  return (
+    a.k +
+    Math.min(
+      0.9999,
+      Math.max(0, (Math.log10(Math.max(1, a.h)) - Math.log10(2)) / (10 - Math.log10(2))),
+    )
+  );
 }
 
 // ---- 表記 ----
@@ -206,7 +212,7 @@ function fmtPlain(x: number): string {
   if (x < 1000) return x < 10 ? x.toFixed(2) : x < 100 ? x.toFixed(1) : x.toFixed(0);
   if (x < 1e6) return Math.floor(x).toLocaleString('en-US');
   const e = Math.floor(Math.log10(x));
-  const m = x / Math.pow(10, e);
+  const m = x / 10 ** e;
   return `${m.toFixed(2)}e${e}`;
 }
 
@@ -223,7 +229,7 @@ export function fmt(a: Big): string {
   if (a.k === 1) {
     if (a.h < 1e6) {
       const e = Math.floor(a.h);
-      const m = Math.pow(10, a.h - e);
+      const m = 10 ** (a.h - e);
       return `${m.toFixed(2)}e${e}`;
     }
     return `10^${fmtPlain(a.h)}`;
@@ -257,6 +263,6 @@ export function strength(a: Big): string {
 
 export function toNumber(a: Big): number {
   if (isPlain(a)) return a.h;
-  if (a.n === 0 && a.k === 1 && a.h < 308) return Math.pow(10, a.h);
+  if (a.n === 0 && a.k === 1 && a.h < 308) return 10 ** a.h;
   return Infinity;
 }

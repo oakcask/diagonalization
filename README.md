@@ -14,15 +14,15 @@ pnpm build      # Output static files to dist/
 - Win by exceeding Graham's number in Generation 7. Your factory collapses if an antimatter shortage (the game's economic resource) lasts for 60 seconds.
 - Add `?seed=123` to the URL to fix the starting conditions: well and gate positions, obstacles, and breakthrough candidates.
 
-| Generation | Main goal | Key tools |
-|---|---|---|
-| 1 | One hundred million | Multiplication engine, divergence prism, annihilation reactor |
-| 2 | Centillion | Recursive reactor and sealed universe (driven by time) |
-| 3 | Myrillion | Combustion reactor (driven by its own digit count: diagonalization) |
-| 4 | Googolplex | Power bottle, time compressor |
-| 5 | 10↑↑100 | Exponent bottle (tetration) |
-| 6 | A googol arrows | Transcendent diagonalization reactor (making the arrow count itself a huge number) |
-| 7 | Graham's number | Run a bottle containing arrow diagonalization |
+| Generation | Main goal           | Key tools                                                                          |
+| ---------- | ------------------- | ---------------------------------------------------------------------------------- |
+| 1          | One hundred million | Multiplication engine, divergence prism, annihilation reactor                      |
+| 2          | Centillion          | Recursive reactor and sealed universe (driven by time)                             |
+| 3          | Myrillion           | Combustion reactor (driven by its own digit count: diagonalization)                |
+| 4          | Googolplex          | Power bottle, time compressor                                                      |
+| 5          | 10↑↑100             | Exponent bottle (tetration)                                                        |
+| 6          | A googol arrows     | Transcendent diagonalization reactor (making the arrow count itself a huge number) |
+| 7          | Graham's number     | Run a bottle containing arrow diagonalization                                      |
 
 ## Project structure
 
@@ -32,7 +32,19 @@ pnpm build      # Output static files to dist/
 - `src/render/`: three.js rendering (floating rocks, wells, chimneys, a sea of clouds, the world below, constellations, and bottle shelves)
 - `src/ui.ts`: HUD and dialogs
 
-## Tests
+## Code checks and tests
+
+Biome handles formatting, linting, and import organization, respecting `.gitignore`.
+
+```sh
+pnpm check      # Check formatting, lint rules, and imports
+pnpm check:fix  # Apply formatting and safe fixes
+pnpm format     # Format files
+pnpm lint       # Run lint rules only
+pnpm typecheck  # Check TypeScript types
+```
+
+CI runs `pnpm check`, `pnpm typecheck`, and `pnpm test` on pull requests and pushes to main.
 
 ```sh
 pnpm test   # Number representation, growth-law detection, and a full bot playthrough to victory

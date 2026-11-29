@@ -7,7 +7,10 @@ function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContex
   return [c, c.getContext('2d')!];
 }
 
-export function glowTexture(inner = 'rgba(255,255,255,1)', outer = 'rgba(255,255,255,0)'): THREE.Texture {
+export function glowTexture(
+  inner = 'rgba(255,255,255,1)',
+  outer = 'rgba(255,255,255,0)',
+): THREE.Texture {
   const [c, g] = canvas(64, 64);
   const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
   grd.addColorStop(0, inner);
@@ -83,7 +86,11 @@ export function diskTexture(c1: string, c2: string): THREE.Texture {
   return t;
 }
 
-export function labelTexture(text: string, sub: string, color = '#ffe9b0'): { tex: THREE.Texture; aspect: number } {
+export function labelTexture(
+  text: string,
+  sub: string,
+  color = '#ffe9b0',
+): { tex: THREE.Texture; aspect: number } {
   const [c, g] = canvas(512, 128);
   g.font = 'bold 44px "Noto Sans JP", "Hiragino Sans", sans-serif';
   g.textAlign = 'center';

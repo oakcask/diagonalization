@@ -1,11 +1,35 @@
 // ゲーム状態とシミュレーション。描画から独立していて、テストやボットからも動かせる。
-import { Big, ZERO, cmp, gte, isPlain, log10, max, num, rank } from './big';
+import { type Big, cmp, gte, isPlain, log10, max, num, rank, ZERO } from './big';
 import {
-  BREAKTHROUGHS, BType, DEFS, DX, DY, Dir, GENS, GRAHAM, MAX_GEN, NAMED, PIPE_BUILD, PortKind, TREE3, UNLOCKS_BY_ASC,
-  PortDef, genRange, namedById, rotatePort,
+  BREAKTHROUGHS,
+  type BType,
+  DEFS,
+  type Dir,
+  DX,
+  DY,
+  GENS,
+  GRAHAM,
+  genRange,
+  MAX_GEN,
+  NAMED,
+  namedById,
+  PIPE_BUILD,
+  type PortDef,
+  type PortKind,
+  rotatePort,
+  TREE3,
+  UNLOCKS_BY_ASC,
 } from './defs';
-import { EvalResult, GEdge, GNode, Graph, evalGraph, portsOf, topoOrder } from './graph';
-import { Law, OMEGA, measureLaw, phi, phiInv } from './law';
+import {
+  type EvalResult,
+  evalGraph,
+  type GEdge,
+  type GNode,
+  type Graph,
+  portsOf,
+  topoOrder,
+} from './graph';
+import { type Law, measureLaw, OMEGA, phi, phiInv } from './law';
 
 export const MAP = 16;
 
@@ -111,7 +135,13 @@ export interface Derived {
   supply: number;
   demand: number;
   surplus: number;
-  breakdown: { base: number; gate: number; generators: number; bottles: number; milestones: number };
+  breakdown: {
+    base: number;
+    gate: number;
+    generators: number;
+    bottles: number;
+    milestones: number;
+  };
   deficit: boolean;
   warnProjected: boolean;
   projectedDemand: number;
@@ -137,7 +167,7 @@ export function rng(seed: number): () => number {
 export const key = (x: number, y: number) => `${x},${y}`;
 
 export function graceMax(s: GameState): number {
-  return 60 + (s.breakthroughs.filter((b) => b === 'grace').length * 30);
+  return 60 + s.breakthroughs.filter((b) => b === 'grace').length * 30;
 }
 
 function countBt(s: GameState, id: string): number {
@@ -145,7 +175,7 @@ function countBt(s: GameState, id: string): number {
 }
 
 export function xfactor(s: GameState): number {
-  return Math.pow(10, 1 + countBt(s, 'xgrade'));
+  return 10 ** (1 + countBt(s, 'xgrade'));
 }
 
 export function wellRate(s: GameState): number {
@@ -165,11 +195,11 @@ export function baseSupply(s: GameState): number {
 }
 
 export function ratedGate(gen: number): number {
-  return 6 * Math.pow(1.6, gen - 1);
+  return 6 * 1.6 ** (gen - 1);
 }
 
 export function ratedGenerator(gen: number): number {
-  return 9 * Math.pow(1.6, gen - 1);
+  return 9 * 1.6 ** (gen - 1);
 }
 
 // 名前のある数の並びを目盛りにした尺度。i 番目の数で i になる。
@@ -187,7 +217,12 @@ function plainPhi(j: number, x: Big): number | null {
   return isPlain(y) && Number.isFinite(y.h) ? y.h : null;
 }
 
-interface Coord { j: number; log: boolean; a: number; b: number }
+interface Coord {
+  j: number;
+  log: boolean;
+  a: number;
+  b: number;
+}
 
 function coordOf(c: Coord, y: number): number {
   return c.log ? Math.log(Math.max(1e-300, y)) : y;
@@ -261,7 +296,7 @@ export function genEfficiency(gen: number, v: Big): number {
   const a = log10(rated);
   const b = log10(v);
   if (!isPlain(b)) return 0; // 差が大きすぎて比を数で表せない
-  return Math.pow(10, a.h - b.h);
+  return 10 ** (a.h - b.h);
 }
 
 function layoutMap(s: GameState) {
@@ -288,17 +323,52 @@ function layoutMap(s: GameState) {
 
 function addFixed(s: GameState, type: BType, x: number, y: number) {
   s.buildings.push({
-    id: s.nextId++, type, x, y, rot: 0, size: 1, built: true, progress: 0, cost: 0, upkeep: 0,
-    manualStop: false, autoStop: false, ratio: 0.5, bottleId: null, count: 0, order: s.orderCounter++,
+    id: s.nextId++,
+    type,
+    x,
+    y,
+    rot: 0,
+    size: 1,
+    built: true,
+    progress: 0,
+    cost: 0,
+    upkeep: 0,
+    manualStop: false,
+    autoStop: false,
+    ratio: 0.5,
+    bottleId: null,
+    count: 0,
+    order: s.orderCounter++,
   });
 }
 
 export function newGame(seed: number): GameState {
   const s: GameState = {
-    version: 1, seed, gen: 1, time: 0, genTime: 0, buildings: [], pipes: {}, obstacles: [], nextId: 1, orderCounter: 1,
-    wellCount: 0, refundPool: 0, bottles: [], unlocked: ['merge', 'bigx', 'smallx', 'splitter', 'generator'],
-    breakthroughs: [], milestones: [], graceLeft: 60, status: 'play', targetReached: false, maxValue: ZERO, genMax: ZERO,
-    matter: ZERO, pendingChoice: null, wellType: 0, history: [],
+    version: 1,
+    seed,
+    gen: 1,
+    time: 0,
+    genTime: 0,
+    buildings: [],
+    pipes: {},
+    obstacles: [],
+    nextId: 1,
+    orderCounter: 1,
+    wellCount: 0,
+    refundPool: 0,
+    bottles: [],
+    unlocked: ['merge', 'bigx', 'smallx', 'splitter', 'generator'],
+    breakthroughs: [],
+    milestones: [],
+    graceLeft: 60,
+    status: 'play',
+    targetReached: false,
+    maxValue: ZERO,
+    genMax: ZERO,
+    matter: ZERO,
+    pendingChoice: null,
+    wellType: 0,
+    history: [],
   };
   layoutMap(s);
   return s;
@@ -307,11 +377,14 @@ export function newGame(seed: number): GameState {
 // ---- 占有と配置 ----
 export function cellsOf(b: { x: number; y: number; size: number }): [number, number][] {
   const r: [number, number][] = [];
-  for (let dy = 0; dy < b.size; dy++) for (let dx = 0; dx < b.size; dx++) r.push([b.x + dx, b.y + dy]);
+  for (let dy = 0; dy < b.size; dy++)
+    for (let dx = 0; dx < b.size; dx++) r.push([b.x + dx, b.y + dy]);
   return r;
 }
 
-export function occupancy(s: GameState): Map<string, { b?: Building; p?: Pipe; obstacle?: boolean }> {
+export function occupancy(
+  s: GameState,
+): Map<string, { b?: Building; p?: Pipe; obstacle?: boolean }> {
   const m = new Map<string, { b?: Building; p?: Pipe; obstacle?: boolean }>();
   for (const k of s.obstacles) m.set(k, { obstacle: true });
   for (const b of s.buildings) for (const [x, y] of cellsOf(b)) m.set(key(x, y), { b });
@@ -325,7 +398,9 @@ export function sizeFor(s: GameState, type: BType, bottleId: number | null): 1 |
 }
 
 export function countOf(s: GameState, type: BType, bottleId: number | null): number {
-  return s.buildings.filter((b) => b.type === type && (type !== 'bottle' || b.bottleId === bottleId)).length;
+  return s.buildings.filter(
+    (b) => b.type === type && (type !== 'bottle' || b.bottleId === bottleId),
+  ).length;
 }
 
 // 瓶まわりの釣り合い（bot での検討用に外から変えられる）
@@ -344,7 +419,11 @@ export const BALANCE = {
   rangePrice: 3500, // カウント口の出力を、世代の範囲（前の目標→今の目標）の分だけ進める値段（世代ごとに ×1.6）
 };
 
-export function costOf(s: GameState, type: BType, bottleId: number | null): { build: number; upkeep: number } {
+export function costOf(
+  s: GameState,
+  type: BType,
+  bottleId: number | null,
+): { build: number; upkeep: number } {
   let build = DEFS[type].build;
   let upkeep = DEFS[type].upkeep;
   if (type === 'bottle') {
@@ -355,7 +434,7 @@ export function costOf(s: GameState, type: BType, bottleId: number | null): { bu
     build += s.bottles.find((b) => b.id === (bottleId ?? latestBottle(s)))?.build ?? 0;
   }
   const n = countOf(s, type, bottleId);
-  return { build: build * Math.pow(2, n), upkeep };
+  return { build: build * 2 ** n, upkeep };
 }
 
 export function iterUpkeep(s: GameState, b: Building): number {
@@ -366,7 +445,13 @@ export function iterUpkeep(s: GameState, b: Building): number {
   return u;
 }
 
-export function canPlace(s: GameState, type: BType, x: number, y: number, bottleId: number | null): string | null {
+export function canPlace(
+  s: GameState,
+  type: BType,
+  x: number,
+  y: number,
+  bottleId: number | null,
+): string | null {
   if (s.status !== 'play') return 'ゲームは終わっています';
   if (!s.unlocked.includes(type)) return 'まだ解放されていません';
   if (type === 'bottle' && !s.bottles.some((b) => b.id === bottleId)) return '瓶がありません';
@@ -382,17 +467,41 @@ export function canPlace(s: GameState, type: BType, x: number, y: number, bottle
   return null;
 }
 
-export function place(s: GameState, type: BType, x: number, y: number, rot: number, bottleId: number | null = null): Building | null {
+export function place(
+  s: GameState,
+  type: BType,
+  x: number,
+  y: number,
+  rot: number,
+  bottleId: number | null = null,
+): Building | null {
   if (canPlace(s, type, x, y, bottleId)) return null;
   const size = sizeFor(s, type, bottleId);
   // 下にあるパイプは撤去して置き換える（撤去と同じく半額返却）
   for (const [cx, cy] of cellsOf({ x, y, size })) if (s.pipes[key(cx, cy)]) remove(s, cx, cy);
   const { build, upkeep } = costOf(s, type, bottleId);
   const b: Building = {
-    id: s.nextId++, type, x, y, rot: rot & 3, size, built: build <= 0, progress: 0,
-    cost: build, upkeep, manualStop: false, autoStop: false, ratio: 0.5,
-    bottleId: type === 'bottle' ? bottleId : type === 'iterator' || type === 'diag' ? latestBottle(s) : null,
-    count: 0, order: s.orderCounter++,
+    id: s.nextId++,
+    type,
+    x,
+    y,
+    rot: rot & 3,
+    size,
+    built: build <= 0,
+    progress: 0,
+    cost: build,
+    upkeep,
+    manualStop: false,
+    autoStop: false,
+    ratio: 0.5,
+    bottleId:
+      type === 'bottle'
+        ? bottleId
+        : type === 'iterator' || type === 'diag'
+          ? latestBottle(s)
+          : null,
+    count: 0,
+    order: s.orderCounter++,
   };
   s.buildings.push(b);
   return b;
@@ -407,7 +516,15 @@ export function placePipe(s: GameState, x: number, y: number, kind: PortKind): b
   if (x < 0 || y < 0 || x >= MAP || y >= MAP) return false;
   if (kind === 'r' && !s.unlocked.includes('burner')) return false;
   if (occupancy(s).has(key(x, y))) return false;
-  s.pipes[key(x, y)] = { x, y, kind, built: false, progress: 0, cost: PIPE_BUILD, order: s.orderCounter++ };
+  s.pipes[key(x, y)] = {
+    x,
+    y,
+    kind,
+    built: false,
+    progress: 0,
+    cost: PIPE_BUILD,
+    order: s.orderCounter++,
+  };
   return true;
 }
 
@@ -449,7 +566,8 @@ export function canMove(s: GameState, b: Building, x: number, y: number): string
 
 export function moveBuilding(s: GameState, b: Building, x: number, y: number): boolean {
   if (canMove(s, b, x, y)) return false;
-  for (const [cx, cy] of cellsOf({ x, y, size: b.size })) if (s.pipes[key(cx, cy)]) remove(s, cx, cy);
+  for (const [cx, cy] of cellsOf({ x, y, size: b.size }))
+    if (s.pipes[key(cx, cy)]) remove(s, cx, cy);
   b.x = x;
   b.y = y;
   return true;
@@ -486,7 +604,9 @@ export interface Topology {
 export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}): Topology {
   const live = s.buildings.filter((b) => b.built || !opts.builtOnly);
   const idx = new Map<number, number>();
-  live.forEach((b, i) => idx.set(b.id, i));
+  live.forEach((b, i) => {
+    idx.set(b.id, i);
+  });
   const cellB = new Map<string, Building>();
   for (const b of live) for (const [x, y] of cellsOf(b)) cellB.set(key(x, y), b);
   // パイプ網
@@ -510,7 +630,10 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
       }
     }
   }
-  const netPorts: { outs: AbsPort[]; ins: AbsPort[] }[] = Array.from({ length: nets }, () => ({ outs: [], ins: [] }));
+  const netPorts: { outs: AbsPort[]; ins: AbsPort[] }[] = Array.from({ length: nets }, () => ({
+    outs: [],
+    ins: [],
+  }));
   const edges: GEdge[] = [];
   const connected = new Map<string, boolean>();
   for (const b of live) {
@@ -521,8 +644,19 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
       const other = cellB.get(nk);
       if (other && ap.io === 'out') {
         for (const op of absPorts(other)) {
-          if (op.x === nx && op.y === ny && op.dir === ((ap.dir + 2) % 4) && op.io === 'in' && op.kind === ap.kind) {
-            edges.push({ from: idx.get(b.id)!, fromPort: ap.pi, to: idx.get(other.id)!, toPort: op.pi });
+          if (
+            op.x === nx &&
+            op.y === ny &&
+            op.dir === (ap.dir + 2) % 4 &&
+            op.io === 'in' &&
+            op.kind === ap.kind
+          ) {
+            edges.push({
+              from: idx.get(b.id)!,
+              fromPort: ap.pi,
+              to: idx.get(other.id)!,
+              toPort: op.pi,
+            });
             connected.set(`${b.id}:${ap.pi}`, true);
             connected.set(`${other.id}:${op.pi}`, true);
           }
@@ -566,8 +700,13 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
     dedup.push(e);
   }
   const nodes: GNode[] = live.map((b) => ({
-    type: b.type, active: b.built && !b.manualStop && !b.autoStop, ratio: b.ratio, bottleId: b.bottleId, count: b.count,
-    size: b.size, rotWired: false,
+    type: b.type,
+    active: b.built && !b.manualStop && !b.autoStop,
+    ratio: b.ratio,
+    bottleId: b.bottleId,
+    count: b.count,
+    size: b.size,
+    rotWired: false,
   }));
   for (const e of dedup) {
     const nd = nodes[e.to];
@@ -577,11 +716,20 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
     const [lo, hi] = genRange(s.gen);
     const a = mindex(lo);
     const b = mindex(hi);
-    nodes.forEach((nd, i) => { if (nd.rotWired) nd.cap = a + (b - a) * (live[i].charge ?? 0); });
+    nodes.forEach((nd, i) => {
+      if (nd.rotWired) nd.cap = a + (b - a) * (live[i].charge ?? 0);
+    });
   }
   const { order, cyclic } = topoOrder(nodes.length, dedup);
   const pipeEdge = new Map<string, number>();
-  return { graph: { nodes, edges: dedup, order, cyclic }, nodeIds: live.map((b) => b.id), badNets, netOf, connected, pipeEdge };
+  return {
+    graph: { nodes, edges: dedup, order, cyclic },
+    nodeIds: live.map((b) => b.id),
+    badNets,
+    netOf,
+    connected,
+    pipeEdge,
+  };
 }
 
 export function lawMap(s: GameState): Map<number, Law> {
@@ -596,7 +744,11 @@ function wellLinked(g: Graph): boolean {
   while (stack.length) {
     const v = stack.pop()!;
     if (g.nodes[v].type === 'gate') return true;
-    for (const e of g.edges) if (e.from === v && !seen.has(e.to)) { seen.add(e.to); stack.push(e.to); }
+    for (const e of g.edges)
+      if (e.from === v && !seen.has(e.to)) {
+        seen.add(e.to);
+        stack.push(e.to);
+      }
   }
   return false;
 }
@@ -633,7 +785,9 @@ export function derive(s: GameState): Derived {
     }
   });
   // 具現化装置の生成は、回路を基準の入力で評価した出力で決まる（特異点の累計には左右されない）
-  const gateP = ratedGate(s.gen) * utilization(s.gen, evalGraph(topo.graph, num(BALANCE.gateRefInput), ctx).gate);
+  const gateP =
+    ratedGate(s.gen) *
+    utilization(s.gen, evalGraph(topo.graph, num(BALANCE.gateRefInput), ctx).gate);
   const base = baseSupply(s);
   const ms = s.milestones.length * BALANCE.milestoneSupply;
   const supply = base + ms + gateP + genP + bottleP;
@@ -648,11 +802,25 @@ export function derive(s: GameState): Derived {
   // パイプを流れる量（表示用）
   const pipeFlow = new Map<string, Big>();
   return {
-    graph: topo.graph, nodeIds: topo.nodeIds, values, gate, matter, linked, supply, demand, surplus: Math.max(0, supply - demand),
-    breakdown: { base, gate: gateP, generators: genP, bottles: bottleP, milestones: ms }, deficit,
-    warnProjected: projected > supply + 1e-9 && projected > demand, projectedDemand: projected,
-    speed: Math.min(accelCap(s), 1 + accelSum), badNets: topo.badNets, netOf: topo.netOf, connected: topo.connected,
-    genPower, pipeFlow,
+    graph: topo.graph,
+    nodeIds: topo.nodeIds,
+    values,
+    gate,
+    matter,
+    linked,
+    supply,
+    demand,
+    surplus: Math.max(0, supply - demand),
+    breakdown: { base, gate: gateP, generators: genP, bottles: bottleP, milestones: ms },
+    deficit,
+    warnProjected: projected > supply + 1e-9 && projected > demand,
+    projectedDemand: projected,
+    speed: Math.min(accelCap(s), 1 + accelSum),
+    badNets: topo.badNets,
+    netOf: topo.netOf,
+    connected: topo.connected,
+    genPower,
+    pipeFlow,
   };
 }
 
@@ -664,12 +832,13 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   // 具現化装置まで配線が途切れている間は特異点も止まる（つなぎ直すと、切る前の続きから流れる）
   if (d.linked) s.wellCount += wellRate(s) * dt;
   // 時間で回る反復器
-  if (BALANCE.countMode !== 'buy') d.graph.nodes.forEach((nd, i) => {
-    if ((nd.type === 'iterator') && nd.active && !nd.rotWired) {
-      const b = s.buildings.find((x) => x.id === d.nodeIds[i])!;
-      b.count += iterRate(s) * d.speed * dt;
-    }
-  });
+  if (BALANCE.countMode !== 'buy')
+    d.graph.nodes.forEach((nd, i) => {
+      if (nd.type === 'iterator' && nd.active && !nd.rotWired) {
+        const b = s.buildings.find((x) => x.id === d.nodeIds[i])!;
+        b.count += iterRate(s) * d.speed * dt;
+      }
+    });
   // 反物質：不足なら新しいものから自動停止、余裕ができたら古いものから再開
   const cands = s.buildings
     .filter((b) => b.built && !b.manualStop && !DEFS[b.type].generates)
@@ -699,7 +868,12 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     if (s.graceLeft <= 0) {
       s.graceLeft = 0;
       s.status = 'collapsed';
-      events.push({ kind: 'collapse', text: '世界が崩壊した', sub: '反物質の不足が続き、工場が止まった', t: s.time });
+      events.push({
+        kind: 'collapse',
+        text: '世界が崩壊した',
+        sub: '反物質の不足が続き、工場が止まった',
+        t: s.time,
+      });
     }
   } else {
     s.graceLeft = Math.min(graceMax(s), s.graceLeft + dt * 0.5);
@@ -731,14 +905,17 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   if (buying) {
     // 回数を買う：瓶を使う設備（時間で回るリアクターと、カウント口をつないだもの）に等分する
     spend += budget;
-    const users = d.graph.nodes.map((nd, i) => [nd, i] as const)
-      .filter(([nd]) => nd.active && nd.bottleId != null && (nd.rotWired || nd.type === 'iterator'));
+    const users = d.graph.nodes
+      .map((nd, i) => [nd, i] as const)
+      .filter(
+        ([nd]) => nd.active && nd.bottleId != null && (nd.rotWired || nd.type === 'iterator'),
+      );
     for (const [nd, i] of users) {
       const b = s.buildings.find((x) => x.id === d.nodeIds[i])!;
       const share = spend / users.length;
-      const k = Math.pow(1.6, s.gen - 1);
+      const k = 1.6 ** (s.gen - 1);
       if (nd.rotWired) b.charge = (b.charge ?? 0) + share / (BALANCE.rangePrice * k);
-      else b.count += share / (BALANCE.countPrice * k) * d.speed;
+      else b.count += (share / (BALANCE.countPrice * k)) * d.speed;
     }
   }
   d = derive(s);
@@ -759,7 +936,13 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   const target = namedById(GENS[s.gen - 1].target);
   if (!s.targetReached && gte(g, target.value)) {
     s.targetReached = true;
-    if (s.gen < MAX_GEN) events.push({ kind: 'target', text: `大目標「${target.name}」に到達`, sub: 'アセンション（瓶詰め）ができます', t: s.time });
+    if (s.gen < MAX_GEN)
+      events.push({
+        kind: 'target',
+        text: `大目標「${target.name}」に到達`,
+        sub: 'アセンション（瓶詰め）ができます',
+        t: s.time,
+      });
   }
   if (gte(g, GRAHAM)) {
     s.status = 'cleared';
@@ -791,18 +974,30 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
     if (!b.manualStop) upkeep += iterUpkeep(s, b);
   }
   for (const k in s.pipes) if (s.pipes[k].built) build += s.pipes[k].cost;
-  const area = s.buildings.filter((b) => b.built).reduce((a, b) => a + b.size * b.size, 0)
-    + Object.values(s.pipes).filter((p) => p.built).length;
+  const area =
+    s.buildings.filter((b) => b.built).reduce((a, b) => a + b.size * b.size, 0) +
+    Object.values(s.pipes).filter((p) => p.built).length;
   const power = Math.min(
     BALANCE.bottlePower * (d.breakdown.gate + d.breakdown.generators + d.breakdown.bottles),
     BALANCE.bottlePowerCap * upkeep * BALANCE.bottleUpkeep,
   );
   return {
     id: s.bottles.length ? Math.max(...s.bottles.map((b) => b.id)) + 1 : 1,
-    gen: s.gen, sub, law, build: Math.max(10, build * BALANCE.bottleBuild), upkeep: upkeep * BALANCE.bottleUpkeep, size: area <= 12 ? 1 : 2, power,
-    area, reached: d.matter,
-    mini: s.buildings.filter((b) => b.built).map((b) => ({ type: b.type, x: b.x, y: b.y, size: b.size })),
-    pipes: Object.values(s.pipes).filter((p) => p.built).map((p) => ({ x: p.x, y: p.y, kind: p.kind })),
+    gen: s.gen,
+    sub,
+    law,
+    build: Math.max(10, build * BALANCE.bottleBuild),
+    upkeep: upkeep * BALANCE.bottleUpkeep,
+    size: area <= 12 ? 1 : 2,
+    power,
+    area,
+    reached: d.matter,
+    mini: s.buildings
+      .filter((b) => b.built)
+      .map((b) => ({ type: b.type, x: b.x, y: b.y, size: b.size })),
+    pipes: Object.values(s.pipes)
+      .filter((p) => p.built)
+      .map((p) => ({ x: p.x, y: p.y, kind: p.kind })),
     graph,
   };
 }
@@ -812,7 +1007,11 @@ export function canAscend(s: GameState): boolean {
 }
 
 export function canSubBottle(s: GameState): boolean {
-  return s.status === 'play' && !s.pendingChoice && s.buildings.some((b) => b.built && !DEFS[b.type].fixed);
+  return (
+    s.status === 'play' &&
+    !s.pendingChoice &&
+    s.buildings.some((b) => b.built && !DEFS[b.type].fixed)
+  );
 }
 
 export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bottle {
@@ -824,9 +1023,19 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
     const asc = s.gen - 1;
     for (const t of UNLOCKS_BY_ASC[asc] ?? []) if (!s.unlocked.includes(t)) s.unlocked.push(t);
     if (asc >= 4) s.pendingChoice = choices(s);
-    events.push({ kind: 'ascend', text: `第${s.gen}世代へ`, sub: `瓶 #${bottle.id} を手に入れた`, t: s.time });
+    events.push({
+      kind: 'ascend',
+      text: `第${s.gen}世代へ`,
+      sub: `瓶 #${bottle.id} を手に入れた`,
+      t: s.time,
+    });
   } else {
-    events.push({ kind: 'ascend', text: `瓶 #${bottle.id} に詰め直した`, sub: `第${s.gen}世代のまま`, t: s.time });
+    events.push({
+      kind: 'ascend',
+      text: `瓶 #${bottle.id} に詰め直した`,
+      sub: `第${s.gen}世代のまま`,
+      t: s.time,
+    });
   }
   s.genTime = 0;
   s.wellCount = 0;
@@ -843,7 +1052,11 @@ function choices(s: GameState): string[] {
   const r = rng(s.seed * 17 + s.gen * 101);
   const pool = BREAKTHROUGHS.filter((b) => {
     if (b.id === 'digitcopy' && s.breakthroughs.includes('digitcopy')) return false;
-    if (b.id === 'fullcopy' && (s.breakthroughs.includes('fullcopy') || !s.breakthroughs.includes('digitcopy'))) return false;
+    if (
+      b.id === 'fullcopy' &&
+      (s.breakthroughs.includes('fullcopy') || !s.breakthroughs.includes('digitcopy'))
+    )
+      return false;
     return true;
   }).map((b) => b.id);
   const out: string[] = [];
@@ -872,7 +1085,7 @@ export function bestBottleLevel(s: GameState): number {
   return s.bottles.reduce((a, b) => Math.max(a, b.law.kind === 'shift' ? b.law.j : -1), -1);
 }
 
-export { TREE3, log10, max };
+export { log10, max, TREE3 };
 
 export function rotatePortAbs(p: PortDef, b: Building): Dir {
   return rotatePort(p, b.size, b.rot).dir;

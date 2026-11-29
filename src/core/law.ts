@@ -4,14 +4,28 @@
 // 反復 f^n(x) = φ⁻¹(φ(x) + n·d) を閉じた式で計算する。
 
 import {
-  Big, KLIM, ZERO, add, arrowBig, cmp, fmt, heightAt, hyper, isPlain, log10, max, mulNum, nestCoord, nestInv, num, pow10,
+  add,
+  arrowBig,
+  type Big,
+  cmp,
+  fmt,
+  heightAt,
+  hyper,
+  isPlain,
+  KLIM,
+  log10,
+  max,
+  mulNum,
+  nestCoord,
+  nestInv,
+  num,
+  pow10,
+  ZERO,
 } from './big';
 
 export const OMEGA = KLIM + 1;
 
-export type Law =
-  | { kind: 'shift'; j: number; d: number }
-  | { kind: 'const'; v: Big };
+export type Law = { kind: 'shift'; j: number; d: number } | { kind: 'const'; v: Big };
 
 export function phi(j: number, x: Big): Big {
   if (j === 0) return x;
@@ -106,7 +120,8 @@ export function describeLaw(law: Law): string {
   const { j, d } = law;
   if (Math.abs(d) < 1e-9) return '素通し';
   if (j === 0) return `+${sig(d)}（加算）`;
-  if (j === 1) return d >= 0 ? `×${fmt(pow10(num(d)))}（乗算）` : `×${Math.pow(10, d).toPrecision(3)}（縮小）`;
+  if (j === 1)
+    return d >= 0 ? `×${fmt(pow10(num(d)))}（乗算）` : `×${(10 ** d).toPrecision(3)}（縮小）`;
   if (j === 2) return `^${fmt(pow10(num(d)))}（累乗）`;
   if (j === 3) return `指数の塔 +${sig(d)}段（10↑↑）`;
   if (j >= OMEGA) return `矢印の入れ子 +${sig(d)}重（f_ω級）`;

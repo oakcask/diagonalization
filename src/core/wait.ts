@@ -1,5 +1,5 @@
 // 待ち時間の表記。年で数えきれなくなったら、自然界の長い時間を単位にする
-import { Big, cmp, fmt, gte, isPlain, log10, mulNum, norm, num, pow10 } from './big';
+import { type Big, cmp, fmt, gte, isPlain, log10, mulNum, norm, num, pow10 } from './big';
 
 const YEAR = 365.25 * 86400;
 

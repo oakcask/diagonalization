@@ -5,6 +5,12 @@ on:
     paths:
       - .github/workflows/test--pnpm-test.yaml
       - .nvmrc
+      - .gitignore
+      - biome.json
+      - index.html
+      - renovate.json
+      - README.md
+      - docs/**
       - package.json
       - pnpm-lock.yaml
       - tsconfig.json
@@ -16,6 +22,12 @@ on:
     paths:
       - .github/workflows/test--pnpm-test.yaml
       - .nvmrc
+      - .gitignore
+      - biome.json
+      - index.html
+      - renovate.json
+      - README.md
+      - docs/**
       - package.json
       - pnpm-lock.yaml
       - tsconfig.json
@@ -48,5 +60,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Check types
         run: pnpm typecheck
+      - name: Check with Biome
+        run: pnpm check
       - name: Run tests
         run: pnpm test
