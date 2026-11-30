@@ -11,6 +11,7 @@
     "lint": "biome lint .",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "ogp": "node tools/ogp/render.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

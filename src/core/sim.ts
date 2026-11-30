@@ -1,7 +1,6 @@
 // ゲーム状態とシミュレーション。描画から独立していて、テストやボットからも動かせる。
-import { type Big, cmp, gte, isPlain, log10, max, num, rank, ZERO } from './big';
+import { type Big, cmp, gte, isPlain, KLIM, log10, max, num, pow10, rank, ZERO } from './big';
 import {
-  BREAKTHROUGHS,
   type BType,
   DEFS,
   type Dir,
@@ -18,7 +17,6 @@ import {
   type PortKind,
   rotatePort,
   TREE3,
-  UNLOCKS_BY_ASC,
 } from './defs';
 import {
   type EvalResult,
@@ -30,6 +28,22 @@ import {
   topoOrder,
 } from './graph';
 import { type Law, measureLaw, OMEGA, phi, phiInv } from './law';
+import {
+  applyUnlocks,
+  available,
+  expireGenTech,
+  gainTech,
+  grantAuto,
+  LEGACY,
+  nodeById,
+  researchCost,
+  stat,
+  type TechTree,
+  techLevel,
+  techUpkeep,
+  treeOf,
+  upkeepNodes,
+} from './tech';
 
 export const MAP = 16;
 
@@ -111,6 +125,13 @@ export interface GameState {
   bottles: Bottle[];
   unlocked: BType[];
   breakthroughs: string[];
+  treeId?: string; // テクノロジーツリー（古いセーブには無い。legacy とみなす）
+  tech?: Record<string, number>; // 取った段数
+  techCharge?: Record<string, number>; // 維持費のあるテクノロジーの起動の進み（秒）
+  techOff?: string[]; // 反物質不足で止まっているテクノロジー
+  techStop?: string[]; // 手で止めているテクノロジー
+  research?: { id: string; cost: number; progress: number }[]; // 研究の列（先頭から進む）
+  researchShare?: number; // 余剰反物質のうち研究に回す割合
   milestones: string[];
   graceLeft: number;
   status: Status;
@@ -167,15 +188,11 @@ export function rng(seed: number): () => number {
 export const key = (x: number, y: number) => `${x},${y}`;
 
 export function graceMax(s: GameState): number {
-  return 60 + s.breakthroughs.filter((b) => b === 'grace').length * 30;
-}
-
-function countBt(s: GameState, id: string): number {
-  return s.breakthroughs.filter((b) => b === id).length;
+  return stat(s, 'graceMax');
 }
 
 export function xfactor(s: GameState): number {
-  return 10 ** (1 + countBt(s, 'xgrade'));
+  return stat(s, 'xfactor');
 }
 
 export function wellRate(s: GameState): number {
@@ -183,23 +200,32 @@ export function wellRate(s: GameState): number {
 }
 
 export function iterRate(s: GameState): number {
-  return 0.5 + 0.5 * countBt(s, 'iterspeed');
+  return stat(s, 'iterRate');
 }
 
 export function accelCap(s: GameState): number {
-  return 5 + 3 * countBt(s, 'accelcap');
+  return stat(s, 'accelCap');
+}
+
+// デジタイザーが出せるカウントの上限（級の上限を読んだ値）。瓶の中では効かない
+export function readLimit(s: GameState): Big | undefined {
+  const c = stat(s, 'readClass');
+  if (!Number.isFinite(c)) return undefined;
+  if (c >= 2) return { n: 0, k: Math.min(Math.floor(c), KLIM - 1), h: 9.9e9 };
+  const digits = stat(s, 'readDigits');
+  return Number.isFinite(digits) ? pow10(num(digits)) : pow10(num(10));
 }
 
 export function baseSupply(s: GameState): number {
-  return 10 + 4 * (s.gen - 1) + 12 * countBt(s, 'power');
+  return 10 + 4 * (s.gen - 1) + stat(s, 'baseSupply');
 }
 
-export function ratedGate(gen: number): number {
-  return 6 * 1.6 ** (gen - 1);
+export function ratedGate(s: GameState): number {
+  return 6 * 1.6 ** (s.gen - 1) * stat(s, 'ratedGate');
 }
 
-export function ratedGenerator(gen: number): number {
-  return 9 * 1.6 ** (gen - 1);
+export function ratedGenerator(s: GameState): number {
+  return 9 * 1.6 ** (s.gen - 1) * stat(s, 'ratedGenerator');
 }
 
 // 名前のある数の並びを目盛りにした尺度。i 番目の数で i になる。
@@ -342,7 +368,7 @@ function addFixed(s: GameState, type: BType, x: number, y: number) {
   });
 }
 
-export function newGame(seed: number): GameState {
+export function newGame(seed: number, tree: TechTree = LEGACY): GameState {
   const s: GameState = {
     version: 1,
     seed,
@@ -357,8 +383,12 @@ export function newGame(seed: number): GameState {
     wellCount: 0,
     refundPool: 0,
     bottles: [],
-    unlocked: ['merge', 'bigx', 'smallx', 'splitter', 'generator'],
+    unlocked: [...tree.start],
     breakthroughs: [],
+    treeId: tree.id,
+    tech: {},
+    research: [],
+    researchShare: 0.5,
     milestones: [],
     graceLeft: 60,
     status: 'play',
@@ -370,6 +400,8 @@ export function newGame(seed: number): GameState {
     wellType: 0,
     history: [],
   };
+  s.graceLeft = graceMax(s);
+  grantAuto(s);
   layoutMap(s);
   return s;
 }
@@ -434,11 +466,17 @@ export function costOf(
     build += s.bottles.find((b) => b.id === (bottleId ?? latestBottle(s)))?.build ?? 0;
   }
   const n = countOf(s, type, bottleId);
-  return { build: build * 2 ** n, upkeep };
+  if (type !== 'bottle') {
+    const k = stat(s, 'costGen') ** (s.gen - 1);
+    build *= k;
+    upkeep *= k;
+  }
+  return { build: build * (1 + stat(s, 'copyGrowth')) ** n, upkeep };
 }
 
 export function iterUpkeep(s: GameState, b: Building): number {
   let u = b.upkeep;
+  if (b.type === 'iterator') u *= stat(s, 'iterUpkeep');
   if ((b.type === 'iterator' || b.type === 'diag') && b.bottleId != null) {
     u += s.bottles.find((x) => x.id === b.bottleId)?.upkeep ?? 0;
   }
@@ -500,7 +538,7 @@ export function place(
         : type === 'iterator' || type === 'diag'
           ? latestBottle(s)
           : null,
-    count: 0,
+    count: type === 'iterator' ? stat(s, 'iterStart') : 0,
     order: s.orderCounter++,
   };
   s.buildings.push(b);
@@ -720,6 +758,15 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
       if (nd.rotWired) nd.cap = a + (b - a) * (live[i].charge ?? 0);
     });
   }
+  const readCap = stat(s, 'readCap');
+  // 世代の範囲の 100% に達したら上限は無くなる（ちょうど目標の手前で止まらないように）
+  if (readCap < 1 - 1e-9) {
+    const [lo, hi] = genRange(s.gen);
+    const a = mindex(lo);
+    const b = mindex(hi);
+    for (const nd of nodes)
+      if (nd.rotWired) nd.cap = Math.min(nd.cap ?? Infinity, a + (b - a) * readCap);
+  }
   const { order, cyclic } = topoOrder(nodes.length, dedup);
   const pipeEdge = new Map<string, number>();
   return {
@@ -734,6 +781,71 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
 
 export function lawMap(s: GameState): Map<number, Law> {
   return new Map(s.bottles.map((b) => [b.id, b.law]));
+}
+
+// ---- 研究 ----
+export function canResearch(s: GameState, id: string): boolean {
+  const n = nodeById(s, id);
+  return (
+    s.status === 'play' &&
+    n?.via === 'research' &&
+    available(s, n) &&
+    !s.research?.some((r) => r.id === id)
+  );
+}
+
+export function startResearch(s: GameState, id: string): boolean {
+  if (!canResearch(s, id)) return false;
+  s.research ??= [];
+  s.research.push({ id, cost: researchCost(s, nodeById(s, id)!), progress: 0 });
+  return true;
+}
+
+// 同じ研究を続けて列に並べる（値段は並んでいる分だけ上がる）
+export function canQueueResearch(s: GameState, id: string): boolean {
+  const n = nodeById(s, id);
+  const ahead = (s.research ?? []).filter((r) => r.id === id).length;
+  return (
+    s.status === 'play' &&
+    n?.via === 'research' &&
+    available(s, n) &&
+    techLevel(s, id) + ahead < (n.max ?? Infinity)
+  );
+}
+
+export function queueResearch(s: GameState, id: string): boolean {
+  if (!canQueueResearch(s, id)) return false;
+  s.research ??= [];
+  const ahead = s.research.filter((r) => r.id === id).length;
+  s.research.push({ id, cost: researchCost(s, nodeById(s, id)!, ahead), progress: 0 });
+  return true;
+}
+
+// 列から外す。進みは失われ、後ろに並ぶ同じ研究は1段ぶん安くなる
+export function cancelResearch(s: GameState, index: number) {
+  const q = s.research ?? [];
+  q.splice(index, 1);
+  q.forEach((r, i) => {
+    const ahead = q.slice(0, i).filter((o) => o.id === r.id).length;
+    r.cost = researchCost(s, nodeById(s, r.id)!, ahead);
+  });
+}
+
+// 研究の列に反物質を流し込み、余りを返す
+function advanceResearch(s: GameState, budget: number, events: GameEvent[]): number {
+  const q = s.research ?? [];
+  while (q.length && budget > 0) {
+    const r = q[0];
+    const use = Math.min(r.cost - r.progress, budget);
+    r.progress += use;
+    budget -= use;
+    if (r.progress < r.cost - 1e-9) break;
+    q.shift();
+    const n = nodeById(s, r.id)!;
+    gainTech(s, n);
+    events.push({ kind: 'info', text: `研究完了：${n.name}`, t: s.time });
+  }
+  return budget;
 }
 
 // ---- 1ステップ ----
@@ -755,7 +867,12 @@ function wellLinked(g: Graph): boolean {
 
 export function derive(s: GameState): Derived {
   const topo = buildTopology(s);
-  const ctx = { laws: lawMap(s), xfactor: xfactor(s), progress: mindex };
+  const ctx = {
+    laws: lawMap(s),
+    xfactor: xfactor(s),
+    progress: mindex,
+    readLimit: readLimit(s),
+  };
   const values = evalGraph(topo.graph, num(s.wellCount), ctx);
   const gate = values.gate;
   const matter = max(s.matter, gate);
@@ -768,7 +885,7 @@ export function derive(s: GameState): Derived {
   topo.graph.nodes.forEach((nd, i) => {
     const b = byId.get(topo.nodeIds[i])!;
     if (nd.type === 'generator' && b.built && !b.manualStop) {
-      const p = ratedGenerator(s.gen) * genUtilization(s.gen, values.ins[i][0]);
+      const p = ratedGenerator(s) * genUtilization(s.gen, values.ins[i][0]);
       genPower.set(b.id, p);
       genP += p;
     }
@@ -786,8 +903,7 @@ export function derive(s: GameState): Derived {
   });
   // 具現化装置の生成は、回路を基準の入力で評価した出力で決まる（特異点の累計には左右されない）
   const gateP =
-    ratedGate(s.gen) *
-    utilization(s.gen, evalGraph(topo.graph, num(BALANCE.gateRefInput), ctx).gate);
+    ratedGate(s) * utilization(s.gen, evalGraph(topo.graph, num(BALANCE.gateRefInput), ctx).gate);
   const base = baseSupply(s);
   const ms = s.milestones.length * BALANCE.milestoneSupply;
   const supply = base + ms + gateP + genP + bottleP;
@@ -797,6 +913,12 @@ export function derive(s: GameState): Derived {
     const u = iterUpkeep(s, b);
     if (b.built && !b.manualStop && !b.autoStop) demand += u;
     if (!b.manualStop && !b.autoStop) projected += u;
+  }
+  for (const n of upkeepNodes(s)) {
+    const u = techUpkeep(s, n);
+    if (s.techOff?.includes(n.id)) continue;
+    demand += u;
+    projected += u;
   }
   const deficit = s.buildings.some((b) => b.autoStop);
   // パイプを流れる量（表示用）
@@ -844,6 +966,18 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     .filter((b) => b.built && !b.manualStop && !DEFS[b.type].generates)
     .sort((a, b) => b.order - a.order);
   let demand = d.demand;
+  // 足りなければ、施設より先に維持費のあるテクノロジーを止める（起動はやり直し）
+  const powered = upkeepNodes(s);
+  for (const n of [...powered].reverse()) {
+    if (demand <= d.supply + 1e-9) break;
+    if (s.techOff?.includes(n.id)) continue;
+    s.techOff = [...(s.techOff ?? []), n.id];
+    // 止まったばかりのものが細かく行き来しても、通知はくり返さない
+    if ((s.techCharge?.[n.id] ?? 0) > 5)
+      events.push({ kind: 'warn', text: `反物質不足で停止：${n.name}`, t: s.time });
+    if (s.techCharge) s.techCharge[n.id] = 0;
+    demand -= techUpkeep(s, n);
+  }
   if (demand > d.supply + 1e-9) {
     for (const b of cands) {
       if (demand <= d.supply + 1e-9) break;
@@ -861,6 +995,19 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
         demand += u;
       } else break;
     }
+  }
+  for (const n of powered) {
+    const u = techUpkeep(s, n);
+    if (s.techOff?.includes(n.id)) {
+      if (demand + u > d.supply * 0.98 || s.buildings.some((b) => b.autoStop)) continue;
+      s.techOff = s.techOff.filter((id) => id !== n.id);
+      demand += u;
+    }
+    s.techCharge ??= {};
+    const was = s.techCharge[n.id] ?? 0;
+    s.techCharge[n.id] = was + dt;
+    if (n.warmup && was < n.warmup && was + dt >= n.warmup)
+      events.push({ kind: 'info', text: `起動完了：${n.name}`, t: s.time });
   }
   const deficit = s.buildings.some((b) => b.autoStop) || demand > d.supply + 1e-9;
   if (deficit) {
@@ -883,6 +1030,11 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   const buying = BALANCE.countMode !== 'time';
   let spend = buying ? budget * BALANCE.countShare : 0;
   budget -= spend;
+  // 研究：割り当て分を先に使う。建設がなければ、余りも後で研究に回す
+  let forResearch = s.research?.length ? budget * (s.researchShare ?? 0.5) : 0;
+  budget -= forResearch;
+  forResearch = advanceResearch(s, forResearch, events);
+  budget += forResearch;
   // 建設：余剰反物質と返却分を、置いた順に流し込む
   const queue: (Building | Pipe)[] = [
     ...s.buildings.filter((b) => !b.built),
@@ -902,6 +1054,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     }
     if (budget <= 0 && s.refundPool <= 0) break;
   }
+  if (budget > 0) budget = advanceResearch(s, budget, events);
   if (buying) {
     // 回数を買う：瓶を使う設備（時間で回るリアクターと、カウント口をつないだもの）に等分する
     spend += budget;
@@ -933,6 +1086,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
       events.push({ kind: 'milestone', text: nm.name, sub: nm.note, t: s.time });
     }
   }
+  grantAuto(s);
   const target = namedById(GENS[s.gen - 1].target);
   if (!s.targetReached && gte(g, target.value)) {
     s.targetReached = true;
@@ -1021,14 +1175,28 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
     s.history.push({ gen: s.gen, reached: s.genMax, time: s.genTime });
     s.gen += 1;
     const asc = s.gen - 1;
-    for (const t of UNLOCKS_BY_ASC[asc] ?? []) if (!s.unlocked.includes(t)) s.unlocked.push(t);
-    if (asc >= 4) s.pendingChoice = choices(s);
+    expireGenTech(s);
+    s.research = [];
+    grantAuto(s);
+    if (asc >= treeOf(s).choiceFromAsc) s.pendingChoice = choices(s);
     events.push({
       kind: 'ascend',
       text: `第${s.gen}世代へ`,
       sub: `瓶 #${bottle.id} を手に入れた`,
       t: s.time,
     });
+    const open = treeOf(s).nodes.filter(
+      (n) =>
+        n.via === 'research' &&
+        n.requires.some((c) => c.kind === 'asc' && c.n === asc) &&
+        available(s, n),
+    );
+    if (open.length)
+      events.push({
+        kind: 'info',
+        text: `研究できるようになった：${open.map((n) => n.name).join('、')}`,
+        t: s.time,
+      });
   } else {
     events.push({
       kind: 'ascend',
@@ -1048,27 +1216,21 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
   return bottle;
 }
 
-function choices(s: GameState): string[] {
+function choices(s: GameState): string[] | null {
   const r = rng(s.seed * 17 + s.gen * 101);
-  const pool = BREAKTHROUGHS.filter((b) => {
-    if (b.id === 'digitcopy' && s.breakthroughs.includes('digitcopy')) return false;
-    if (
-      b.id === 'fullcopy' &&
-      (s.breakthroughs.includes('fullcopy') || !s.breakthroughs.includes('digitcopy'))
-    )
-      return false;
-    return true;
-  }).map((b) => b.id);
+  const pool = treeOf(s)
+    .nodes.filter((n) => n.via === 'choice' && available(s, n))
+    .map((n) => n.id);
   const out: string[] = [];
   while (out.length < 3 && pool.length) out.push(pool.splice(Math.floor(r() * pool.length), 1)[0]);
-  return out;
+  return out.length ? out : null;
 }
 
 export function chooseBreakthrough(s: GameState, id: string) {
   if (!s.pendingChoice?.includes(id)) return;
   s.breakthroughs.push(id);
-  if (id === 'digitcopy') s.unlocked.push('digitcopy');
-  if (id === 'fullcopy') s.unlocked.push('fullcopy');
+  const n = nodeById(s, id);
+  if (n) applyUnlocks(s, n);
   if (id === 'grace') s.graceLeft = graceMax(s);
   s.pendingChoice = null;
 }

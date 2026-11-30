@@ -5,6 +5,7 @@ import {
   ascend,
   type Building,
   canAscend,
+  cancelResearch,
   canMove,
   canPlace,
   canSubBottle,
@@ -20,10 +21,14 @@ import {
   occupancy,
   place,
   placePipe,
+  queueResearch,
   remove,
   step,
 } from './core/sim';
+import { setTechStop, treeOf } from './core/tech';
+import { DEFAULT_TREE, TREE_LABELS, TREES } from './core/trees';
 import { cellCenter, GameView } from './render/view';
+import { TechPanel } from './techui';
 import {
   ascendHtml,
   choiceHtml,
@@ -77,6 +82,24 @@ const ui = new UI({
   showHelp,
   togglePanorama: () => view.setPanorama(view.zoomTarget < 0.5),
 });
+
+const techPanel = new TechPanel({
+  queue: (id) => queueResearch(s, id),
+  cancel: (i) => cancelResearch(s, i),
+  setStop: (id, stop) => setTechStop(s, id, stop),
+  setShare: (v) => {
+    s.researchShare = v;
+  },
+});
+
+const params = new URLSearchParams(location.search);
+// ?tree= で始めるツリー（タイトルでも選べる）
+let treeId = TREES.some((t) => t.id === params.get('tree'))
+  ? (params.get('tree') as string)
+  : DEFAULT_TREE.id;
+const pickTree = (id: string) => TREES.find((t) => t.id === id) ?? DEFAULT_TREE;
+const startUrl = (seed: number) =>
+  `${location.pathname}?seed=${seed}&autostart=1&tree=${encodeURIComponent(treeId)}`;
 
 view.stageChanged = (name, layer, newLayer) => {
   if (newLayer) ui.banner('宇宙がひと粒になった', `― 第${layer + 1}層宇宙へ ―`);
@@ -140,6 +163,7 @@ function loadSave(): GameState | null {
     if (!t) return null;
     const g = JSON.parse(t) as GameState;
     g.matter ??= g.genMax ?? ZERO;
+    treeOf(g); // 知らないツリーのセーブは読めない
     return g.version === 1 && g.status === 'play' ? g : null;
   } catch {
     return null;
@@ -157,6 +181,7 @@ function clearSave() {
 // ---- 開始 ----
 function start(state: GameState) {
   s = state;
+  treeId = treeOf(s).id;
   d = derive(s);
   ended = false;
   selected = null;
@@ -166,18 +191,20 @@ function start(state: GameState) {
   busy = false;
   ui.closeModal();
   setPaused(false);
+  if (!s.unlocked.length) techPanel.open = true; // まず施設を研究する
   if (s.pendingChoice) showChoice();
 }
 
 function showTitle() {
   busy = true;
-  const seed =
-    Number(new URLSearchParams(location.search).get('seed')) ||
-    Math.floor(Math.random() * 99999) + 1;
+  const seed = Number(params.get('seed')) || Math.floor(Math.random() * 99999) + 1;
   const saved = loadSave();
-  ui.modal(titleHtml(!!saved, seed), (act) => {
+  const trees = TREES.map((t) => ({ id: t.id, label: TREE_LABELS[t.id] ?? t.id }));
+  const note = saved ? `第${saved.gen}世代 ・ ${TREE_LABELS[treeOf(saved).id]}` : null;
+  ui.modal(titleHtml(note, seed, trees, treeId), (act) => {
     if (act === 'new') {
       const v = Number((document.getElementById('seed') as HTMLInputElement).value) || seed;
+      treeId = (document.getElementById('tree') as HTMLSelectElement).value;
       restart(v);
     } else if (act === 'continue' && saved) start(saved);
     else if (act === 'help') {
@@ -188,10 +215,10 @@ function showTitle() {
 
 function restart(seed: number) {
   if (s && s.status !== 'play') {
-    location.href = `${location.pathname}?seed=${seed}&autostart=1`;
+    location.href = startUrl(seed);
     return;
   }
-  start(newGame(seed));
+  start(newGame(seed, pickTree(treeId)));
 }
 
 function showHelp() {
@@ -245,6 +272,7 @@ function openBottleDialog(sub: boolean) {
         if (s.pendingChoice) showChoice();
       });
       ascend(s, sub, events);
+      if (!s.unlocked.length) techPanel.open = true;
       d = derive(s);
       handleEvents(events);
       save();
@@ -277,9 +305,8 @@ function handleEvents(evs: GameEvent[]) {
 function showResult() {
   busy = true;
   ui.modal(resultHtml(s), (act) => {
-    if (act === 'again')
-      location.href = `${location.pathname}?seed=${Math.floor(Math.random() * 99999) + 1}&autostart=1`;
-    if (act === 'same') location.href = `${location.pathname}?seed=${s.seed}&autostart=1`;
+    if (act === 'again') location.href = startUrl(Math.floor(Math.random() * 99999) + 1);
+    if (act === 'same') location.href = startUrl(s.seed);
   });
 }
 
@@ -377,6 +404,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'f') toggleStop();
   else if (k === 'm') startMove();
   else if (k === 'h') showHelp();
+  else if (k === 't') techPanel.toggle();
   else if (k === 'tab') {
     e.preventDefault();
     view.setPanorama(view.zoomTarget < 0.5);
@@ -450,6 +478,7 @@ function loop(now: number) {
       } else view.setGhost(s, null, hover.x, hover.y, 0, true, null);
     } else view.setGhost(s, null, -1, -1, 0, true, null);
     ui.update(s, d, tool, sel(), paused || busy, speed);
+    techPanel.update(s, d);
     ui.compass(view.heading);
     // 配置中・ドラッグ中はツールチップを出さない
     ui.tooltip(
@@ -471,8 +500,7 @@ function loop(now: number) {
 // タイトルの背景用に空の世界を出しておく
 s = newGame(1);
 d = derive(s);
-const params = new URLSearchParams(location.search);
-if (params.get('autostart')) start(newGame(Number(params.get('seed')) || 1));
+if (params.get('autostart')) start(newGame(Number(params.get('seed')) || 1, pickTree(treeId)));
 else showTitle();
 requestAnimationFrame(loop);
 

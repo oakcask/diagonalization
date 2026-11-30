@@ -33,7 +33,17 @@ import {
   iterUpkeep,
   key,
   occupancy,
+  readLimit,
 } from './core/sim';
+import {
+  available,
+  expireGenTech,
+  obtainable,
+  techLevel,
+  techUpkeep,
+  treeOf,
+  upkeepNodes,
+} from './core/tech';
 import { fmtWait } from './core/wait';
 
 export type Tool =
@@ -60,12 +70,12 @@ export interface UIHandlers {
 }
 
 const $ = (id: string) => document.getElementById(id)!;
-const esc = (s: string) =>
+export const esc = (s: string) =>
   s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
 // HTML のツールチップを付ける属性。中身は表示する HTML そのもの（UI.tooltip が読む）
 const tipAttr = (html: string) =>
   `data-tip="${html.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;
-const tipText = (text: string) => tipAttr(esc(text));
+export const tipText = (text: string) => tipAttr(esc(text));
 const tipKey = (label: string, ...keys: string[]) =>
   tipAttr(`${esc(label)}${keys.map((k) => ` <kbd>${esc(k)}</kbd>`).join('')}`);
 const tipDef = (name: string, en: string, desc: string) =>
@@ -85,7 +95,7 @@ const ICON = {
   m: '<i class="res m">◉</i>',
   r: '<i class="res r">▣</i>',
 };
-const withIcon = (k: keyof typeof ICON, v: string) => `${ICON[k]} ${v}`;
+export const withIcon = (k: keyof typeof ICON, v: string) => `${ICON[k]} ${v}`;
 const antimatter = (x: number) => withIcon('a', `${x.toFixed(1)} /秒`);
 const portKind = (p: PortDef) => (p.kind === 'm' ? '物質' : 'カウント');
 // マップの三角と同じ形・色の印
@@ -324,7 +334,11 @@ export class UI {
     const tgtProg = s.targetReached ? '✓ 到達' : fmtPct(progressInfo(d.matter, tgt.value).ratio);
     const deficit = d.deficit;
     const growth = this.growth(s, d);
-    const tip = `<div class="tn">${ICON.a} 反物質の供給（毎秒）</div>${row('基本供給', bd.base.toFixed(1))}${row('マイルストーン', `+${bd.milestones}`)}${row('具現化装置', bd.gate.toFixed(1))}${row('対消滅炉', bd.generators.toFixed(1))}${row('瓶', bd.bottles.toFixed(1))}`;
+    const techRows = upkeepNodes(s)
+      .filter((n) => !s.techOff?.includes(n.id))
+      .map((n) => row(n.name, techUpkeep(s, n).toFixed(1)))
+      .join('');
+    const tip = `<div class="tn">${ICON.a} 反物質の供給（毎秒）</div>${row('基本供給', bd.base.toFixed(1))}${row('マイルストーン', `+${bd.milestones}`)}${row('具現化装置', bd.gate.toFixed(1))}${row('対消滅炉', bd.generators.toFixed(1))}${row('瓶', bd.bottles.toFixed(1))}${techRows ? `<div class="tn">テクノロジーの維持費</div>${techRows}` : ''}`;
     const queue =
       s.buildings.filter((b) => !b.built).length +
       Object.values(s.pipes).filter((p) => !p.built).length;
@@ -515,6 +529,7 @@ export class UI {
       s.bottles.length,
       s.buildings.map((b) => b.type + b.bottleId).join(),
       s.unlocked,
+      items.map((t) => costOf(s, t, null)), // 並列建造などで変わる
     ]);
     if (sig === this.paletteSig) return;
     this.paletteSig = sig;
@@ -523,16 +538,17 @@ export class UI {
       .map((t) => {
         const def = DEFS[t];
         const { build, upkeep } = costOf(s, t, null);
+        const up = Number(upkeep.toFixed(1));
         const k = hk <= 9 ? String(hk++) : '';
         const sel = toolKey === `${t}:null` ? 'sel' : '';
         const extra = t === 'iterator' || t === 'diag' ? ' +瓶' : '';
-        return `<button class="tool ${sel}" data-tool="${t}" ${tipDef(def.name, def.en, def.desc)}><span class="sw" style="background:${hex(def.color)}"></span><span class="nm">${def.name} <small style="color:var(--dim)">${def.size}×${def.size}</small></span><span class="key">${k}</span><span class="cost">建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', String(upkeep))}${extra}</span></button>`;
+        return `<button class="tool ${sel}" data-tool="${t}" ${tipDef(def.name, def.en, def.desc)}><span class="sw" style="background:${hex(def.color)}"></span><span class="nm">${def.name} <small style="color:var(--dim)">${def.size}×${def.size}</small></span><span class="key">${k}</span><span class="cost">建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', String(up))}${extra}</span></button>`;
       })
       .join('');
     const hasRot = s.unlocked.includes('burner');
     const pipes = `
       <button class="tool ${toolKey === 'pipe-m' ? 'sel' : ''}" data-tool="pipe-m" ${tipDef('物質パイプ', 'MATTER CONDUIT', '物質を運ぶ管。ドラッグで敷く。1本の網に出口1つ・入口1つまで。')}><span class="sw" style="background:var(--amber)"></span><span class="nm">${withIcon('m', '物質パイプ')}</span><span class="key">P</span><span class="cost">1マス 建設 ${withIcon('a', '1')}</span></button>
-      <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" ${tipDef('カウントパイプ', 'COUNT CONDUIT', 'カウント（再帰的リアクター・対角化炉が何回適用するか）を運ぶ管。')}><span class="sw" style="background:var(--cyan)"></span><span class="nm">${withIcon('r', 'カウントパイプ')}</span><span class="key">O</span><span class="cost">${hasRot ? `1マス 建設 ${withIcon('a', '1')}` : '2回目のアセンションで解放'}</span></button>
+      <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" ${tipDef('カウントパイプ', 'COUNT CONDUIT', 'カウント（再帰的リアクター・対角化炉が何回適用するか）を運ぶ管。')}><span class="sw" style="background:var(--cyan)"></span><span class="nm">${withIcon('r', 'カウントパイプ')}</span><span class="key">O</span><span class="cost">${hasRot ? `1マス 建設 ${withIcon('a', '1')}` : '物質デジタイザーの解放後に使える'}</span></button>
       <button class="tool ${toolKey === 'remove' ? 'sel' : ''}" data-tool="remove" ${tipDef('撤去', '', '撤去すると建設費の半分が返ってくる')}><span class="sw" style="background:var(--red)"></span><span class="nm">撤去</span><span class="key">X</span><span class="cost">半額返却</span></button>
       <button class="tool ${toolKey === 'select' ? 'sel' : ''}" data-tool="select"><span class="sw" style="background:#fff"></span><span class="nm">選択</span><span class="key">Esc</span><span class="cost">設備をクリックして詳細</span></button>`;
     const bottles = s.unlocked.includes('bottle')
@@ -543,9 +559,9 @@ export class UI {
             return `<button class="tool bottle ${sel}" data-tool="bottle:${b.id}" ${tipDef(`瓶 #${b.id}`, lawClass(b.law), describeLaw(b.law))}><span class="sw" style="background:#bfe8ff;border-radius:50%"></span><span class="nm">瓶 #${b.id} <small style="color:var(--dim)">${b.sub ? '詰め直し' : `第${b.gen}世代`} ${b.size}×${b.size}</small></span><span class="key"></span><span class="cost">${esc(lawClass(b.law))}：${esc(describeLaw(b.law))}<br>建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', b.upkeep.toFixed(1))}<br>反物質生成 ${withIcon('a', b.power.toFixed(1))}</span></button>`;
           })
           .join('') || '<div style="color:var(--dim);padding:4px">まだ瓶はありません</div>'
-      : '<div style="color:var(--dim);padding:4px 6px;font-size:11px">1回目のアセンションで、この世代の工場が瓶になります</div>';
+      : `<div style="color:var(--dim);padding:4px 6px;font-size:11px">${s.bottles.length ? `「${DEFS.bottle.name}」を研究すると、瓶を単体で置けます` : '1回目のアセンションで、この世代の工場が瓶になります'}</div>`;
     $('palette').innerHTML =
-      `<h3>設備</h3>${tools}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`;
+      `<h3>設備</h3>${tools || '<div style="color:var(--dim);padding:4px 6px;font-size:11px">研究パネル（T）で研究すると、建てられるようになります</div>'}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`;
   }
 
   // 画面のコンパス。heading は北が画面の上から時計回りに何ラジアン回っているか
@@ -693,6 +709,14 @@ export class UI {
       rows.push(
         `<div class="row"><span class="k">段上げ m</span><span class="v">${nd.rotWired ? withIcon('r', esc(fmt(d.values.ins[ni][2]))) : '未接続（瓶を1回だけ適用）'}</span></div>`,
       );
+    const limit = readLimit(s);
+    if (limit && nd && (b.type === 'burner' || b.type === 'digitcopy')) {
+      const out = d.values.outs[ni][b.type === 'burner' ? 1 : 2];
+      const full = out && cmp(out, limit) >= 0;
+      rows.push(
+        `<div class="row"><span class="k">読み取りの上限</span><span class="v">${withIcon('r', esc(fmt(limit)))}${full ? '<br><span style="color:var(--red)">達している ― 研究で広げる</span>' : ''}</span></div>`,
+      );
+    }
     if (b.type === 'accel')
       rows.push(
         `<div class="row"><span class="k">時間の速さ</span><span class="v">×${d.speed.toFixed(2)}（上限 ×${accelCap(s)}）</span></div>`,
@@ -860,16 +884,22 @@ export function tooltipHtml(s: GameState, d: Derived, x: number, y: number): str
   return `<div class="tn">${def.name}</div><div class="te">${esc(def.en)}</div>${rows.join('')}`;
 }
 
-export function titleHtml(hasSave: boolean, seed: number): string {
+export function titleHtml(
+  saveNote: string | null,
+  seed: number,
+  trees: { id: string; label: string }[],
+  tree: string,
+): string {
   return `<h1>DIAGONALIZATION<small>Beyond Graham</small></h1>
   <p>虚無に開いた特異点から、毎秒ひと粒の物質が湧く。世界の外側に浮かぶ岩の上に工場を建て、物質を増幅して煙突から下の世界へ撒こう。<br>
   世代の大目標に届いたら、工場ごと<b>瓶に詰めて</b>（アセンション）次の世代の部品にする。瓶を回し、数え上げ、対角化して、増え方の段を一つずつ駆け上がる。</p>
   <p><b>グラハム数</b>を超えればクリア。反物質の不足が <b>60秒</b> 続くと世界は崩壊する。</p>
   <div class="btns">
     <button class="btn primary" data-act="new">新しく始める</button>
-    ${hasSave ? '<button class="btn" data-act="continue">続きから</button>' : ''}
+    ${saveNote != null ? `<button class="btn" data-act="continue" ${tipText(saveNote)}>続きから</button>` : ''}
     <button class="btn" data-act="help">遊び方</button>
     <span style="align-self:center;color:var(--dim)">条件（シード） <input class="seed" id="seed" value="${seed}"></span>
+    <span style="align-self:center;color:var(--dim)">テクノロジー <select id="tree">${trees.map((t) => `<option value="${t.id}" ${t.id === tree ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></span>
   </div>`;
 }
 
@@ -883,6 +913,7 @@ export function helpHtml(): string {
     <span>コピー禁止</span><span>物質は複製できない。分けたいときは発散プリズム（量が分かれるだけ）。</span>
     <span>瓶</span><span>アセンションで工場全体が1つの関数（瓶）になる。再帰的リアクターに入れて何度も適用できる。時間で回った回数は瓶に閉じ込められる。待つほど強い瓶になる。</span>
     <span>対角化</span><span>物質デジタイザーで物質の桁数をカウントに変え、再帰的リアクターのカウント口に入れる。自分の大きさで自分を回すと、増え方が一段上がる。その仕組みを瓶に詰めることが次の世代への鍵。</span>
+    <span>研究</span><span>余った反物質の一部を研究に回す（割合は研究パネルで変える）。施設も改良も今の世代だけのもので、「永続」だけが次の世代に残る。デジタイザーが読めるカウントには上限があり、研究で桁、塔、矢印と広げる。瓶の中には上限がない。維持費のある研究は、払い続けて起動が終わると効く。不足すると施設より先に止まり、起動はやり直しになる。</span>
     <span>詰め直し</span><span>行き詰まったら、世代を進めずに今の工場を瓶に詰め直せる（マップはリセット）。</span>
   </div>
   <h2 style="margin-top:14px">操作</h2>
@@ -896,32 +927,49 @@ export function helpHtml(): string {
     <kbd>F / Delete</kbd><span>選択中の設備を停止・再開 / 撤去</span>
     <kbd>Q / E</kbd><span>視点を 90° 回す</span>
     <kbd>ホイール・Tab</kbd><span>建築ビュー ↔ 全景</span>
+    <kbd>T</kbd><span>研究パネルの開閉</span>
     <kbd>Space</kbd><span>一時停止（止めている間に設計できる）</span>
     <kbd>+ / -</kbd><span>時間の速さ</span>
   </div>
   <div class="btns"><button class="btn primary" data-act="close">閉じる</button></div>`;
 }
 
+// 次のアセンションで得られる施設（auto）、研究できるようになる施設（research）
+function nextFacilities(s: GameState, via: 'auto' | 'research'): string[] {
+  const next = { ...s, gen: s.gen + 1, tech: { ...s.tech } };
+  expireGenTech(next);
+  return treeOf(s)
+    .nodes.filter(
+      (n) =>
+        n.via === via &&
+        available(next, n) &&
+        n.requires.some((c) => c.kind === 'asc' && c.n === s.gen),
+    )
+    .flatMap((n) => n.effects.flatMap((e) => (e.kind === 'unlock' ? [DEFS[e.type].name] : [])));
+}
+
+function nextUnlocks(s: GameState): string {
+  const tree = treeOf(s);
+  const asc = s.gen;
+  const names = nextFacilities(s, 'auto');
+  const pick =
+    asc >= tree.choiceFromAsc &&
+    tree.nodes.some((n) => n.via === 'choice' && techLevel(s, n.id) < (n.max ?? Infinity));
+  if (pick) names.push('ブレークスルーを1つ選択');
+  return names.join('・');
+}
+
 export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string {
   const best = bestBottleLevel(s);
   const lvl = preview.law.kind === 'shift' ? preview.law.j : -1;
   // デジタイザーが無いうちは再帰的リアクターに自分の大きさを入れられず段を上げる手段が無いので警告しない
-  const weak = s.unlocked.includes('burner') && s.bottles.length > 0 && lvl <= best;
+  const weak = obtainable(s, 'burner') && s.bottles.length > 0 && lvl <= best;
   const next = sub ? null : s.gen < MAX_GEN ? namedById(GENS[s.gen].target) : null;
-  const unlock = sub
-    ? ''
-    : ((
-        {
-          1: '再帰的リアクター・封印宇宙',
-          2: '物質デジタイザー・カウントパイプ',
-          3: '時間圧縮機',
-          4: 'ブレークスルーを1つ選択',
-          5: '対角化超越炉 ＋ ブレークスルー',
-          6: 'ブレークスルーを1つ選択',
-        } as Record<number, string>
-      )[s.gen] ?? '');
+  const unlock = sub ? '' : nextUnlocks(s);
+  const research = sub ? '' : nextFacilities(s, 'research').join('・');
   return `<h2>${sub ? '詰め直し' : 'アセンション ― 瓶詰め'}</h2>
   <p>今の岩と工場が、まるごと1つの瓶に圧縮されます。マップは空に戻り、特異点の累計もリセットされます。${sub ? '<br><b>世代は進みません。</b>' : ''}</p>
+  ${!sub && treeOf(s).nodes.some((n) => n.via === 'research' && n.scope === 'gen') ? '<p>「永続」でない研究は失われます。<b>施設は次の世代で研究し直します。</b></p>' : ''}
   <table>
     <tr><th>この瓶の増え方</th><td class="m">${esc(lawClass(preview.law))}：${esc(describeLaw(preview.law))}</td></tr>
     <tr><th>大きさ</th><td class="m">${preview.size}×${preview.size}（中の面積 ${preview.area} マス）</td></tr>
@@ -929,6 +977,7 @@ export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string 
     <tr><th>反物質生成（定格）</th><td class="m">${antimatter(preview.power)}</td></tr>
     ${next ? `<tr><th>次の大目標</th><td>${esc(next.name)}（${esc(next.note)}）</td></tr>` : ''}
     ${unlock ? `<tr><th>ブレークスルー</th><td>${unlock}</td></tr>` : ''}
+    ${research ? `<tr><th>研究できるようになる</th><td>${research}</td></tr>` : ''}
   </table>
   ${weak ? `<div class="alert">⚠ この瓶の増え方は、すでに持っている瓶より上の段ではありません。次の世代の目標に届かない可能性があります。デジタイザーで自分を回す再帰的リアクター（対角化）を工場に入れてから詰めると、増え方が一段上がります。</div>` : ''}
   ${!sub && preview.law.kind === 'shift' ? '<p style="font-size:12px;color:var(--dim)">時間で回る再帰的リアクターの回数は瓶に閉じ込められます。待つほど強い瓶になります。</p>' : ''}

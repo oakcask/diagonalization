@@ -23,6 +23,7 @@ await page.evaluate(() => {
   const gt = s.buildings.find((b) => b.type === 'gate');
   gt.x = 15;
   gt.y = 6;
+  s.unlocked.push('bigx', 'smallx');
   g.place('bigx', 1, 6);
   g.place('bigx', 3, 6);
   g.place('smallx', 5, 6);
@@ -43,10 +44,20 @@ await page.waitForTimeout(2600);
 await page.screenshot({ path: `${out}/7-ascend-mid.png` });
 await page.waitForTimeout(5000);
 await page.screenshot({ path: `${out}/8-gen2.png` });
+// アセンションだけでは解放されず、研究を待つ
+const locked = await page.evaluate(() => window.game.s.unlocked);
+if (locked.length) {
+  console.log('FAIL 研究なしで建てられる', locked.join());
+  process.exitCode = 1;
+}
+await page.click('[data-tech="queue"][data-id="unlock-iterator"]');
+await page.waitForTimeout(500);
+await page.screenshot({ path: `${out}/8b-research.png` });
 // 第2世代：反復器に瓶を入れて置く
 await page.evaluate(() => {
   const g = window.game;
   const s = g.s;
+  s.unlocked.push('iterator', 'bottle'); // 研究が終わったことにする
   s.obstacles = [];
   const w = s.buildings.find((b) => b.type === 'well');
   w.x = 0;

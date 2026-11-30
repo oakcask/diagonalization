@@ -12,6 +12,7 @@ await page.waitForTimeout(500);
 await page.evaluate(() => {
   const s = window.game.s;
   const w = s.buildings.find((b) => b.type === 'well');
+  window.game.s.unlocked.push('splitter');
   window.game.place('splitter', w.x + 1, w.y);
 });
 await page.waitForTimeout(6000);
