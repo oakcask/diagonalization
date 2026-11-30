@@ -1,5 +1,6 @@
 // テクノロジーツリー。ツリーは入れ替えられるデータで、係数・施設の解放・研究の値段をここから引く。
 import { type BType, NAMED, UNLOCKS_BY_ASC } from './defs';
+import { evalTerms, type Term } from './terms';
 
 // 係数。既定値は STAT_BASE にあり、ツリーの base とノードの効果で変わる
 export type Stat =
@@ -240,7 +241,17 @@ export function activeLevel(s: TechState, n: TechNode): number {
 
 export function techUpkeep(s: TechState, n: TechNode): number {
   if (!n.upkeep) return 0;
-  return techLevel(s, n.id) * n.upkeep.base * (n.upkeep.genScale ?? 1) ** (s.gen - 1);
+  return evalTerms(techUpkeepTerms(s, n));
+}
+
+export function techUpkeepTerms(s: TechState, n: TechNode): Term[] {
+  const { base, genScale = 1 } = n.upkeep ?? { base: 0 };
+  const lv = techLevel(s, n.id);
+  return [
+    { label: '1段の維持費', op: 'base', value: base },
+    { label: `取得済み ${lv}段`, op: 'mul', value: lv },
+    { label: `第${s.gen}世代`, op: 'mul', value: genScale ** (s.gen - 1) },
+  ];
 }
 
 // 手で止める・動かす（止めると起動はやり直し）
@@ -260,18 +271,54 @@ export function upkeepNodes(s: TechState): TechNode[] {
 }
 
 // level を渡すと、その段数で計算する（表示の見込み用）
-export function stat(s: TechState, st: Stat, level = (n: TechNode) => activeLevel(s, n)): number {
+export function stat(s: TechState, st: Stat, level?: (n: TechNode) => number): number {
+  return evalTerms(statTerms(s, st, level));
+}
+
+// 係数の内訳（基本値、加算、乗算の順）。効いていないものは含まない
+export function statTerms(
+  s: TechState,
+  st: Stat,
+  level = (n: TechNode) => activeLevel(s, n),
+): Term[] {
   const tree = treeOf(s);
-  let add = 0;
-  let mul = 1;
+  const adds: Term[] = [];
+  const muls: Term[] = [];
   for (const n of tree.nodes)
     for (const e of n.effects) {
       if (e.kind === 'unlock' || e.stat !== st) continue;
       const lv = level(n);
-      if (e.kind === 'add') add += e.by * lv;
-      else mul *= e.by ** lv;
+      if (!lv) continue;
+      const label = n.max === 1 ? n.name : `${n.name} ${lv}段`;
+      if (e.kind === 'add') adds.push({ label, op: 'add', value: e.by * lv });
+      else muls.push({ label, op: 'mul', value: e.by ** lv });
     }
-  return ((tree.base?.[st] ?? STAT_BASE[st]) + add) * mul;
+  return [{ label: '基本', op: 'base', value: tree.base?.[st] ?? STAT_BASE[st] }, ...adds, ...muls];
+}
+
+// 係数を、別の値に掛ける（足す）項として見たもの。混ざっていて分けられなければ1つにまとめる
+export function statFactors(s: TechState, st: Stat, op: 'add' | 'mul'): Term[] {
+  const [base, ...mods] = statTerms(s, st);
+  if (mods.some((m) => m.op !== op)) return [{ label: 'テクノロジー', op, value: stat(s, st) }];
+  return base.value === (op === 'mul' ? 1 : 0) ? mods : [{ ...base, op }, ...mods];
+}
+
+// 維持費や切り替えのあるものの状態
+export function runState(s: TechState, n: TechNode): 'stop' | 'off' | 'warm' | 'on' {
+  if (s.techStop?.includes(n.id)) return 'stop';
+  if (s.techOff?.includes(n.id)) return 'off';
+  if (n.upkeep && (s.techCharge?.[n.id] ?? 0) < (n.warmup ?? 0)) return 'warm';
+  return 'on';
+}
+
+// 取得済みなのに、止まっているか起動中で、この係数に効いていないノード
+export function idleNodes(s: TechState, st: Stat): TechNode[] {
+  return treeOf(s).nodes.filter(
+    (n) =>
+      techLevel(s, n.id) > 0 &&
+      runState(s, n) !== 'on' &&
+      n.effects.some((e) => e.kind !== 'unlock' && e.stat === st),
+  );
 }
 
 export function condMet(s: TechState, c: Cond): boolean {
@@ -310,10 +357,23 @@ export function obtainable(s: TechState, type: BType): boolean {
 
 // ahead は、この前に列に並んでいる同じ研究の数
 export function researchCost(s: TechState, n: TechNode, ahead = 0): number {
-  if (!n.cost) return 0;
-  const lv = techLevel(s, n.id) + ahead;
+  return n.cost ? evalTerms(researchTerms(s, n, ahead)) : 0;
+}
+
+export function researchTerms(s: TechState, n: TechNode, ahead = 0): Term[] {
+  if (!n.cost) return [];
   const { base, growth, rho = 1, genScale = 1, genFrom = 1 } = n.cost;
-  return base * (growth === 'linear' ? lv + 1 : rho ** lv) * genScale ** (s.gen - genFrom);
+  const rise = (label: string, k: number): Term =>
+    growth === 'linear'
+      ? { label, op: 'add', value: base * k }
+      : { label, op: 'mul', value: rho ** k };
+  const lv = techLevel(s, n.id);
+  return [
+    { label: '基本の値段', op: 'base', value: base },
+    rise(`取得済み ${lv}段`, lv),
+    rise(`先に列にある ${ahead}段`, ahead),
+    { label: `第${s.gen}世代`, op: 'mul', value: genScale ** (s.gen - genFrom) },
+  ];
 }
 
 // 効果のうち、その場で起きるもの（施設の解放）

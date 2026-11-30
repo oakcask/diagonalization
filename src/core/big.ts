@@ -228,7 +228,7 @@ export function fmt(a: Big): string {
   if (a.k === 0) return fmtPlain(a.h);
   if (a.k === 1) {
     if (a.h < 1e6) {
-      const e = Math.floor(a.h);
+      const e = Math.floor(a.h + 1e-9); // 端数で 10.00e2 のようにしない
       const m = 10 ** (a.h - e);
       return `${m.toFixed(2)}e${e}`;
     }

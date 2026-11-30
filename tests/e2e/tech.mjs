@@ -40,6 +40,15 @@ for (let i = 0; i < 6; i++) {
 const now = await teeth.boundingBox();
 check('連打で6つ並ぶ', (await page.evaluate(() => window.game.s.research.length)) === 6);
 check('ボタンが動かない', now.y === at.y);
+// 値段の内訳。ボタンを隠さない
+await page.waitForTimeout(400);
+const tip = await page.locator('#tooltip').innerText();
+check('値段の内訳', /先に列にある 6段/.test(tip) && /次の段/.test(tip));
+const tipBox = await page.locator('#tooltip').boundingBox();
+check(
+  'ツールチップがボタンに重ならない',
+  tipBox.x + tipBox.width <= now.x || tipBox.x >= now.x + now.width,
+);
 await page.screenshot({ path: `${out}/tech-0c-rapid.png` });
 // ポインタの下のカードは、上にカードが増えても動かない
 await page.evaluate(() => {

@@ -8,6 +8,7 @@ import {
   condMet,
   nodeById,
   researchCost,
+  runState,
   type Stat,
   stat,
   type TechNode,
@@ -15,7 +16,9 @@ import {
   techUpkeep,
   treeOf,
 } from './core/tech';
-import { esc, fmtTime, tipText, withIcon } from './ui';
+import { esc, fmtCost, short, tipAttr, tipText, withIcon } from './html';
+import { researchTip, techUpkeepTip } from './stats';
+import { fmtTime } from './ui';
 
 export interface TechHandlers {
   queue(id: string): void;
@@ -24,8 +27,6 @@ export interface TechHandlers {
   setShare(v: number): void;
 }
 
-const short = (x: number) =>
-  x >= 1e6 ? x.toExponential(2).replace('e+', 'e') : String(Number(x.toFixed(2)));
 const times = (x: number) => `×${short(x)}`;
 const CLASS_NAMES = ['', '桁', '塔（10↑↑）', '矢印3本（10↑↑↑）'];
 
@@ -74,20 +75,20 @@ function effectLines(s: GameState, n: TechNode): string[] {
   });
 }
 
-// 維持費や切り替えのあるものの状態
-function runState(s: GameState, n: TechNode): 'stop' | 'off' | 'warm' | 'on' {
-  if (s.techStop?.includes(n.id)) return 'stop';
-  if (s.techOff?.includes(n.id)) return 'off';
-  if (n.upkeep && (s.techCharge?.[n.id] ?? 0) < (n.warmup ?? 0)) return 'warm';
-  return 'on';
-}
-
 const RUN_TEXT = {
   stop: '<span class="dim">手動で停止中</span>',
   off: '<span class="bad">反物質不足で停止中</span>',
   warm: '<span class="warm">起動中</span>',
   on: '<span class="good">効いている</span>',
 };
+
+// 列の i 番目の値段の内訳
+function queueTip(s: GameState, q: { id: string }[], i: number): string {
+  const n = nodeById(s, q[i].id);
+  if (!n) return '';
+  const ahead = q.slice(0, i).filter((r) => r.id === n.id).length;
+  return tipAttr(researchTip(s, n, nodeName(n), ahead));
+}
 
 export class TechPanel {
   open = false;
@@ -184,8 +185,8 @@ export class TechPanel {
     this.sig = sig;
     const rows = (s.research ?? [])
       .map(
-        (r, i) =>
-          `<div class="tq"><span>${esc(nodeById(s, r.id)?.name ?? r.id)}</span><span class="m" data-prog="${i}"></span><button type="button" data-tech="cancel" data-id="${i}" ${tipText('列から外す（進みは失われる）')}>×</button><div class="gauge"><div class="prog" data-bar="${i}"></div></div></div>`,
+        (r, i, q) =>
+          `<div class="tq"><span>${esc(nodeById(s, r.id)?.name ?? r.id)}</span><span class="m" data-prog="${i}" ${queueTip(s, q, i)}></span><button type="button" data-tech="cancel" data-id="${i}" ${tipText('列から外す（進みは失われる）')}>×</button><div class="gauge"><div class="prog" data-bar="${i}"></div></div></div>`,
       )
       .join('');
     const shown = (n: TechNode) => techLevel(s, n.id) > 0 || available(s, n);
@@ -229,11 +230,11 @@ export class TechPanel {
     const toggle = lv > 0 && (n.upkeep || n.toggle);
     const unit = n.upkeep ? techUpkeep({ ...s, tech: { [n.id]: 1 }, breakthroughs: [] }, n) : 0;
     const cost = n.upkeep
-      ? `<div class="tl">維持費 ${withIcon('a', `${techUpkeep(s, n).toFixed(1)} /秒`)}${full ? '' : ` <span class="dim">（1段 +${unit.toFixed(1)}）</span>`}${n.warmup ? ` ・ 起動 ${n.warmup}秒` : ''}</div>`
+      ? `<div class="tl" ${lv ? tipAttr(techUpkeepTip(s, n)) : ''}>維持費 ${withIcon('a', `${techUpkeep(s, n).toFixed(1)} /秒`)}${full ? '' : ` <span class="dim">（1段 +${unit.toFixed(1)}）</span>`}${n.warmup ? ` ・ 起動 ${n.warmup}秒` : ''}</div>`
       : '';
     return `<div class="tc" data-card="${n.id}">
       <div class="th"><b>${esc(nodeName(n))}</b>${n.max === 1 ? '' : `<span class="badge">Lv${lv}${n.max ? `/${n.max}` : ''}</span>`}<span class="tag">${n.scope === 'permanent' ? '永続' : 'この世代'}</span>
-        <button type="button" data-tech="queue" data-id="${n.id}" ${canQueueResearch(s, n.id) ? '' : 'disabled'}>${full ? (ahead ? '研究中' : '取得済み') : `研究 ${withIcon('a', short(Math.ceil(researchCost(s, n, ahead))))}`}</button></div>
+        <button type="button" data-tech="queue" data-id="${n.id}" ${full ? '' : tipAttr(researchTip(s, n, nodeName(n), ahead))} ${canQueueResearch(s, n.id) ? '' : 'disabled'}>${full ? (ahead ? '研究中' : '取得済み') : `研究 ${withIcon('a', fmtCost(researchCost(s, n, ahead)))}`}</button></div>
       ${effectLines(s, n)
         .map((l) => `<div class="tl">${esc(l)}</div>`)
         .join('')}${cost}
@@ -248,7 +249,7 @@ export class TechPanel {
     };
     each('[data-prog]', (el) => {
       const r = q[Number(el.dataset.prog)];
-      if (r) el.textContent = `${short(Math.floor(r.progress))} / ${short(Math.ceil(r.cost))}`;
+      if (r) el.textContent = `${short(Math.floor(r.progress))} / ${fmtCost(r.cost)}`;
     });
     each('[data-bar]', (el) => {
       const r = q[Number(el.dataset.bar)];
