@@ -166,7 +166,7 @@ function klass(
     effects: [{ kind: 'add', stat: 'readClass', by: 1 }],
   };
 }
-function classTree(id: string, opt: { upkeep: number; warmup?: number }) {
+function classTree(id: string, opt: { upkeep: number }) {
   const digits = up(
     'digits',
     '読み取り桁の拡張',
@@ -183,7 +183,6 @@ function classTree(id: string, opt: { upkeep: number; warmup?: number }) {
     80 * opt.upkeep,
   );
   if (opt.upkeep) digits.upkeep = { base: 2 * opt.upkeep, genScale: GEN };
-  for (const n of [digits, tower, arrow]) if (opt.warmup) n.warmup = opt.warmup;
   return patchTree(V1, {
     id,
     base: { readClass: 1, readDigits: 1 },
@@ -192,10 +191,9 @@ function classTree(id: string, opt: { upkeep: number; warmup?: number }) {
 }
 export const V2 = classTree('v2-class', { upkeep: 0 });
 export const V2_UP = classTree('v2-upkeep', { upkeep: 1 });
-export const V2_WARM = classTree('v2-warmup', { upkeep: 1, warmup: 180 });
-export const V2_WARM_HARD = classTree('v2-warmup-x2', { upkeep: 2, warmup: 180 });
+export const V2_UP_HARD = classTree('v2-upkeep-x2', { upkeep: 2 });
 
-export const DEFAULT_TREE = V2_WARM;
+export const DEFAULT_TREE = V2_UP;
 export const TREES = [
   LEGACY,
   V1,
@@ -206,8 +204,7 @@ export const TREES = [
   V1_CAP_COST,
   V2,
   V2_UP,
-  V2_WARM,
-  V2_WARM_HARD,
+  V2_UP_HARD,
 ];
 for (const t of TREES) registerTree(t);
 
@@ -222,6 +219,5 @@ export const TREE_LABELS: Record<string, string> = {
   'v1-cap-cost': 'v1：桁の上限＋建設費の増加',
   'v2-class': 'v2：読み取りの級（研究コストのみ）',
   'v2-upkeep': 'v2：読み取りの級＋維持費',
-  'v2-warmup': 'v2：読み取りの級＋維持費＋起動時間',
-  'v2-warmup-x2': 'v2：同上、維持費2倍',
+  'v2-upkeep-x2': 'v2：同上、維持費2倍',
 };

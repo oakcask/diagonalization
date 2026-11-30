@@ -22,7 +22,7 @@ import {
   techLevel,
   validateTree,
 } from '../src/core/tech';
-import { DEFAULT_TREE, TREE_LABELS, TREES, V1, V1_CAP, V2_WARM } from '../src/core/trees';
+import { DEFAULT_TREE, TREE_LABELS, TREES, V1, V1_CAP, V2_UP } from '../src/core/trees';
 
 const node = (id: string, rest: Partial<TechNode> = {}): TechNode => ({
   id,
@@ -146,8 +146,8 @@ describe('テクノロジーツリー', () => {
     expect(V1.base?.readCap).toBeUndefined();
     expect(V1_CAP.base?.readCap).toBe(0.2);
   });
-  it('維持費のあるテクノロジーは、払い続けて起動が終わると効く', () => {
-    const s = newGame(1, V2_WARM);
+  it('維持費のあるテクノロジーは、払っている間だけ効く', () => {
+    const s = newGame(1, V2_UP);
     s.gen = 4;
     s.tech = { ...s.tech, 'unlock-burner': 1, tower: 1 };
     // 供給 22 では維持費 40 を払えない
@@ -155,13 +155,17 @@ describe('テクノロジーツリー', () => {
     expect(s.techOff).toContain('tower');
     expect(readLimit(s)).toEqual(num(10));
     expect(s.status).toBe('play');
-    // 供給を足すと 180 秒で効く
+    // 入れ直しても、払えなければ一瞬も効かない
+    setTechStop(s, 'tower', true);
+    setTechStop(s, 'tower', false);
+    expect(readLimit(s)).toEqual(num(10));
+    step(s, 0.25);
+    expect(readLimit(s)).toEqual(num(10));
+    // 供給を足すとすぐに効く
     s.breakthroughs = [];
     s.milestones = NAMED.slice(0, 25).map((n) => n.id);
-    for (let i = 0; i < 400; i++) step(s, 0.25);
+    for (let i = 0; i < 2; i++) step(s, 0.25);
     expect(s.techOff).not.toContain('tower');
-    expect(readLimit(s)).toEqual(num(10));
-    for (let i = 0; i < 400; i++) step(s, 0.25);
     expect(readLimit(s)?.k).toBe(2);
   });
   it('同じ研究を続けて並べると高くなり、外すと戻る', () => {

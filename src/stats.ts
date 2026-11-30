@@ -95,11 +95,8 @@ const unlessTrivial = (lines: string[]) => (lines.length > 1 ? lines : []);
 function idleLines(s: GameState, st: TechStat): string[] {
   return idleNodes(s, st).map((n) => {
     const r = runState(s, n);
-    if (r === 'warm') {
-      const t = Math.floor(s.techCharge?.[n.id] ?? 0);
-      return line(esc(n.name), `起動中 ${t} / ${n.warmup}秒`, 'bad');
-    }
-    return line(esc(n.name), r === 'off' ? '反物質不足で停止中' : '手動で停止中', 'bad');
+    const why = { wait: '支払い待ち', off: '反物質不足で停止中', stop: '手動で停止中', on: '' }[r];
+    return line(esc(n.name), why, 'bad');
   });
 }
 

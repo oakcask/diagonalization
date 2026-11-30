@@ -20,7 +20,7 @@ import {
 } from '../src/core/sim';
 import { researchCost, stat, statFactors } from '../src/core/tech';
 import { evalTerms } from '../src/core/terms';
-import { V1, V2_WARM } from '../src/core/trees';
+import { V1, V2_UP } from '../src/core/trees';
 import {
   buildCostLines,
   facilityStats,
@@ -151,7 +151,7 @@ describe('設備の表示', () => {
     expect(text(stats(s, gate.id).get('上流の素通し')!.lines.join(''))).toContain('ドックの瓶');
   });
   it('止まっているテクノロジーが、読み取りの上限の理由に出る', () => {
-    const { s } = line(V2_WARM);
+    const { s } = line(V2_UP);
     const b = place(s, 'burner', { q: 6, r: 0 }, 0)!;
     b.built = true;
     s.tech = { tower: 1 };
@@ -166,17 +166,17 @@ describe('設備の表示', () => {
     expect(buildCostLines(s, 'generator', null)).toBe('');
   });
   it('研究の値段の内訳が、実際の値段と合う', () => {
-    const { s } = line(V2_WARM);
+    const { s } = line(V2_UP);
     s.gen = 3;
     s.tech = { teeth: 2, digits: 3 };
-    for (const n of V2_WARM.nodes.filter((x) => x.via === 'research'))
+    for (const n of V2_UP.nodes.filter((x) => x.via === 'research'))
       for (const ahead of [0, 2]) {
         const { base, growth, rho = 1, genScale = 1, genFrom = 1 } = n.cost!;
         const lv = (s.tech[n.id] ?? 0) + ahead;
         const want = base * (growth === 'linear' ? lv + 1 : rho ** lv) * genScale ** (3 - genFrom);
         expect(researchCost(s, n, ahead), n.id).toBeCloseTo(want);
       }
-    const node = (id: string) => V2_WARM.nodes.find((n) => n.id === id)!;
+    const node = (id: string) => V2_UP.nodes.find((n) => n.id === id)!;
     const teeth = text(researchTip(s, node('teeth'), '増歯', 1));
     // (30 + 30×2 + 30) × 1.6² → 次の段は 30×1.6² 高い
     expect(teeth).toMatch(

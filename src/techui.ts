@@ -78,7 +78,7 @@ function effectLines(s: GameState, n: TechNode): string[] {
 const RUN_TEXT = {
   stop: '<span class="dim">手動で停止中</span>',
   off: '<span class="bad">反物質不足で停止中</span>',
-  warm: '<span class="warm">起動中</span>',
+  wait: '<span class="dim">支払い待ち</span>',
   on: '<span class="good">効いている</span>',
 };
 
@@ -230,7 +230,7 @@ export class TechPanel {
     const toggle = lv > 0 && (n.upkeep || n.toggle);
     const unit = n.upkeep ? techUpkeep({ ...s, tech: { [n.id]: 1 }, breakthroughs: [] }, n) : 0;
     const cost = n.upkeep
-      ? `<div class="tl" ${lv ? tipAttr(techUpkeepTip(s, n)) : ''}>維持費 ${withIcon('a', `${techUpkeep(s, n).toFixed(1)} /秒`)}${full ? '' : ` <span class="dim">（1段 +${unit.toFixed(1)}）</span>`}${n.warmup ? ` ・ 起動 ${n.warmup}秒` : ''}</div>`
+      ? `<div class="tl" ${lv ? tipAttr(techUpkeepTip(s, n)) : ''}>維持費 ${withIcon('a', `${techUpkeep(s, n).toFixed(1)} /秒`)}${full ? '' : ` <span class="dim">（1段 +${unit.toFixed(1)}）</span>`}</div>`
       : '';
     return `<div class="tc" data-card="${n.id}">
       <div class="th"><b>${esc(nodeName(n))}</b>${n.max === 1 ? '' : `<span class="badge">Lv${lv}${n.max ? `/${n.max}` : ''}</span>`}<span class="tag">${n.scope === 'permanent' ? '永続' : 'この世代'}</span>
@@ -238,7 +238,7 @@ export class TechPanel {
       ${effectLines(s, n)
         .map((l) => `<div class="tl">${esc(l)}</div>`)
         .join('')}${cost}
-      ${toggle ? `<div class="tr"><span>${RUN_TEXT[run]}<span class="m" data-charge="${n.id}"></span></span><button type="button" data-tech="${run === 'stop' ? 'start' : 'stop'}" data-id="${n.id}">${run === 'stop' ? '動かす' : '止める'}</button></div>${n.warmup ? `<div class="gauge"><div class="prog" data-warm="${n.id}"></div></div>` : ''}` : ''}
+      ${toggle ? `<div class="tr"><span>${RUN_TEXT[run]}</span><button type="button" data-tech="${run === 'stop' ? 'start' : 'stop'}" data-id="${n.id}">${run === 'stop' ? '動かす' : '止める'}</button></div>` : ''}
     </div>`;
   }
 
@@ -265,17 +265,6 @@ export class TechPanel {
         : rate > 0
           ? `すべて終わるまで約 ${fmtTime(rest / rate)}`
           : '余剰がない';
-    });
-    each('[data-charge]', (el) => {
-      const n = nodeById(s, el.dataset.charge!);
-      if (!n?.warmup) return;
-      const c = s.techCharge?.[n.id] ?? 0;
-      el.textContent = runState(s, n) === 'warm' ? ` ${Math.floor(c)} / ${n.warmup}秒` : '';
-    });
-    each('[data-warm]', (el) => {
-      const n = nodeById(s, el.dataset.warm!);
-      const c = n && runState(s, n) !== 'stop' ? (s.techCharge?.[n.id] ?? 0) : 0;
-      el.style.width = `${Math.min(1, c / (n?.warmup ?? 1)) * 100}%`;
     });
   }
 }
