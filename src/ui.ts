@@ -1,6 +1,15 @@
 // DOM の HUD：上部バー、建設パレット、詳細、ヒント、通知、ダイアログ
 import { type Big, cmp, fmt, isPlain, mulNum, num, strength, toNumber } from './core/big';
-import { BREAKTHROUGHS, type BType, DEFS, GENS, MAX_GEN, NAMED, namedById } from './core/defs';
+import {
+  BREAKTHROUGHS,
+  type BType,
+  DEFS,
+  GENS,
+  MAX_GEN,
+  NAMED,
+  type Named,
+  namedById,
+} from './core/defs';
 import { portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
 import { describeLaw, lawClass, OMEGA, phi } from './core/law';
@@ -21,7 +30,7 @@ import {
   portFront,
 } from './core/sim';
 import { available, expireGenTech, obtainable, techLevel, treeOf } from './core/tech';
-import { fmtWait } from './core/wait';
+import { fmtWait, type Wait } from './core/wait';
 import { antimatter, esc, fmtPct, ICON, row, tipAttr, tipText, withIcon } from './html';
 import {
   buildCostLines,
@@ -83,8 +92,6 @@ export interface Progress {
   unit: string;
   cur: string;
   goal: string;
-  v: number; // 進捗の座標での今の値
-  target: number; // 同じ座標での目標の値
 }
 
 function fmtNum(x: number): string {
@@ -96,7 +103,8 @@ function fmtNum(x: number): string {
 const GOOGOL = namedById('googol').value;
 
 // 目標の大きさに合わせて、時間に対してほぼ一定の速さで伸びる座標で進捗を測る
-//   普通の数 → 値そのもの、10^n → 桁数、10^10^n → 桁数の桁数、塔 → 塔の高さ、矢印の入れ子 → 段数
+//   普通の数 → 値そのもの、10^n → 桁数、10^10^n → 桁数の桁数、10^10^10^n → その桁数、塔 → 塔の高さ、10↑^K 10 → 矢印の本数 K を同じように、
+//   矢印の入れ子 → 段数
 export function progressInfo(cur: Big, target: Big): Progress {
   const val = (j: number, x: Big) => {
     const y = phi(j, x);
@@ -109,23 +117,24 @@ export function progressInfo(cur: Big, target: Big): Progress {
       unit,
       cur: isFinite(v) ? show(v) : '—',
       goal: show(t),
-      v,
-      target: t,
     };
   };
-  if (target.n >= 1) {
-    if (cur.n >= 1 || target.n > 1)
-      return mk('矢印の入れ子', cur.n, target.n, (x) => `${Math.floor(x)}重`);
-    // 矢印の本数（10 ↑^k …）の桁数で測る
-    const arrows = (x: Big) => (x.n >= 1 ? Infinity : x.k >= 2 ? Math.log10(x.k) : 0);
-    const t = target.k === 1 ? target.h : Math.log10(Math.max(1, target.h));
-    return mk('矢印の本数の桁数', arrows(cur), t, (x) => fmtNum(x));
+  if (target.n > 1) return mk('矢印の入れ子', cur.n, target.n, (x) => `${Math.floor(x)}重`);
+  if (target.n === 1) {
+    // 矢印の本数どうしを比べる
+    const arrows = (x: Big): Big => (x.n >= 1 ? { ...x, n: x.n - 1 } : num(x.k));
+    const p = progressInfo(arrows(cur), arrows(target));
+    return { ...p, unit: `矢印数の${p.unit}` };
   }
   if (target.k === 0)
     return mk('値', isPlain(cur) ? Math.max(0, cur.h) : Infinity, target.h, (x) => fmtNum(x));
   if (target.k === 1) return mk('桁数', Math.max(0, val(1, cur)), target.h, (x) => fmtNum(x));
-  if (target.k === 2 && target.h < 4.5)
-    return mk('桁数の桁数', Math.max(0, val(2, cur)), val(2, target), (x) => fmtNum(x));
+  if (target.k === 2 && target.h < 4.5) {
+    if (isPlain(phi(2, target)))
+      return mk('桁数の桁数', Math.max(0, val(2, cur)), val(2, target), (x) => fmtNum(x));
+    const log3 = (x: Big) => val(1, phi(2, x));
+    return mk('桁数の桁数の桁数', Math.max(0, log3(cur)), log3(target), (x) => fmtNum(x));
+  }
   const k = target.k;
   const label = k === 2 ? '塔の高さ（10↑↑）' : `高さ（10${k <= 4 ? '↑'.repeat(k) : `↑^${k}`}）`;
   return mk(label, Math.max(0, val(k + 1, cur)), target.h, (x) => x.toFixed(2));
@@ -249,10 +258,10 @@ export class UI {
     const tgt = currentTarget(s);
     const next = nextMilestone(s);
     const pg = progressInfo(d.matter, next.value);
-    const eta = this.eta(s, pg);
     const tgtProg = s.targetReached ? '✓ 到達' : fmtPct(progressInfo(d.matter, tgt.value).ratio);
     const deficit = d.deficit;
     const growth = this.growth(s, d);
+    const eta = this.eta(d, next);
     const tip = powerTip(s, d);
     // 回路を何度も評価するので、指しているときだけ作る
     const p = this.pointer;
@@ -277,7 +286,7 @@ export class UI {
         <div class="lab goal-head"><span class="${s.targetReached ? 'ok' : ''}" ${tipText(s.gen === MAX_GEN ? 'クリア条件' : 'アセンション（瓶詰め）の条件')}>第${s.gen}世代 / ${MAX_GEN} ・ ${s.gen === MAX_GEN ? 'クリア' : '瓶詰め'}：${esc(tgt.name)} ${tgtProg}</span><button class="ms-open ${this.msOpen ? 'on' : ''}" data-act="milestones">一覧 ${this.msOpen ? '▴' : '▾'}</button></div>
         <div class="val"><span class="dim">次 ▸</span> ${esc(next.name)} <span class="badge">${esc(next.note)}</span></div>
         <div class="gauge"><div class="prog" style="width:${pg.ratio * 100}%"></div></div>
-        <div class="lab prog-num">${pg.unit} <b>${esc(pg.cur)}</b> / ${esc(pg.goal)}（${fmtPct(pg.ratio)}）${eta ? ` ・ ${eta}` : ''}</div>
+        <div class="lab prog-num"><span class="now">${pg.unit} <b>${esc(pg.cur)}</b> / ${esc(pg.goal)}（${fmtPct(pg.ratio)}）</span>${eta}</div>
       </div>
       ${deficit ? `<div class="tb grace"><div class="lab">反物質不足 ― 崩壊まで</div><div class="val">${Math.ceil(s.graceLeft)} 秒</div></div>` : s.graceLeft < graceMax(s) - 0.5 ? `<div class="tb"><div class="lab">猶予の回復</div><div class="val">${Math.floor(s.graceLeft)} / ${graceMax(s)}</div></div>` : ''}
       <div class="tb"><div class="lab">経過</div><div class="val">${fmtTime(s.time)}</div></div>
@@ -301,6 +310,7 @@ export class UI {
   // 物質の増え方。グーゴルまではそのまま毎秒の増分、その先は時間に対してほぼ一定の速さで伸びる座標で測る
   matterSamples: { t: number; v: Big }[] = [];
   rate: { j: number; d: number } | null = null; // 今の増え方（座標 φ_j で毎秒 d）
+  stuck = false; // 増えていない
   matterKey = '';
   growth(s: GameState, d: Derived): { label: string; title: string } {
     const k = `${s.gen}:${s.bottles.length}`;
@@ -314,6 +324,7 @@ export class UI {
     else if (s.time < last.t) sm.length = 0;
     while (sm.length > 3 && s.time - sm[0].t > 6) sm.shift();
     this.rate = null;
+    this.stuck = !d.linked;
     if (!d.linked)
       return { label: '停止', title: '配線がつながっていないので、具現化装置が止まっています' };
     const a = sm[0];
@@ -321,8 +332,8 @@ export class UI {
     const c = sm[sm.length - 1];
     if (!a || c.t - a.t < 2 || b === a || b === c)
       return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
-    if (cmp(c.v, a.v) <= 0)
-      return { label: '伸びていない', title: '物質は今の最大値から増えていません' };
+    this.stuck = cmp(c.v, a.v) <= 0;
+    if (this.stuck) return { label: '伸びていない', title: '物質は今の最大値から増えていません' };
     if (cmp(c.v, GOOGOL) < 0) {
       const rate = (toNumber(c.v) - toNumber(a.v)) / (c.t - a.t);
       this.rate = { j: 0, d: rate };
@@ -351,26 +362,14 @@ export class UI {
     return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
   }
 
-  // 進捗の座標の伸び方から、到達までの時間を見積もる
-  samples: { t: number; v: number }[] = [];
-  sampleKey = '';
-  eta(s: GameState, pg: Progress): string | null {
-    const k = `${s.gen}:${s.bottles.length}:${pg.unit}`;
-    if (k !== this.sampleKey) {
-      this.sampleKey = k;
-      this.samples = [];
-    }
-    const last = this.samples[this.samples.length - 1];
-    if (!last || s.time - last.t >= 0.5) this.samples.push({ t: s.time, v: pg.v });
-    else if (s.time < last.t) this.samples = [];
-    while (this.samples.length > 2 && s.time - this.samples[0].t > 10) this.samples.shift();
-    const first = this.samples[0];
-    if (!first || s.time - first.t < 2 || !isFinite(pg.v)) return null;
-    const rate = (pg.v - first.v) / (s.time - first.t);
-    if (rate <= 1e-12) return '伸びていない';
-    const rest = (pg.target - pg.v) / rate;
-    if (rest > 359999) return 'あと 100時間以上';
-    return `あと約 ${fmtTime(rest)}`;
+  // 次の目標までの見込み。一覧と同じ見積もりと単位で表す（growth の後に呼ぶ）
+  eta(d: Derived, next: Named): string {
+    const f = next.id === 'tree3' ? null : this.waitText(d.matter, next.value);
+    if (!f) return this.stuck ? '<span class="wait">・ 伸びていない</span>' : '';
+    const tip = f.years
+      ? tipText(f.text === f.years ? f.text : `${f.text}（${f.years}）`)
+      : `${tipText(f.text)} data-tip-clipped`;
+    return `<span class="wait" ${tip}>・ 見込み ${esc(f.text)}</span>`;
   }
 
   // 名前のある数の一覧。今の増え方のまま待つとどれだけかかるかで、先の数の遠さを見せる
@@ -383,7 +382,9 @@ export class UI {
     const goal = this.info.querySelector('.tb.goal');
     if (goal) {
       const r = goal.getBoundingClientRect();
-      this.msEl.style.left = `${r.left}px`;
+      // 右端からはみ出さないようにする
+      const left = Math.min(r.left, window.innerWidth - this.msEl.offsetWidth - 10);
+      this.msEl.style.left = `${Math.max(10, left)}px`;
       this.msEl.style.top = `${r.bottom + 6}px`;
     }
     const next = nextMilestone(s);
@@ -396,8 +397,7 @@ export class UI {
       if (reached) wait = '到達';
       else if (n.id === 'tree3') wait = '―';
       else {
-        const w = this.waitFor(d.matter, n.value);
-        const f = w ? fmtWait(w) : { text: '―' };
+        const f: Wait = this.waitText(d.matter, n.value) ?? { text: '―' };
         wait = f.text;
         // 年以外の単位なら、行どうしを比べられるよう年数をいつでも見せる
         if (f.years) tip = tipText(f.years);
@@ -432,6 +432,11 @@ export class UI {
     const yc = phi(r.j, cur);
     if (isPlain(yt) && isPlain(yc)) return num(Math.max(0, yt.h - yc.h) / r.d);
     return mulNum(yt, 1 / r.d);
+  }
+
+  waitText(cur: Big, target: Big): Wait | null {
+    const w = this.waitFor(cur, target);
+    return w ? fmtWait(w) : null;
   }
 
   palette(s: GameState, tool: Tool) {
