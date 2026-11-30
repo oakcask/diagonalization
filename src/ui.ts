@@ -19,6 +19,7 @@ import {
   type Bottle,
   type Building,
   bestBottleLevel,
+  bottleAtDock,
   canAscend,
   canSubBottle,
   costOf,
@@ -29,10 +30,10 @@ import {
   genUtilization,
   graceMax,
   iterRate,
-  iterUpkeep,
   occupancy,
   portFront,
   readLimit,
+  upkeepOf,
 } from './core/sim';
 import {
   available,
@@ -61,7 +62,6 @@ export interface UIHandlers {
   startMove(): void;
   removeSelected(): void;
   setRatio(v: number): void;
-  setBottle(id: number): void;
   askAscend(): void;
   askSubBottle(): void;
   showHelp(): void;
@@ -84,7 +84,8 @@ const tipDef = (name: string, en: string, desc: string) =>
 // 口の呼び名。向き（入力・出力）ごとに 1, 2 と番号を振り、1つしかなければ番号なし
 export function portLabel(ports: PortDef[], pi: number): string {
   const p = ports[pi];
-  const same = ports.filter((q) => q.io === p.io);
+  if (p.kind === 'b') return 'ドック';
+  const same = ports.filter((q) => q.io === p.io && q.kind !== 'b');
   const io = p.io === 'in' ? '入力' : '出力';
   return same.length > 1 ? `${io} ${same.indexOf(p) + 1}` : io;
 }
@@ -96,7 +97,30 @@ const ICON = {
 };
 export const withIcon = (k: keyof typeof ICON, v: string) => `${ICON[k]} ${v}`;
 const antimatter = (x: number) => withIcon('a', `${x.toFixed(1)} /秒`);
-const portKind = (p: PortDef) => (p.kind === 'm' ? '物質' : 'カウント');
+const portKind = (p: PortDef) => ({ m: '物質', r: 'カウント', b: '瓶' })[p.kind];
+
+// ドックの状態
+function dockText(s: GameState, d: Derived, b: Building): string {
+  const k = d.docks.get(b.id);
+  const bt = k && s.bottles.find((x) => x.id === k.bottle.bottleId);
+  if (bt) {
+    const note = k.live ? '' : !b.built || !k.bottle.built ? '（建設中）' : '（瓶を停止中）';
+    return `瓶 #${bt.id} ${esc(describeLaw(bt.law))}${note}`;
+  }
+  return bottleAtDock(s, b)
+    ? '<span style="color:var(--red)">瓶は別のリアクターが使用中</span>'
+    : '<span style="color:var(--red)">瓶がない（素通し）</span>';
+}
+
+// 瓶を使っているリアクター
+function dockedBy(s: GameState, d: Derived, b: Building): string | null {
+  for (const [id, k] of d.docks)
+    if (k.live && k.bottle.id === b.id) {
+      const r = s.buildings.find((x) => x.id === id);
+      return r ? `${DEFS[r.type].name}の部品（発電なし・素通し）` : null;
+    }
+  return null;
+}
 // マップの三角と同じ形・色の印
 const portMark = (p: PortDef) => `<span class="pm ${p.io} ${p.kind}"></span>`;
 const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
@@ -282,10 +306,6 @@ export class UI {
     $('inspector').addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
       if (t.id === 'ratio') h.setRatio(Number(t.value) / 100);
-    });
-    $('inspector').addEventListener('change', (e) => {
-      const t = e.target as HTMLSelectElement;
-      if (t.id === 'bottlesel') h.setBottle(Number(t.value));
     });
     $('actions').addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
@@ -558,7 +578,7 @@ export class UI {
             return `<button class="tool bottle ${sel}" data-tool="bottle:${b.id}" ${tipDef(`瓶 #${b.id}`, lawClass(b.law), describeLaw(b.law))}><span class="sw" style="background:#bfe8ff;border-radius:50%"></span><span class="nm">瓶 #${b.id} <small style="color:var(--dim)">${b.sub ? '詰め直し' : `第${b.gen}世代`} ${b.size}マス</small></span><span class="key"></span><span class="cost">${esc(lawClass(b.law))}：${esc(describeLaw(b.law))}<br>建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', b.upkeep.toFixed(1))}<br>反物質生成 ${withIcon('a', b.power.toFixed(1))}</span></button>`;
           })
           .join('') || '<div style="color:var(--dim);padding:4px">まだ瓶はありません</div>'
-      : `<div style="color:var(--dim);padding:4px 6px;font-size:11px">${s.bottles.length ? `「${DEFS.bottle.name}」を研究すると、瓶を単体で置けます` : '1回目のアセンションで、この世代の工場が瓶になります'}</div>`;
+      : `<div style="color:var(--dim);padding:4px 6px;font-size:11px">${s.bottles.length ? `「${DEFS.bottle.name}」を研究すると、瓶を置けます` : '1回目のアセンションで、この世代の工場が瓶になります'}</div>`;
     $('palette').innerHTML =
       `<h3>設備</h3>${tools || '<div style="color:var(--dim);padding:4px 6px;font-size:11px">研究パネル（T）で研究すると、建てられるようになります</div>'}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`;
   }
@@ -653,11 +673,6 @@ export class UI {
         controls.push(
           `<div class="row"><span class="k">分配比 r（出力 1 へ）</span><span class="v" id="ratiov"></span></div><input id="ratio" type="range" min="5" max="95" step="5" value="${Math.round(b.ratio * 100)}">`,
         );
-      if (b.type === 'iterator' || b.type === 'diag') {
-        controls.push(
-          `<div class="row"><span class="k">入れる瓶</span></div><select id="bottlesel">${s.bottles.map((x) => `<option value="${x.id}" ${x.id === b.bottleId ? 'selected' : ''}>#${x.id} ${esc(lawClass(x.law))}：${esc(describeLaw(x.law))}</option>`).join('')}</select>`,
-        );
-      }
       const fixed = def.fixed;
       el.innerHTML = `<div class="en">${esc(def.en)}</div><h2>${def.name}${bt ? ` <small style="color:var(--dim)">瓶 #${bt.id}</small>` : ''}</h2>
         <div class="desc">${esc(def.desc)}${b.type === 'diag' ? '<br>カウント m を入れると、瓶の増え方を m 段持ち上げる。m が巨大なら矢印の本数そのものが巨大数になる（f_ω）。' : ''}</div>
@@ -679,7 +694,7 @@ export class UI {
     rows.push(`<div class="row"><span class="k">状態</span><span class="v">${state}</span></div>`);
     if (!def.fixed)
       rows.push(
-        `<div class="row"><span class="k">維持費</span><span class="v">${antimatter(iterUpkeep(s, b))}</span></div>`,
+        `<div class="row"><span class="k">維持費</span><span class="v">${antimatter(upkeepOf(s, b, d.docks))}</span></div>`,
       );
     const gp = d.genPower.get(b.id);
     if (gp != null)
@@ -697,11 +712,16 @@ export class UI {
       rows.push(
         `<div class="row"><span class="k">増え方</span><span class="v">${esc(describeLaw(bt.law))}</span></div>`,
       );
+    const user = dockedBy(s, d, b);
+    if (user)
+      rows.push(
+        `<div class="row"><span class="k">ドック</span><span class="v">${user}</span></div>`,
+      );
     if (b.type === 'iterator' && nd) {
       rows.push(
         nd.rotWired
           ? `<div class="row"><span class="k">回数</span><span class="v">入力 2 から ${withIcon('r', esc(fmt(d.values.ins[ni][2])))}</span></div>`
-          : `<div class="row"><span class="k">回数（時間）</span><span class="v">${withIcon('r', b.count.toFixed(1))}（+${(iterRate(s) * d.speed).toFixed(2)}/秒）</span></div>`,
+          : `<div class="row"><span class="k">回数（時間）</span><span class="v">${withIcon('r', b.count.toFixed(1))}（+${(nd.active && nd.bottleId != null ? iterRate(s) * d.speed : 0).toFixed(2)}/秒）</span></div>`,
       );
     }
     if (b.type === 'diag' && nd)
@@ -726,6 +746,12 @@ export class UI {
       ports.forEach((p, pi) => {
         const v: Big | undefined = p.io === 'in' ? d.values.ins[ni][pi] : d.values.outs[ni][pi];
         const conn = d.connected.get(`${b.id}:${pi}`);
+        if (p.kind === 'b') {
+          rows.push(
+            `<div class="row port ${hot === pi ? 'hot' : ''}" data-port="${pi}"><span class="k">${portMark(p)}ドック</span><span class="v">${dockText(s, d, b)}</span></div>`,
+          );
+          return;
+        }
         rows.push(
           `<div class="row port ${hot === pi ? 'hot' : ''}" data-port="${pi}"><span class="k">${portMark(p)}${portLabel(ports, pi)}（${portKind(p)}）</span><span class="v">${conn ? withIcon(p.kind, esc(fmt(v ?? { n: 0, k: 0, h: 0 }))) : '<span style="color:var(--dim)">未接続</span>'}</span></div>`,
         );
@@ -844,13 +870,15 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
         ? '<span style="color:var(--red)">自動停止（反物質不足）</span>'
         : '<span style="color:var(--green)">稼働中</span>';
   rows.push(row('状態', state));
-  if (!def.fixed) rows.push(row('維持費', antimatter(iterUpkeep(s, b))));
+  if (!def.fixed) rows.push(row('維持費', antimatter(upkeepOf(s, b, d.docks))));
   const gp = b.type === 'gate' ? d.breakdown.gate : d.genPower.get(b.id);
   if (gp != null) rows.push(row('反物質生成', antimatter(gp)));
   if (b.type === 'generator' && gp != null)
     for (const [k, v] of generatorRates(s.gen, d.values.ins[ni][0])) rows.push(row(k, v));
-  if (bt)
-    rows.push(row(b.type === 'bottle' ? '増え方' : `封印宇宙 #${bt.id}`, esc(describeLaw(bt.law))));
+  if (bt) rows.push(row('増え方', esc(describeLaw(bt.law))));
+  const user = dockedBy(s, d, b);
+  if (user) rows.push(row('ドック', user));
+  if (b.type === 'iterator' || b.type === 'diag') rows.push(row('ドック', dockText(s, d, b)));
   if (b.type === 'splitter')
     rows.push(
       row(
@@ -875,6 +903,7 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
   if (ni >= 0) {
     const ports = portsOf(b.type, b.size);
     ports.forEach((p, pi) => {
+      if (p.kind === 'b') return;
       if (b.type === 'gate' || p.io === 'out' || ports.every((q) => q.io === 'in')) {
         if (!d.connected.get(`${b.id}:${pi}`)) return;
         const v = p.io === 'in' ? d.values.ins[ni][pi] : d.values.outs[ni][pi];
@@ -912,7 +941,7 @@ export function helpHtml(): string {
     <span>崩壊</span><span>維持費が供給を超えると、新しい設備から自動停止する。自動停止が続くと猶予が減り、0 で崩壊。手動停止（F）や撤去で需要を下げて立て直す。</span>
     <span>配線</span><span>設備の三角が口（内向き＝入口、外向き＝出口）。口が向かい合えば直結、離れていればパイプでつなぐ。パイプはドラッグした順につながり、隣に並べただけではつながらない。余った端は、向かいの口に自動でつながる。出口どうし・入口どうしをつなぐと赤くなる。物質（${ICON.m} 琥珀）とカウント（${ICON.r} シアン）は別のパイプ。</span>
     <span>コピー禁止</span><span>物質は複製できない。分けたいときは発散プリズム（量が分かれるだけ）。</span>
-    <span>瓶</span><span>アセンションで工場全体が1つの関数（瓶）になる。再帰的リアクターに入れて何度も適用できる。時間で回った回数は瓶に閉じ込められる。待つほど強い瓶になる。</span>
+    <span>瓶</span><span>アセンションで工場全体が1つの関数（瓶）になる。再帰的リアクターのドックに接して置くと、何度も適用できる。1つの瓶が動かせるのは1台だけで、挿した瓶は発電しない。置くほど次の瓶の建設費は上がる。時間で回った回数は瓶に閉じ込められる。待つほど強い瓶になる。</span>
     <span>対角化</span><span>物質デジタイザーで物質の桁数をカウントに変え、再帰的リアクターのカウント口に入れる。自分の大きさで自分を回すと、増え方が一段上がる。その仕組みを瓶に詰めることが次の世代への鍵。</span>
     <span>研究</span><span>余った反物質の一部を研究に回す（割合は研究パネルで変える）。施設も改良も今の世代だけのもので、「永続」だけが次の世代に残る。デジタイザーが読めるカウントには上限があり、研究で桁、塔、矢印と広げる。瓶の中には上限がない。維持費のある研究は、払い続けて起動が終わると効く。不足すると施設より先に止まり、起動はやり直しになる。</span>
     <span>詰め直し</span><span>行き詰まったら、世代を進めずに今の工場を瓶に詰め直せる（マップはリセット）。</span>

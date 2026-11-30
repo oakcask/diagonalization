@@ -73,6 +73,11 @@ function fillPipes(s: GameState, fromX: number) {
   placePath(s, path, 'm');
 }
 
+// x に置くリアクターのドック（上側）に瓶を置く
+function plug(s: GameState, x: number, bottle: number | undefined) {
+  must(place(s, 'bottle', at(x + 1, -1), 4, bottle ?? null), 'docked bottle');
+}
+
 // 建て終わるまで待ち、つないだまま少し流す（特異点の累計とマイルストンを育てる）
 function settle(s: GameState, maxT = hooks.buildLimit, flow = 5) {
   const r = runUntil(
@@ -98,8 +103,10 @@ export function build(s: GameState, blocks: Block[], say: (...a: unknown[]) => v
       bl.t === 'gen'
         ? ['splitter', 'generator']
         : bl.t === 'diagblk'
-          ? ['splitter', 'burner', bl.type]
-          : [bl.type],
+          ? ['bottle', 'splitter', 'burner', bl.type]
+          : bl.type === 'iterator'
+            ? ['bottle', 'iterator']
+            : [bl.type],
     );
     elapsed += s.time - before;
     if (s.status !== 'play') break; // 研究を待つ間にクリアした（または崩壊した）
@@ -133,16 +140,16 @@ export function build(s: GameState, blocks: Block[], say: (...a: unknown[]) => v
       must(place(s, 'generator', at(x, 1), 1), 'generator');
       x++;
     } else if (bl.t === 'dev') {
+      if (bl.type === 'iterator') plug(s, x, bl.bottle);
       const b = must(place(s, bl.type, at(x), 0, bl.bottle ?? null), bl.type);
-      if (bl.bottle != null) b.bottleId = bl.bottle;
       x += b.size === 1 ? 1 : 2;
     } else if (bl.t === 'diagblk') {
       const sp = must(place(s, 'splitter', at(x), 0), 'splitter');
       sp.ratio = bl.ratio ?? 0.5;
       must(place(s, 'burner', at(x, 1), 1), 'burner');
       placePath(s, [at(x, 2)], 'r');
-      const it = must(place(s, bl.type, at(x + 1), 0), bl.type);
-      it.bottleId = bl.bottle;
+      plug(s, x + 1, bl.bottle);
+      must(place(s, bl.type, at(x + 1), 0), bl.type);
       x += 3;
     }
     fillPipes(s, x);

@@ -135,10 +135,11 @@ export function runGen(s: GameState, blocks: Block[], buy: Buy): GenResult {
       const n = treeOf(st).nodes.find((x) =>
         x.effects.some((e) => e.kind === 'unlock' && e.type === t),
       );
+      const pre = n?.requires.flatMap((c) => (c.kind === 'node' ? [c.id] : [])) ?? [];
       runUntil(
         st,
         () => {
-          if (n && canResearch(st, n.id)) startResearch(st, n.id);
+          for (const id of [...pre, n?.id ?? '']) if (canResearch(st, id)) startResearch(st, id);
           return st.unlocked.includes(t);
         },
         IDLE_LIMIT,

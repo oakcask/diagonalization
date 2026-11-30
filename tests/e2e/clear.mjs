@@ -35,7 +35,7 @@ await page.evaluate(() => {
     graph: { nodes: [], edges: [], order: [], cyclic: [] },
   });
   const it = g.place('iterator', 1, 0);
-  it.bottleId = 1;
+  g.place('bottle', 2, -1, 0, 1);
   it.count = 55;
   g.path(Array.from({ length: 14 }, (_, i) => [2 + i, 0]));
 });

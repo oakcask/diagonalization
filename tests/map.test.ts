@@ -6,7 +6,9 @@ import {
   canMove,
   canPlace,
   cellsOf,
+  costOf,
   derive,
+  docksOf,
   type GameState,
   linkLoose,
   makeBottle,
@@ -17,6 +19,8 @@ import {
   placePipe,
   remove,
   rotateBuilding,
+  step,
+  upkeepOf,
 } from '../src/core/sim';
 import { hasCell, rimOf } from '../src/core/terrain';
 import { fixLayout } from './bot';
@@ -242,6 +246,90 @@ describe('wiring', () => {
     put(s, 'merge', at(3));
     placePath(s, [at(1), at(1, 1), at(2, 1), at(3)], 'm');
     expect(links(s)).toContain('splitter.2>merge.1');
+  });
+
+  describe('docking', () => {
+    const bottle = (s: GameState, h: Hex, id = 1) => {
+      const b = place(s, 'bottle', h, 4, id);
+      if (!b) throw new Error(`bottle: ${canPlace(s, 'bottle', h, 4, id)}`);
+      return b;
+    };
+    // 第1世代の工場を瓶にした状態から始める
+    function withBottle() {
+      const s = game();
+      put(s, 'bigx', at(1));
+      placePath(s, row(2, 15), 'm');
+      built(s);
+      ascend(s);
+      fixLayout(s);
+      s.unlocked = ['bigx', 'smallx', 'iterator', 'bottle', 'generator'];
+      return s;
+    }
+
+    it('drives a reactor only while a bottle touches its dock', () => {
+      const s = withBottle();
+      const r = put(s, 'iterator', at(1));
+      placePath(s, row(2, 15), 'm');
+      built(s);
+      step(s, 1);
+      expect(r.count).toBe(0); // 瓶がなければ回らない
+      const b = bottle(s, at(2, -1));
+      expect(docksOf(s).get(r.id)).toMatchObject({ bottle: { id: b.id }, live: false });
+      built(s);
+      const d = step(s, 4);
+      expect(r.count).toBeGreaterThan(0);
+      expect(d.graph.nodes[d.nodeIds.indexOf(r.id)].bottleId).toBe(1);
+      expect(d.connected.get(`${r.id}:3`)).toBe(true);
+    });
+
+    it('turns a docked bottle into a part: no power, upkeep paid once', () => {
+      const s = withBottle();
+      const b = bottle(s, at(2, -1));
+      s.bottles[0].power = 7;
+      b.upkeep = 3;
+      expect(built(s).breakdown.bottles).toBe(7);
+      const before = built(s).demand;
+      const r = put(s, 'iterator', at(1));
+      expect(derive(s).projectedDemand).toBeCloseTo(before + r.upkeep + 7); // 失う発電も見込む
+      const d = built(s);
+      expect(d.breakdown.bottles).toBe(0);
+      expect(upkeepOf(s, b)).toBe(0);
+      expect(d.demand).toBeCloseTo(before + r.upkeep);
+      b.manualStop = true;
+      expect(docksOf(s).get(r.id)?.live).toBe(false);
+    });
+
+    it('lets one bottle drive only the reactor placed first', () => {
+      const s = withBottle();
+      const r1 = put(s, 'iterator', at(1, 2));
+      const b = bottle(s, at(2, 1));
+      const r2 = put(s, 'iterator', at(4, -1), 3); // 反対側から同じ瓶に接する
+      built(s);
+      expect([...docksOf(s)].map(([id, k]) => [id, k.bottle.id])).toEqual([[r1.id, b.id]]);
+      remove(s, r1);
+      expect(docksOf(s).get(r2.id)?.bottle).toBe(b);
+    });
+
+    it('works with a dock in every rotation', () => {
+      for (let rot = 0; rot < 6; rot++) {
+        const s = withBottle();
+        const r = put(s, 'iterator', at(6, 1), rot);
+        const front = neighbor(at(6, 1), turn(5 + rot, 0));
+        const turns = [0, 1, 2, 3, 4, 5].filter((t) => !canPlace(s, 'bottle', front, t, 1));
+        expect(turns.length).toBeGreaterThan(0);
+        place(s, 'bottle', front, turns[0], 1);
+        built(s);
+        expect(docksOf(s).get(r.id)?.live).toBe(true);
+      }
+    });
+
+    it('doubles the price for every bottle placed, whichever it is', () => {
+      const s = withBottle();
+      const { build } = costOf(s, 'bottle', 1);
+      s.bottles.push({ ...s.bottles[0], id: 2 });
+      bottle(s, at(5, -1), 2);
+      expect(costOf(s, 'bottle', 1).build).toBeCloseTo(build * 2);
+    });
   });
 
   it('keeps the circuit in the bottle', () => {

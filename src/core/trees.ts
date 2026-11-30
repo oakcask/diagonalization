@@ -106,7 +106,10 @@ const ASC_UNLOCKS: TechNode[] = Object.entries(UNLOCKS_BY_ASC).flatMap(([asc, ty
   types.map((type) => {
     const base = ASC_COST[type];
     if (base === undefined) throw new Error(`no research cost for ${type}`);
-    return unlock(type, base, [{ kind: 'asc', n: Number(asc) }]);
+    const req: TechNode['requires'] = [{ kind: 'asc', n: Number(asc) }];
+    // ドックに挿す瓶がないと動かない
+    if (type === 'iterator' || type === 'diag') req.push({ kind: 'node', id: 'unlock-bottle' });
+    return unlock(type, base, req);
   }),
 );
 

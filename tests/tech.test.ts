@@ -14,6 +14,7 @@ import {
 } from '../src/core/sim';
 import {
   LEGACY,
+  obtainable,
   patchTree,
   researchCost,
   setTechStop,
@@ -77,7 +78,12 @@ describe('テクノロジーツリー', () => {
     for (const type of [...types, 'digitcopy', 'fullcopy'] as const)
       expect(s.unlocked).not.toContain(type);
     expect(queueResearch(s, 'unlock-fullcopy')).toBe(false); // 階数的複製器が先
-    for (const type of [...types, 'digitcopy'])
+    expect(queueResearch(s, 'unlock-iterator')).toBe(false); // 封印宇宙が先
+    expect(obtainable(s, 'diag')).toBe(true);
+    expect(obtainable(newGame(1, DEFAULT_TREE), 'diag')).toBe(false);
+    expect(queueResearch(s, 'unlock-bottle')).toBe(true);
+    for (let i = 0; i < 4000; i++) step(s, 0.25);
+    for (const type of [...types.filter((t) => t !== 'bottle'), 'digitcopy'])
       expect(queueResearch(s, `unlock-${type}`), type).toBe(true);
     for (let i = 0; i < 8000; i++) step(s, 0.25); // 供給 34/秒で待つ
     expect(queueResearch(s, 'unlock-fullcopy')).toBe(true);
@@ -88,20 +94,21 @@ describe('テクノロジーツリー', () => {
   it('施設はアセンションで失い、研究し直す。詰め直しでは失わない', () => {
     const s = newGame(1, DEFAULT_TREE);
     s.gen = 2;
-    for (const t of ['bigx', 'iterator']) {
+    for (const t of ['bigx', 'bottle', 'iterator']) {
       queueResearch(s, `unlock-${t}`);
       for (let i = 0; i < 400; i++) step(s, 0.25);
     }
-    expect(s.unlocked).toEqual(['bigx', 'iterator']);
+    expect(s.unlocked).toEqual(['bigx', 'bottle', 'iterator']);
     ascend(s, true);
-    expect(s.unlocked).toEqual(['bigx', 'iterator']);
+    expect(s.unlocked).toEqual(['bigx', 'bottle', 'iterator']);
     s.tech = { ...s.tech, tower: 1 };
     ascend(s);
     expect(s.unlocked).toEqual([]);
     expect(s.tech).toEqual({ tower: 1 }); // 永続は残る
     const iter = DEFAULT_TREE.nodes.find((n) => n.id === 'unlock-iterator') as TechNode;
     expect(researchCost(s, iter)).toBeCloseTo(600 * 1.6);
-    expect(queueResearch(s, 'unlock-iterator')).toBe(true);
+    expect(queueResearch(s, 'unlock-iterator')).toBe(false); // 封印宇宙も取り直し
+    expect(queueResearch(s, 'unlock-bottle')).toBe(true);
     // legacy は失わない
     const l = newGame(1);
     l.gen = 2;

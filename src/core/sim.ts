@@ -11,7 +11,7 @@ import {
   NAMED,
   namedById,
   PIPE_BUILD,
-  type PortKind,
+  type PipeKind,
   type Size,
   TREE3,
 } from './defs';
@@ -68,7 +68,7 @@ export interface Building extends BuildingLike {
   manualStop: boolean;
   autoStop: boolean;
   ratio: number;
-  bottleId: number | null;
+  bottleId: number | null; // 瓶だけが持つ。リアクターが使う瓶は docksOf で決まる
   count: number;
   charge?: number; // カウント口に買った進み具合（世代の範囲を 1 として）
   order: number;
@@ -89,7 +89,7 @@ export interface Bottle {
   reached: Big;
   land: Hex[];
   mini: MiniItem[];
-  pipes: (Hex & { kind: PortKind; ends: HexDir[] })[];
+  pipes: (Hex & { kind: PipeKind; ends: HexDir[] })[];
   graph: Graph; // 中身（入れ子の評価用ではなく、記録として）
 }
 
@@ -166,6 +166,7 @@ export interface Derived {
   genPower: Map<number, number>;
   pipeEnds: Map<string, HexDir[]>;
   routes: Map<string, Hex[]>;
+  docks: Map<number, Dock>; // リアクターの id -> ドックの瓶
 }
 
 export function graceMax(s: GameState): number {
@@ -356,7 +357,7 @@ function addFixed(s: GameState, type: BType, at: Hex): Building {
 
 export function newGame(seed: number, tree: TechTree = LEGACY): GameState {
   const s: GameState = {
-    version: 2,
+    version: 3,
     seed,
     gen: 1,
     time: 0,
@@ -410,19 +411,17 @@ export function sizeFor(s: GameState, type: BType, bottleId: number | null): Siz
   return DEFS[type].size;
 }
 
-export function countOf(s: GameState, type: BType, bottleId: number | null): number {
-  return s.buildings.filter(
-    (b) => b.type === type && (type !== 'bottle' || b.bottleId === bottleId),
-  ).length;
+// 瓶は中身によらず、まとめて数える
+export function countOf(s: GameState, type: BType): number {
+  return s.buildings.filter((b) => b.type === type).length;
 }
 
 // 瓶まわりの釣り合い（bot での検討用に外から変えられる）
 export const BALANCE = {
-  bottleBuild: 0.5, // 瓶の建設費 = 工場の建設費の合計 × これ
+  bottleBuild: 0.7, // 瓶の建設費 = 工場（置いた瓶も含む）の建設費の合計 × これ
   bottleUpkeep: 0.4, // 瓶の維持費 = 工場の維持費の合計 × これ
   bottlePower: 0.5, // 瓶の生成 = 工場の生成 × これ
   bottlePowerCap: Infinity, // 瓶の生成は維持費 × これまで
-  iterPaysBottle: false, // 再帰的リアクター・対角化超越炉は入れる瓶の建設費も払う
   milestoneSupply: 1, // マイルストン1個あたりの供給
   gateRefInput: 10, // 具現化装置の生成を測るときに回路へ入れる基準の値
   // 回数の買い方：time=時間で回る（現状） buy=反物質で買うだけ mixed=時間＋買い足し
@@ -443,10 +442,8 @@ export function costOf(
     const bt = s.bottles.find((b) => b.id === bottleId);
     build = bt?.build ?? 0;
     upkeep = bt?.upkeep ?? 0;
-  } else if (BALANCE.iterPaysBottle && (type === 'iterator' || type === 'diag')) {
-    build += s.bottles.find((b) => b.id === (bottleId ?? latestBottle(s)))?.build ?? 0;
   }
-  const n = countOf(s, type, bottleId);
+  const n = countOf(s, type);
   if (type !== 'bottle') {
     const k = stat(s, 'costGen') ** (s.gen - 1);
     build *= k;
@@ -455,13 +452,46 @@ export function costOf(
   return { build: build * (1 + stat(s, 'copyGrowth')) ** n, upkeep };
 }
 
-export function iterUpkeep(s: GameState, b: Building): number {
+export interface Dock {
+  bottle: Building;
+  live: boolean; // 挿して使っている（false なら、どちらかが建設中か、瓶が止めてある）
+}
+
+// ドックの向かいにある瓶
+export function bottleAtDock(s: GameState, b: Building): Building | null {
+  const p = absPorts(b).find((x) => x.kind === 'b');
+  if (!p) return null;
+  const front = hexKey(portFront(p));
+  return (
+    s.buildings.find((x) => x.type === 'bottle' && cellsOf(x).some((h) => hexKey(h) === front)) ??
+    null
+  );
+}
+
+// リアクターの id -> 使う瓶。1つの瓶は1台だけが使い、先に置いたリアクターが優先
+export function docksOf(s: GameState): Map<number, Dock> {
+  const out = new Map<number, Dock>();
+  const used = new Set<number>();
+  for (const b of [...s.buildings].sort((x, y) => x.order - y.order)) {
+    const bottle = bottleAtDock(s, b);
+    if (!bottle || used.has(bottle.id)) continue;
+    used.add(bottle.id);
+    out.set(b.id, { bottle, live: b.built && bottle.built && !bottle.manualStop });
+  }
+  return out;
+}
+
+function liveBottles(docks: Map<number, Dock>): Set<number> {
+  return new Set([...docks.values()].filter((k) => k.live).map((k) => k.bottle.id));
+}
+
+// 挿した瓶の維持費は、瓶ではなくリアクターが払う
+export function upkeepOf(s: GameState, b: Building, docks = docksOf(s)): number {
+  if (b.type === 'bottle' && liveBottles(docks).has(b.id)) return 0;
   let u = b.upkeep;
   if (b.type === 'iterator') u *= stat(s, 'iterUpkeep');
-  if ((b.type === 'iterator' || b.type === 'diag') && b.bottleId != null) {
-    u += s.bottles.find((x) => x.id === b.bottleId)?.upkeep ?? 0;
-  }
-  return u;
+  const k = docks.get(b.id);
+  return k?.live ? u + k.bottle.upkeep : u;
 }
 
 export function canPlace(
@@ -475,7 +505,7 @@ export function canPlace(
   if (!s.unlocked.includes(type)) return 'まだ解放されていません';
   if (type === 'bottle' && !s.bottles.some((b) => b.id === bottleId)) return '瓶がありません';
   const max = DEFS[type].maxCount;
-  if (max && countOf(s, type, null) >= max) return `${DEFS[type].name}は ${max} 台までです`;
+  if (max && countOf(s, type) >= max) return `${DEFS[type].name}は ${max} 台までです`;
   const size = sizeFor(s, type, bottleId);
   const occ = occupancy(s);
   for (const h of cellsOf({ ...at, size, rot })) {
@@ -512,12 +542,7 @@ export function place(
     manualStop: false,
     autoStop: false,
     ratio: 0.5,
-    bottleId:
-      type === 'bottle'
-        ? bottleId
-        : type === 'iterator' || type === 'diag'
-          ? latestBottle(s)
-          : null,
+    bottleId: type === 'bottle' ? bottleId : null,
     count: type === 'iterator' ? stat(s, 'iterStart') : 0,
     order: s.orderCounter++,
   };
@@ -525,12 +550,8 @@ export function place(
   return b;
 }
 
-function latestBottle(s: GameState): number | null {
-  return s.bottles.length ? s.bottles[s.bottles.length - 1].id : null;
-}
-
 // 1マス分のパイプを置く。すでに同じ種類のパイプがあれば、そのまま使う
-export function placePipe(s: GameState, at: Hex, kind: PortKind): boolean {
+export function placePipe(s: GameState, at: Hex, kind: PipeKind): boolean {
   if (s.status !== 'play') return false;
   if (!hasCell(s.terrain, at)) return false;
   if (kind === 'r' && !s.unlocked.includes('burner')) return false;
@@ -550,7 +571,7 @@ export function placePipe(s: GameState, at: Hex, kind: PortKind): boolean {
 
 // 隣り合うマスを順にたどってパイプを敷き、たどった順につなぐ。
 // 端が設備なら、そのポートにつなぐ。最後に敷けた位置の番号を返す（1つも敷けなければ -1）
-export function placePath(s: GameState, path: Hex[], kind: PortKind): number {
+export function placePath(s: GameState, path: Hex[], kind: PipeKind): number {
   let last = -1;
   for (let i = 0; i < path.length; i++) {
     const at = path[i];
@@ -647,6 +668,7 @@ export interface Topology {
   connected: Map<string, boolean>;
   pipeEnds: Map<string, HexDir[]>; // パイプが実際につながっている向き
   routes: Map<string, Hex[]>; // "to:toPort" -> 通るパイプのマス（出口から入口の順）
+  docks: Map<number, Dock>;
 }
 
 // 建設中の設備も配線には含め、素通しとして扱う（opts.builtOnly で除外）
@@ -705,11 +727,23 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
     seen.add(k2);
     dedup.push(e);
   }
+  const docks = docksOf(s);
+  const docked = liveBottles(docks);
+  for (const [id, k] of docks)
+    if (k.live) {
+      const b = live.find((x) => x.id === id) as Building;
+      connected.set(`${id}:${absPorts(b).find((p) => p.kind === 'b')?.pi}`, true);
+    }
+  // 挿した瓶は、止まった設備と同じく素通し
+  const bottleOf = (b: Building): number | null => {
+    const k = docks.get(b.id);
+    return k ? (k.live ? k.bottle.bottleId : null) : b.bottleId;
+  };
   const nodes: GNode[] = live.map((b) => ({
     type: b.type,
-    active: b.built && !b.manualStop && !b.autoStop,
+    active: b.built && !b.manualStop && !b.autoStop && !docked.has(b.id),
     ratio: b.ratio,
-    bottleId: b.bottleId,
+    bottleId: bottleOf(b),
     count: b.count,
     size: b.size,
     rotWired: false,
@@ -744,6 +778,7 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
     connected,
     pipeEnds: wiring.ends,
     routes,
+    docks,
   };
 }
 
@@ -850,6 +885,7 @@ export function derive(s: GameState): Derived {
   let bottleP = 0;
   let accelSum = 0;
   const genPower = new Map<number, number>();
+  const docked = liveBottles(topo.docks);
   topo.graph.nodes.forEach((nd, i) => {
     const b = byId.get(topo.nodeIds[i])!;
     if (nd.type === 'generator' && b.built && !b.manualStop) {
@@ -857,7 +893,7 @@ export function derive(s: GameState): Derived {
       genPower.set(b.id, p);
       genP += p;
     }
-    if (nd.type === 'bottle' && b.built && !b.manualStop) {
+    if (nd.type === 'bottle' && b.built && !b.manualStop && !docked.has(b.id)) {
       const bt = s.bottles.find((x) => x.id === b.bottleId);
       if (bt) {
         genPower.set(b.id, bt.power);
@@ -878,9 +914,12 @@ export function derive(s: GameState): Derived {
   let demand = 0;
   let projected = 0;
   for (const b of s.buildings) {
-    const u = iterUpkeep(s, b);
+    const u = upkeepOf(s, b, topo.docks);
     if (b.built && !b.manualStop && !b.autoStop) demand += u;
     if (!b.manualStop && !b.autoStop) projected += u;
+    // 建設中のリアクターができると、ドックの瓶は発電しなくなる
+    const k = topo.docks.get(b.id);
+    if (k && !b.built) projected += genPower.get(k.bottle.id) ?? 0;
   }
   for (const n of upkeepNodes(s)) {
     const u = techUpkeep(s, n);
@@ -910,6 +949,7 @@ export function derive(s: GameState): Derived {
     genPower,
     pipeEnds: topo.pipeEnds,
     routes: topo.routes,
+    docks: topo.docks,
   };
 }
 
@@ -923,7 +963,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   // 時間で回る反復器
   if (BALANCE.countMode !== 'buy')
     d.graph.nodes.forEach((nd, i) => {
-      if (nd.type === 'iterator' && nd.active && !nd.rotWired) {
+      if (nd.type === 'iterator' && nd.active && nd.bottleId != null && !nd.rotWired) {
         const b = s.buildings.find((x) => x.id === d.nodeIds[i])!;
         b.count += iterRate(s) * d.speed * dt;
       }
@@ -950,13 +990,13 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
       if (demand <= d.supply + 1e-9) break;
       if (b.autoStop) continue;
       b.autoStop = true;
-      demand -= iterUpkeep(s, b);
+      demand -= upkeepOf(s, b, d.docks);
     }
     // 反物質を生む設備しか残っていないのに足りない場合も赤字
   } else {
     const stopped = cands.filter((b) => b.autoStop).sort((a, b) => a.order - b.order);
     for (const b of stopped) {
-      const u = iterUpkeep(s, b);
+      const u = upkeepOf(s, b, d.docks);
       if (demand + u <= d.supply * 0.98) {
         b.autoStop = false;
         demand += u;
@@ -1088,7 +1128,7 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
   for (const b of s.buildings) {
     if (!b.built) continue;
     build += b.cost;
-    if (!b.manualStop) upkeep += iterUpkeep(s, b);
+    if (!b.manualStop) upkeep += upkeepOf(s, b, d.docks);
   }
   for (const k in s.pipes) if (s.pipes[k].built) build += s.pipes[k].cost;
   const area =
