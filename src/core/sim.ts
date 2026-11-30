@@ -145,7 +145,7 @@ export interface GameState {
   breakthroughs: string[];
   treeId?: string; // テクノロジーツリー（古いセーブには無い。legacy とみなす）
   tech?: Record<string, number>; // 取った段数
-  techCharge?: Record<string, number>; // 維持費のあるテクノロジーの起動の進み（秒）
+  techPaid?: Record<string, number>; // テクノロジーの維持費を払い続けている時間（秒）
   techOff?: string[]; // 反物質不足で止まっているテクノロジー
   techStop?: string[]; // 手で止めているテクノロジー
   research?: { id: string; cost: number; progress: number }[]; // 研究の列（先頭から進む）
@@ -1150,16 +1150,16 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     .filter((b) => b.built && !b.manualStop && !DEFS[b.type].generates)
     .sort((a, b) => b.order - a.order);
   let demand = d.demand;
-  // 足りなければ、施設より先に維持費のあるテクノロジーを止める（起動はやり直し）
+  // 足りなければ、施設より先に維持費のあるテクノロジーを止める
   const powered = upkeepNodes(s);
   for (const n of [...powered].reverse()) {
     if (demand <= d.supply + 1e-9) break;
     if (s.techOff?.includes(n.id)) continue;
     s.techOff = [...(s.techOff ?? []), n.id];
     // 止まったばかりのものが細かく行き来しても、通知はくり返さない
-    if ((s.techCharge?.[n.id] ?? 0) > 5)
+    if ((s.techPaid?.[n.id] ?? 0) > 5)
       events.push({ kind: 'warn', text: `反物質不足で停止：${n.name}`, t: s.time });
-    if (s.techCharge) s.techCharge[n.id] = 0;
+    if (s.techPaid) s.techPaid[n.id] = 0;
     demand -= techUpkeep(s, n);
   }
   if (demand > d.supply + 1e-9) {
@@ -1187,11 +1187,8 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
       s.techOff = s.techOff.filter((id) => id !== n.id);
       demand += u;
     }
-    s.techCharge ??= {};
-    const was = s.techCharge[n.id] ?? 0;
-    s.techCharge[n.id] = was + dt;
-    if (n.warmup && was < n.warmup && was + dt >= n.warmup)
-      events.push({ kind: 'info', text: `起動完了：${n.name}`, t: s.time });
+    s.techPaid ??= {};
+    s.techPaid[n.id] = (s.techPaid[n.id] ?? 0) + dt;
   }
   const deficit = s.buildings.some((b) => b.autoStop) || demand > d.supply + 1e-9;
   if (deficit) {

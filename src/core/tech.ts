@@ -60,9 +60,8 @@ export interface TechNode {
   };
   max?: number; // 省略時は無限
   scope: 'gen' | 'permanent';
-  // 効いている間の維持費（1段あたり）。払えなくなると止まり、起動からやり直す
+  // 効いている間の維持費（1段あたり）。払えなくなると止まる
   upkeep?: { base: number; genScale?: number };
-  warmup?: number; // 維持費を払い続けてこの秒数たつと効きはじめる
   toggle?: boolean; // 維持費がなくても手で止められる（維持費のあるものは常に止められる）
   effects: Effect[];
 }
@@ -81,7 +80,7 @@ export interface TechState {
   gen: number;
   treeId?: string;
   tech?: Record<string, number>;
-  techCharge?: Record<string, number>; // 起動の進み（秒）
+  techPaid?: Record<string, number>; // 維持費を払い続けている時間（秒）
   techOff?: string[]; // 反物質不足で止まっているもの
   techStop?: string[]; // 手で止めているもの
   breakthroughs: string[];
@@ -230,13 +229,10 @@ export function techLevel(s: TechState, id: string): number {
   return n;
 }
 
-// 今効いている段数（維持費のあるものは、起動が終わるまで 0）
+// 今効いている段数。維持費のあるものは、払い始めるまで 0（払えないものを入れ直した瞬間だけ効くのを防ぐ）
 export function activeLevel(s: TechState, n: TechNode): number {
   const lv = techLevel(s, n.id);
-  if (s.techStop?.includes(n.id)) return 0;
-  if (!lv || !n.upkeep) return lv;
-  if (s.techOff?.includes(n.id)) return 0;
-  return (s.techCharge?.[n.id] ?? 0) >= (n.warmup ?? 0) ? lv : 0;
+  return lv && runState(s, n) === 'on' ? lv : 0;
 }
 
 export function techUpkeep(s: TechState, n: TechNode): number {
@@ -254,13 +250,13 @@ export function techUpkeepTerms(s: TechState, n: TechNode): Term[] {
   ];
 }
 
-// 手で止める・動かす（止めると起動はやり直し）
+// 手で止める・動かす
 export function setTechStop(s: TechState, id: string, stop: boolean) {
   s.techStop = (s.techStop ?? []).filter((x) => x !== id);
   s.techOff = (s.techOff ?? []).filter((x) => x !== id);
   if (!stop) return;
   s.techStop.push(id);
-  if (s.techCharge) s.techCharge[id] = 0;
+  if (s.techPaid) s.techPaid[id] = 0;
 }
 
 // 維持費のかかる、取得済みで手で止めていないノード
@@ -304,14 +300,14 @@ export function statFactors(s: TechState, st: Stat, op: 'add' | 'mul'): Term[] {
 }
 
 // 維持費や切り替えのあるものの状態
-export function runState(s: TechState, n: TechNode): 'stop' | 'off' | 'warm' | 'on' {
+export function runState(s: TechState, n: TechNode): 'stop' | 'off' | 'wait' | 'on' {
   if (s.techStop?.includes(n.id)) return 'stop';
   if (s.techOff?.includes(n.id)) return 'off';
-  if (n.upkeep && (s.techCharge?.[n.id] ?? 0) < (n.warmup ?? 0)) return 'warm';
+  if (n.upkeep && !s.techPaid?.[n.id]) return 'wait'; // 次の step で払えるか決まる
   return 'on';
 }
 
-// 取得済みなのに、止まっているか起動中で、この係数に効いていないノード
+// 取得済みなのに、まだ動いていなくて、この係数に効いていないノード
 export function idleNodes(s: TechState, st: Stat): TechNode[] {
   return treeOf(s).nodes.filter(
     (n) =>
@@ -401,6 +397,6 @@ export function expireGenTech(s: TechState) {
   for (const n of tree.nodes) if (n.scope === 'gen' && s.tech) delete s.tech[n.id];
   s.unlocked = [...tree.start];
   for (const n of tree.nodes) if (techLevel(s, n.id)) applyUnlocks(s, n);
-  s.techCharge = {}; // 起動は世代ごとにやり直し
+  s.techPaid = {};
   s.techOff = [];
 }

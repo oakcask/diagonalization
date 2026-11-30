@@ -1138,9 +1138,6 @@ input.seed {
 .tc .bad {
   color: var(--red);
 }
-.tc .warm {
-  color: var(--amber);
-}
 #tree {
   background: #1a1230;
   color: var(--text);
