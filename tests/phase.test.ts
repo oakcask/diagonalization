@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { chasePhase, stageAt } from '../src/render/phase';
+
+function run(from: number, to: number, limit: number) {
+  const seen: number[] = [];
+  let p = from;
+  let t = 0;
+  while (p !== to && t < limit) {
+    p = chasePhase(p, to, 1 / 60);
+    t += 1 / 60;
+    const s = stageAt(p).s;
+    if (seen[seen.length - 1] !== s) seen.push(s);
+  }
+  return { p, t, seen };
+}
+
+describe('下の世界の表示の追いつき', () => {
+  it('層をまたぐ急な成長でも、すべての段階を順に通る', () => {
+    const r = run(0, 30, 120);
+    expect(r.p).toBe(30);
+    expect(r.seen).toEqual(Array.from({ length: 31 }, (_, i) => i));
+    expect(r.t).toBeGreaterThan(55);
+  });
+
+  it('1フレームが長くても行き過ぎない', () => {
+    expect(chasePhase(0, 0.2, 10)).toBeCloseTo(0.2);
+    expect(chasePhase(5, 4.9, 10)).toBeCloseTo(4.9);
+  });
+
+  it('層の境目で次の層の始まりに移る', () => {
+    expect(stageAt(11.9)).toMatchObject({ layer: 0, stage: 11 });
+    expect(stageAt(12)).toMatchObject({ layer: 1, stage: 0, local: 0 });
+  });
+});

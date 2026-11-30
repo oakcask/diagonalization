@@ -112,7 +112,6 @@ export class WorldView {
   private galaxy: THREE.Points;
   private universe: THREE.Points;
   private hue = 0;
-  p = 0; // 表示している進み具合（目標に向かってなめらかに追う）
   private spin = 0;
 
   constructor() {
@@ -362,13 +361,10 @@ export class WorldView {
     );
   }
 
-  // target: 0〜12 の進み具合。値が下がれば世界も逆にたどって崩れていく。
-  update(target: number, hue: number, dt: number, paused: boolean) {
-    // 層が変わったとき（宇宙がひと粒になった）は、はじめからやり直す
-    if (Math.abs(target - this.p) > 6) this.p = target > this.p ? 0 : target;
-    this.p += (target - this.p) * Math.min(1, dt * 1.2);
+  // p: 層の中での進み具合（0〜12）。値が下がれば世界も逆にたどって崩れていく。
+  update(p: number, hue: number, dt: number, paused: boolean) {
     if (!paused) this.spin += dt;
-    this.apply(this.p, hue);
+    this.apply(p, hue);
   }
 
   private apply(p: number, hue: number) {

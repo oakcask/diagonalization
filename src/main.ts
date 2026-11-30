@@ -188,6 +188,7 @@ function start(state: GameState) {
   tool = { kind: 'select' };
   view.collapsed = false;
   view.cleared = false;
+  view.resetWorld();
   busy = false;
   ui.closeModal();
   setPaused(false);

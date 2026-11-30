@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { type Big, cmp } from '../core/big';
+import { cmp } from '../core/big';
 import {
   type BType,
   DEFS,
@@ -25,6 +25,7 @@ import {
   mindex,
 } from '../core/sim';
 import { hasCell, type Terrain } from '../core/terrain';
+import { BANG_CHARGE, BigBang } from './bang';
 import {
   boundsOf,
   centroid,
@@ -37,6 +38,7 @@ import {
 } from './island';
 import { Jet } from './jet';
 import { AMBER, buildingVisual, CYAN, glassBottle, mat, miniDiorama, portMarker } from './meshes';
+import { chasePhase, layerStart, stageAt, worldPhase } from './phase';
 import { cloudTexture, diskTexture, glowTexture, labelTexture } from './textures';
 import { STAGE_NAMES, WorldView } from './world';
 
@@ -103,13 +105,7 @@ const blueprintWire = new THREE.MeshBasicMaterial({
   wireframe: true,
 });
 
-// 下の世界の進み具合。pf は連続値（12 で宇宙が1つ育ちきり、次の層へ）
-export function stageOf(v: Big): { layer: number; stage: number; s: number; local: number } {
-  const pf = Math.max(0, (mindex(v) + 1) * 1.5);
-  const s = Math.floor(pf);
-  const layer = Math.floor(pf / 12);
-  return { layer, stage: s % 12, s, local: pf - layer * 12 };
-}
+const BANG_AT = 3.4; // 昇格の演出で、瓶に栓をしたあと下の世界が弾ける時刻（秒）
 
 const barWidth = (size: Size) => (size === 1 ? 0.8 : 1.5);
 
@@ -152,9 +148,12 @@ export class GameView {
   clouds: THREE.Mesh[] = [];
   worldRoot = new THREE.Group();
   world = new WorldView();
-  worldTarget = 0;
+  private bang = new BigBang();
+  private worldHeld = false; // 弾けて消えるまで、今の姿のまま待つ
+  worldTarget = 0; // 物質の量に見合う進み具合（層をまたいで続く値）
+  worldShown = 0; // 表示している進み具合。worldTarget をゆっくり追う
   worldOverride: number | null = null; // 開発・確認用
-  stageKey = -1;
+  stageKey = -1; // 表示している段階。-1 なら次の sync で物質の量にすぐ合わせる
   layer = 0;
   stars: THREE.Points;
   constellations: { g: THREE.Group; id: string; idx: number; mats: THREE.Material[] }[] = [];
@@ -298,7 +297,7 @@ export class GameView {
       this.scene.add(c);
     }
     this.worldRoot.position.y = -40;
-    this.worldRoot.add(this.world.group);
+    this.worldRoot.add(this.world.group, this.bang.group);
     this.scene.add(this.worldRoot);
     const wl = new THREE.PointLight(0xffeedd, 400, 120);
     wl.position.set(0, -20, 0);
@@ -586,17 +585,8 @@ export class GameView {
     this.updateFlowValues(d);
 
     // 下の世界
-    const st = stageOf(d.matter);
-    this.worldTarget = this.worldOverride ?? st.local;
-    if (st.s !== this.stageKey) {
-      const newLayer = st.layer > this.layer && this.stageKey >= 0;
-      if (this.stageKey >= 0 && st.s > this.stageKey)
-        this.stageChanged?.(STAGE_NAMES[st.stage], st.layer, newLayer);
-      if (st.layer !== this.layer)
-        this.scene.background = new THREE.Color(0x07040f).offsetHSL(st.layer * 0.18, 0.1, 0);
-      this.stageKey = st.s;
-      this.layer = st.layer;
-    }
+    this.worldTarget = worldPhase(d.matter);
+    if (this.stageKey < 0) this.worldShown = this.worldTarget;
 
     // 星座
     const gi = mindex(d.matter);
@@ -1059,7 +1049,7 @@ export class GameView {
       if (!paused) c.rotation.z += dt * 0.004 * (i % 2 ? 1 : -1) * (1 + i * 0.3);
     });
     // 世界
-    this.world.update(this.worldTarget, this.layer * 0.18, dt, paused);
+    this.updateWorld(dt, paused);
     this.shelf.children.forEach((g, i) => {
       g.rotation.y += dt * 0.3;
       g.position.y = this.shelfSlot(i).y + Math.sin(this.time * 0.8 + i) * 0.25;
@@ -1069,6 +1059,40 @@ export class GameView {
         c.scale.setScalar(8 + Math.sin(this.time * 1.5) * 0.6 + (this.holeType % 2 ? 4 : 0));
     });
     this.composer.render();
+  }
+
+  // 下の世界の表示を物質の量に追いつかせる。知らせや背景も、表示のほうに合わせる
+  private updateWorld(dt: number, paused: boolean) {
+    if (this.worldOverride !== null) this.worldShown = this.worldOverride;
+    else if (!this.worldHeld && !this.bang.charging) {
+      const next = chasePhase(this.worldShown, this.worldTarget, dt);
+      const edge = layerStart(next);
+      if (edge > this.worldShown) {
+        // 宇宙が育ちきった。弾けるまで手前で待ち、弾けたら次の層のはじまりへ（カメラは動かさない）
+        this.worldShown = edge - 1e-6;
+        this.bang.start(false, () => {
+          this.worldShown = edge;
+        });
+      } else this.worldShown = next;
+    }
+    this.bang.update(dt, this.world.group);
+    const st = stageAt(this.worldShown);
+    if (st.s !== this.stageKey) {
+      if (this.stageKey >= 0 && st.s > this.stageKey)
+        this.stageChanged?.(STAGE_NAMES[st.stage], st.layer, st.layer > this.layer);
+      if (st.layer !== this.layer)
+        this.scene.background = new THREE.Color(0x07040f).offsetHSL(st.layer * 0.18, 0.1, 0);
+      this.stageKey = st.s;
+      this.layer = st.layer;
+    }
+    this.world.update(st.local, st.layer * 0.18, dt, paused);
+  }
+
+  // 別のゲームを始めるとき、前の世界から追わずに今の状態から表示する
+  resetWorld() {
+    this.bang.stop();
+    this.worldHeld = false;
+    this.stageKey = -1;
   }
 
   updateChimney(dt: number) {
@@ -1156,6 +1180,9 @@ export class GameView {
     const cork = glass.getObjectByName('cork')!;
     const corkY = cork.position.y;
     this.zoomTarget = 1;
+    this.bang.cancel(); // 層の変わり目の演出が始まっていても、昇格のほうを優先する
+    this.worldHeld = true;
+    let banged = false;
     const slot = this.shelfSlot(slotIndex);
     this.anims.push({
       t: 0,
@@ -1180,6 +1207,15 @@ export class GameView {
           newRoot.position.y = -70 * (1 - e);
         }
         if (T > 5.6) this.zoomTarget = 0;
+        if (T >= BANG_AT - BANG_CHARGE && !banged) {
+          banged = true;
+          this.bang.start(true, () => {
+            // 弾けた瞬間に、次の世界のはじまりへ
+            this.worldHeld = false;
+            this.worldShown = this.worldTarget;
+            this.stageKey = -1;
+          });
+        }
       },
       done: () => {
         this.scene.remove(anim);
@@ -1195,6 +1231,10 @@ export class GameView {
 
   playCollapse() {
     this.collapsed = true;
+    this.bang.cancel();
+    // 追いつく途中でも、今見えている姿から崩れ始める
+    this.worldTarget = Math.min(this.worldTarget, this.worldShown);
+    const worldFloor = layerStart(this.worldShown);
     this.zoomTarget = 0.6;
     const parts = [...this.buildingsG.children, ...this.pipesG.children, ...this.portsG.children];
     const vel = parts.map(
@@ -1228,7 +1268,7 @@ export class GameView {
         }
         rockMat.color.lerp(new THREE.Color(0x0a0608), dt * 0.6);
         this.lights.hemi.intensity = 0.9 * (1 - t * 0.7);
-        this.worldTarget = Math.max(0, this.worldTarget - dt * 1.5); // 世界が風化して崩れていく
+        this.worldTarget = Math.max(worldFloor, this.worldTarget - dt * 1.5); // 世界が風化して崩れていく
         this.scene.background = (this.scene.background as THREE.Color)
           .clone()
           .lerp(new THREE.Color(0x000000), dt);
