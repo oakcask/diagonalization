@@ -4,7 +4,15 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { type Big, cmp } from '../core/big';
-import { type BType, DEFS, footprint, NAMED, rotatePort, type Size } from '../core/defs';
+import {
+  type BType,
+  DEFS,
+  footprint,
+  NAMED,
+  type PipeKind,
+  rotatePort,
+  type Size,
+} from '../core/defs';
 import { portsOf } from '../core/graph';
 import { type Hex, hexAdd, hexKey, hexToXY, parseHex, xyToHex } from '../core/hex';
 import {
@@ -638,8 +646,7 @@ export class GameView {
   makeVis(s: GameState, b: Building, k: string): BVis {
     let mini: THREE.Object3D | undefined;
     const bt = b.bottleId != null ? s.bottles.find((x) => x.id === b.bottleId) : undefined;
-    if (bt && (b.type === 'bottle' || b.type === 'iterator' || b.type === 'diag'))
-      mini = miniDiorama(bt);
+    if (bt) mini = miniDiorama(bt);
     const bv = buildingVisual(b.type, b.size, mini);
     const g = bv.group;
     g.position.copy(centerOf(b));
@@ -757,7 +764,7 @@ export class GameView {
       for (const p of pts) p.y = 0.14;
       const cum = [0];
       for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
-      const kind = portsOf(a.type, a.size)[e.fromPort].kind;
+      const kind = portsOf(a.type, a.size)[e.fromPort].kind as PipeKind; // ドックは辺にならない
       this.flows.push({ pts, cum, len: cum[cum.length - 1], kind, node: e.from, port: e.fromPort });
     }
   }

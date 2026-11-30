@@ -77,10 +77,6 @@ const ui = new UI({
     const b = sel();
     if (b) b.ratio = v;
   },
-  setBottle: (id) => {
-    const b = sel();
-    if (b) b.bottleId = id;
-  },
   askAscend,
   askSubBottle,
   showHelp,
@@ -168,7 +164,7 @@ function loadSave(): GameState | null {
     if (!t) return null;
     const g = JSON.parse(t) as GameState;
     treeOf(g); // 知らないツリーのセーブは読めない
-    return g.version === 2 && g.status === 'play' ? g : null;
+    return g.version === 3 && g.status === 'play' ? g : null;
   } catch {
     return null;
   }

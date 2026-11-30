@@ -286,13 +286,24 @@ export function available(s: TechState, n: TechNode): boolean {
 
 // もう建てられるか、この世代で研究すれば建てられる
 export function obtainable(s: TechState, type: BType): boolean {
+  const nodes = treeOf(s).nodes;
+  // 前提の研究が今から取れるものなら、たどって取れる
+  const reachable = (n: TechNode): boolean =>
+    n.via === 'research' &&
+    n.requires.every(
+      (c) =>
+        condMet(s, c) ||
+        (c.kind === 'node' &&
+          (c.level ?? 1) === 1 &&
+          nodes.some((m) => m.id === c.id && reachable(m))),
+    );
   return (
     s.unlocked.includes(type) ||
-    treeOf(s).nodes.some(
+    nodes.some(
       (n) =>
-        n.via === 'research' &&
-        available(s, n) &&
-        n.effects.some((e) => e.kind === 'unlock' && e.type === type),
+        n.effects.some((e) => e.kind === 'unlock' && e.type === type) &&
+        techLevel(s, n.id) < (n.max ?? Infinity) &&
+        reachable(n),
     )
   );
 }

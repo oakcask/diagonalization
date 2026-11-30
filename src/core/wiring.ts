@@ -1,11 +1,11 @@
 // パイプの解決。パイプは「どの隣とつながるか」を自分で持ち、並んでいるだけではつながらない。
 // 1マスのパイプのつなぎ口は2つまで。余っている口は、向かい合う設備のポートに自動でつながる。
-import { type BuildingLike, footprint, type PortKind, rotatePort } from './defs';
+import { type BuildingLike, footprint, type PipeKind, type PortKind, rotatePort } from './defs';
 import { portsOf } from './graph';
 import { type Hex, type HexDir, hexAdd, hexKey, neighbor, turn } from './hex';
 
 export interface Pipe extends Hex {
-  kind: PortKind;
+  kind: PipeKind;
   ends: HexDir[]; // つなぐと決めた向き（2つまで）
   built: boolean;
   progress: number;

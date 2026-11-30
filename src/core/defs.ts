@@ -17,7 +17,8 @@ export type BType =
   | 'fullcopy'
   | 'diag';
 
-export type PortKind = 'm' | 'r';
+export type PipeKind = 'm' | 'r';
+export type PortKind = PipeKind | 'b'; // b は瓶を挿すドック。パイプは通らない
 export const DIR_NAME = ['東', '南東', '南西', '西', '北西', '北東'];
 
 // 占めるマスの数。3 は互いに隣り合う三角形
@@ -73,6 +74,7 @@ const port = (q: number, r: number, dir: HexDir, io: 'in' | 'out', kind: PortKin
 });
 const inW = () => port(0, 0, 3, 'in', 'm');
 const outE = (q = 0) => port(q, 0, 0, 'out', 'm');
+const dock = () => port(0, 0, 5, 'in', 'b');
 
 export const DEFS: Record<BType, BDef> = {
   well: {
@@ -156,8 +158,8 @@ export const DEFS: Record<BType, BDef> = {
     size: 3,
     build: 50,
     upkeep: 3,
-    desc: '指定した瓶を「回数」だけ繰り返し適用する。入力 2（カウント）を配線しなければ時間で回る。',
-    ports: [inW(), outE(1), port(0, 1, 2, 'in', 'r')],
+    desc: 'ドックに接した瓶を「回数」だけ繰り返し適用する。入力 2（カウント）を配線しなければ時間で回る。',
+    ports: [inW(), outE(1), port(0, 1, 2, 'in', 'r'), dock()],
     color: 0x52b6ff,
   },
   bottle: {
@@ -166,7 +168,7 @@ export const DEFS: Record<BType, BDef> = {
     size: 1,
     build: 0,
     upkeep: 0,
-    desc: '前の世代の工場を1つの関数として使う。定格で反物質を生む。',
+    desc: '前の世代の工場を1つの関数として使う。定格で反物質を生む。リアクターのドックに接すると、その1台の部品になり、発電も物質の変換もしなくなる。',
     ports: [inW(), outE()],
     color: 0xbfe8ff,
     generates: true,
@@ -218,8 +220,8 @@ export const DEFS: Record<BType, BDef> = {
     size: 3,
     build: 240,
     upkeep: 9,
-    desc: '瓶の増え方をカウントの数だけ段上げして1回適用する。対角化そのものの対角化。',
-    ports: [inW(), outE(1), port(0, 1, 2, 'in', 'r')],
+    desc: 'ドックに接した瓶の増え方をカウントの数だけ段上げして1回適用する。対角化そのものの対角化。',
+    ports: [inW(), outE(1), port(0, 1, 2, 'in', 'r'), dock()],
     color: 0xff66ff,
   },
 };
@@ -304,7 +306,7 @@ export const GENS: GenDef[] = [
   },
   {
     target: 'centillion',
-    hint: '再帰的リアクターに瓶 #1 を入れ、特異点と具現化装置の間に置こう。カウント口をつながなければ時間で回る。',
+    hint: '再帰的リアクターを特異点と具現化装置の間に置き、ドックに瓶 #1 を接して置こう。1つの瓶が動かせるのは1台だけ。カウント口をつながなければ時間で回る。',
   },
   {
     target: 'micrillion',

@@ -45,14 +45,14 @@ await page.screenshot({ path: `${out}/tech-0c-rapid.png` });
 await page.evaluate(() => {
   const s = window.game.s;
   s.research.length = 2;
-  s.gen = 2; // 再帰的リアクターなどが上に増える
+  s.gen = 2; // 封印宇宙などが上に増える
 });
 await page.waitForTimeout(500);
 const shifted = await teeth.boundingBox();
 check('カードが増えても動かない', Math.abs(shifted.y - at.y) < 1.5);
 check(
   'カードが増えている',
-  await page.evaluate(() => !!document.querySelector('[data-card="unlock-iterator"]')),
+  await page.evaluate(() => !!document.querySelector('[data-card="unlock-bottle"]')),
 );
 await page.evaluate(() => {
   window.game.s.gen = 1;

@@ -448,6 +448,9 @@ button {
 .pm.r {
   background: var(--cyan);
 }
+.pm.b {
+  background: #bfe8ff;
+}
 /* 資源の印。物質とカウントは口の印と同じ色 */
 .res {
   font-style: normal;
@@ -487,17 +490,9 @@ button {
   opacity: 0.4;
   cursor: default;
 }
-#inspector select,
 #inspector input[type="range"] {
   width: 100%;
   margin-top: 4px;
-}
-#inspector select {
-  background: #1a1230;
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 4px;
 }
 
 /* アクション */

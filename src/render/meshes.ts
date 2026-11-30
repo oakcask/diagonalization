@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type BType, DEFS, footprint, type Size } from '../core/defs';
+import { type BType, DEFS, footprint, type PortKind, type Size } from '../core/defs';
 import { type Hex, hexToXY } from '../core/hex';
 import type { Bottle } from '../core/sim';
 import { cellsOf } from '../core/wiring';
@@ -7,6 +7,7 @@ import { boundsOf, centroid, HEX_R, rockGeometry, topGeometry } from './island';
 
 export const AMBER = 0xffb347;
 export const CYAN = 0x3ddcff;
+export const GLASS = 0xbfe8ff;
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
 export function mat(
@@ -256,10 +257,10 @@ export function buildingVisual(type: BType, size: Size, mini?: THREE.Object3D): 
 }
 
 // 口（ポート）の三角。dir は外向きの方向。
-export function portMarker(io: 'in' | 'out', kind: 'm' | 'r'): THREE.Mesh {
+export function portMarker(io: 'in' | 'out', kind: PortKind): THREE.Mesh {
   const geo = new THREE.ConeGeometry(0.13, 0.26, 3);
   geo.rotateZ(-Math.PI / 2); // +x 向き
-  const color = kind === 'm' ? AMBER : CYAN;
+  const color = kind === 'm' ? AMBER : kind === 'r' ? CYAN : GLASS;
   const m = new THREE.Mesh(
     geo,
     new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 }),

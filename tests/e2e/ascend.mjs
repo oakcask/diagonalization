@@ -41,7 +41,7 @@ if (locked.length) {
   console.log('FAIL 研究なしで建てられる', locked.join());
   process.exitCode = 1;
 }
-await page.click('[data-tech="queue"][data-id="unlock-iterator"]');
+await page.click('[data-tech="queue"][data-id="unlock-bottle"]');
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${out}/8b-research.png` });
 // 第2世代：反復器に瓶を入れて置く
@@ -51,6 +51,7 @@ await page.evaluate(() => {
   const s = g.s;
   s.unlocked.push('iterator', 'bottle'); // 研究が終わったことにする
   g.place('iterator', 1, 0);
+  g.place('bottle', 2, -1, 4, 1);
   g.place('bottle', 3, 0, 0, 1);
   g.path(Array.from({ length: 12 }, (_, i) => [4 + i, 0]));
 });
