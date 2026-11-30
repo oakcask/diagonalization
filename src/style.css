@@ -872,6 +872,9 @@ input.seed {
 }
 
 /* 値の内訳 */
+#tooltip .tr + .tn {
+  margin-top: 6px;
+}
 #tooltip .tr.sub {
   padding: 0 0 0 10px;
   font-size: 11px;

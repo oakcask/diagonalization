@@ -1,8 +1,8 @@
 // 設備の状態の行と、その値がどう決まったかの内訳。詳細パネルとマップのツールチップが使う
-import { type Big, cmp, fmt, ZERO } from './core/big';
-import { type BType, DEFS, genRange, type PortDef } from './core/defs';
+import { type Big, cmp, fmt, num, pow10, ZERO } from './core/big';
+import { type BType, DEFS, genRange, MAX_GEN, namedById, type PortDef } from './core/defs';
 import { portsOf } from './core/graph';
-import { describeLaw } from './core/law';
+import { describeLaw, OMEGA } from './core/law';
 import {
   BALANCE,
   type Building,
@@ -11,31 +11,41 @@ import {
   buildTerms,
   type Derived,
   type GameState,
+  type GrowthPart,
   gateTerms,
   genEfficiency,
   generatorTerms,
   genRatedInput,
   genUtilization,
+  growthParts,
+  isTurning,
   iterRateTerms,
   mindex,
+  plainPhi,
   readLimit,
   speedTerms,
   stalledUpstream,
   upkeepOf,
   upkeepTerms,
+  upstream,
   utilization,
   wellRate,
 } from './core/sim';
 import {
   idleNodes,
+  researchCost,
+  researchTerms,
   runState,
   statTerms,
+  type TechNode,
   type Stat as TechStat,
+  techLevel,
   techUpkeep,
+  techUpkeepTerms,
   upkeepNodes,
 } from './core/tech';
 import { evalTerms, type Term } from './core/terms';
-import { antimatter, esc, fmtPct, ICON, row, sig, withIcon } from './html';
+import { antimatter, esc, fmtCost, fmtPct, ICON, row, short, sig, withIcon } from './html';
 
 export interface Stat {
   label: string;
@@ -53,8 +63,12 @@ const note = (text: string) => `<div class="tr sub note">${esc(text)}</div>`;
 const bad = (text: string) => `<span class="bad">${text}</span>`;
 
 // 内訳の行。値を変えない項は省く。cost なら大きくするほうを悪い色にする
-export function termLines(terms: Term[], opt: { cost?: boolean; pct?: boolean } = {}): string[] {
-  const num = (t: Term) => (t.pct || (opt.pct && t.op !== 'mul') ? fmtPct(t.value) : sig(t.value));
+export function termLines(
+  terms: Term[],
+  opt: { cost?: boolean; pct?: boolean; fmt?: (x: number) => string } = {},
+): string[] {
+  const num = (t: Term) =>
+    t.pct || (opt.pct && t.op !== 'mul') ? fmtPct(t.value) : (opt.fmt ?? sig)(t.value);
   const tone = (up: boolean): Tone => (up === !opt.cost ? 'good' : 'bad');
   return terms.flatMap((t, i) => {
     if (t.op === 'base') return [line(esc(t.label), num(t))];
@@ -84,6 +98,19 @@ function idleLines(s: GameState, st: TechStat): string[] {
     }
     return line(esc(n.name), r === 'off' ? '反物質不足で停止中' : '手動で停止中', 'bad');
   });
+}
+
+const signed = (x: number) => `${x < 0 ? '' : '+'}${sig(x)}`;
+
+// 座標 φ_j で毎秒 d ずつ伸びるときの表記
+export function rateLabel(j: number, d: number): string {
+  if (j === 0) return `${d < 0 ? '−' : '+'}${fmt(num(Math.abs(d)))} /秒`;
+  if (j === 1) return `×${fmt(pow10(num(d)))} /秒`;
+  if (j === 2) return `^${fmt(pow10(num(d)))} /秒`;
+  if (j === 3) return `塔 ${signed(d)}段 /秒`;
+  if (j >= OMEGA) return `矢印の入れ子 ${signed(d)}重 /秒`;
+  const arrows = j - 1;
+  return `10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`} 高さ ${signed(d)} /秒`;
 }
 
 // 口の呼び名。向き（入力・出力）ごとに 1, 2 と番号を振り、1つしかなければ番号なし
@@ -386,6 +413,14 @@ function outputLines(s: GameState, d: Derived, b: Building, ni: number, pi: numb
   }
 }
 
+function stalledLines(stalled: Building[]): string[] {
+  return [...new Set(stalled.map((x) => `${x.type}:${stopReason(x)}`))].map((k) => {
+    const same = stalled.filter((x) => `${x.type}:${stopReason(x)}` === k);
+    const x = same[0];
+    return line(`${DEFS[x.type].name} ${same.length}台`, stopReason(x), 'bad');
+  });
+}
+
 export function facilityStats(s: GameState, d: Derived, b: Building): Stat[] {
   const ni = d.nodeIds.indexOf(b.id);
   const stats = [stateStat(s, d, b)];
@@ -397,11 +432,7 @@ export function facilityStats(s: GameState, d: Derived, b: Building): Stat[] {
     stats.push({
       label: '上流の素通し',
       value: bad(`${stalled.length}台`),
-      lines: [...new Set(stalled.map((x) => `${x.type}:${stopReason(x)}`))].map((k) => {
-        const same = stalled.filter((x) => `${x.type}:${stopReason(x)}` === k);
-        const x = same[0];
-        return line(`${DEFS[x.type].name} ${same.length}台`, stopReason(x), 'bad');
-      }),
+      lines: stalledLines(stalled),
     });
   const ports = portsOf(b.type, b.size);
   ports.forEach((p, pi) => {
@@ -443,6 +474,35 @@ export function buildCostLines(s: GameState, type: BType, bottleId: number | nul
     : '';
 }
 
+// 研究パネル：値段の内訳と、このあとの値段。ahead は先に列に並ぶ同じ研究の数
+export function researchTip(s: GameState, n: TechNode, name: string, ahead: number): string {
+  const lv = techLevel(s, n.id) + ahead;
+  const price = (x: number) => withIcon('a', fmtCost(x));
+  const cost = researchCost(s, n, ahead);
+  const rows = [
+    `<div class="tn">${esc(name)}${n.max === 1 ? '' : ` Lv${lv + 1}`}</div>`,
+    row('研究の値段', price(cost)),
+    ...unlessTrivial(termLines(researchTerms(s, n, ahead), { cost: true, fmt: short })),
+  ];
+  if (lv + 1 < (n.max ?? Infinity))
+    rows.push(row(`次の段（Lv${lv + 2}）`, price(researchCost(s, n, ahead + 1))));
+  // 世代が変わると値上がりする。この世代だけの研究は1段目に戻る
+  const genScale = n.cost?.genScale ?? 1;
+  if (genScale !== 1 && s.gen < MAX_GEN && n.scope === 'gen') {
+    const next = { ...s, gen: s.gen + 1, tech: {}, breakthroughs: [] };
+    rows.push(
+      row(`次の世代${n.max === 1 ? '' : '（Lv1 から）'}`, price(researchCost(next, n))),
+      note(`世代ごとに ×${short(genScale)}`),
+    );
+  }
+  return rows.join('');
+}
+
+// 研究パネル：維持費の内訳
+export function techUpkeepTip(s: GameState, n: TechNode): string {
+  return `<div class="tn">維持費</div>${termLines(techUpkeepTerms(s, n), { cost: true }).join('')}`;
+}
+
 // 上部バー：供給と維持費の内訳
 export function powerTip(s: GameState, d: Derived): string {
   const bd = d.breakdown;
@@ -481,4 +541,161 @@ export function powerTip(s: GameState, d: Derived): string {
   for (const n of off) demand.push(line(esc(n.name), '反物質不足で停止中', 'bad'));
   if (stopped) demand.push(line(`設備 ${stopped}台`, '反物質不足で停止中', 'bad'));
   return `<div class="tn">${ICON.a} 供給 ${d.supply.toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.demand.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}`;
+}
+
+// 物質の流れを変える設備1台の働き（流れる順に並べる）
+function flowEffect(s: GameState, d: Derived, b: Building): string | null {
+  const ni = d.nodeIds.indexOf(b.id);
+  const nd = d.graph.nodes[ni];
+  const ins = d.values.ins[ni];
+  if (!nd.active || d.graph.cyclic[ni]) return null;
+  const law = s.bottles.find((x) => x.id === nd.bottleId)?.law;
+  const f = law ? esc(describeLaw(law)) : '';
+  switch (b.type) {
+    case 'bigx':
+    case 'smallx':
+      return `×${sig(evalTerms(statTerms(s, 'xfactor')))}`;
+    case 'splitter':
+      return `${Math.round(b.ratio * 100)}% / ${Math.round((1 - b.ratio) * 100)}%`;
+    case 'merge':
+      return '2本を足す';
+    case 'iterator':
+      if (!law) return null;
+      return `${f} を ${withIcon('r', nd.rotWired ? esc(fmt(ins[2])) : nd.count.toFixed(1))} 回`;
+    case 'diag':
+      if (!law) return null;
+      return nd.rotWired ? `${f} を ${withIcon('r', esc(fmt(ins[2])))} 段上げ` : f;
+    case 'bottle':
+      return f || null;
+    case 'burner':
+      return `カウント ${withIcon('r', esc(fmt(d.values.outs[ni][1])))}`;
+    case 'digitcopy':
+      return `カウント ${withIcon('r', esc(fmt(d.values.outs[ni][2])))}`;
+    case 'fullcopy':
+      return '同じ値を2本';
+    default:
+      return null;
+  }
+}
+
+const GOOGOL = namedById('googol').value;
+
+// 上部バー：物質の生成速度の内訳。j は今の増え方の座標（測れていなければ null）
+export function matterTip(
+  s: GameState,
+  d: Derived,
+  growth: { label: string; title: string },
+  j: number | null,
+): string {
+  const rows = [
+    `<div class="tn">${ICON.m} 具現化された物質</div>`,
+    row('世界にある量', withIcon('m', esc(fmt(d.matter)))),
+    row('生成速度（直近6秒）', esc(growth.label)),
+    note(growth.title),
+  ];
+  const gate = s.buildings.find((b) => b.type === 'gate');
+  const well = s.buildings.find((b) => b.type === 'well');
+  if (!gate || !well) return rows.join('');
+  const up = upstream(s, d, gate.id);
+  if (!d.linked) rows.push(line('特異点から具現化装置までの配線', '途切れている', 'bad'));
+  else {
+    if (cmp(d.gate, d.matter) < 0)
+      rows.push(
+        line('今の流量', withIcon('m', esc(fmt(d.gate))), 'bad'),
+        note('流量が世界にある量を超えるまで、物質は増えない'),
+      );
+    rows.push(...growthRows(s, d, j));
+  }
+  // 速さを決めているもの
+  const used = d.graph.edges.filter((e) => d.nodeIds[e.from] === well.id).length;
+  rows.push(
+    `<div class="tn">速さを決めているもの</div>`,
+    row('特異点の湧き出し', withIcon('m', `+${d.linked ? wellRate(s) : 0} /秒`)),
+    line(`第${s.gen}世代`, `${wellRate(s)} /秒`),
+    line('今の累計', withIcon('m', esc(fmt(num(s.wellCount))))),
+  );
+  if (!d.linked) rows.push(line('配線が途切れている', '×0', 'bad'));
+  if (used > 1) rows.push(line('口で等分', `÷${used}`, 'bad'));
+  // 同じ働きの設備はまとめる
+  const groups = new Map<string, { b: Building; n: number; effect: string }>();
+  for (const b of up) {
+    const effect = flowEffect(s, d, b);
+    if (effect === null) continue;
+    const k = `${b.type}:${effect}`;
+    groups.set(k, { b, n: (groups.get(k)?.n ?? 0) + 1, effect });
+  }
+  for (const { b, n, effect } of groups.values())
+    rows.push(row(`${DEFS[b.type].name}${n > 1 ? ` ${n}台` : ''}`, effect));
+  const types = new Set([...groups.values()].map((g) => g.b.type));
+  const xf = types.has('bigx') || types.has('smallx') ? termLines(statTerms(s, 'xfactor')) : [];
+  if (xf.length > 1)
+    rows.push(row('倍積の倍率', `×${sig(evalTerms(statTerms(s, 'xfactor')))}`), ...xf);
+  const nodeOf = (b: Building) => d.graph.nodes[d.nodeIds.indexOf(b.id)];
+  if (up.some((b) => isTurning(nodeOf(b)))) {
+    const rate = iterRateTerms(s, d.speed);
+    rows.push(
+      row('リアクターの回る速さ', withIcon('r', `+${sig(evalTerms(rate))} /秒`)),
+      ...unlessTrivial(termLines(rate)),
+      ...idleLines(s, 'iterRate'),
+    );
+  }
+  if (types.has('burner') || types.has('digitcopy')) {
+    const limit = readLimit(s);
+    if (limit) {
+      const over = up.some((b) => {
+        const pi = b.type === 'burner' ? 1 : b.type === 'digitcopy' ? 2 : -1;
+        return pi >= 0 && cmp(d.values.outs[d.nodeIds.indexOf(b.id)][pi], limit) >= 0;
+      });
+      rows.push(
+        row(
+          '読み取りの上限',
+          `${withIcon('r', esc(fmt(limit)))}${over ? ` ${bad('達している')}` : ''}`,
+        ),
+        ...idleLines(s, 'readClass'),
+        ...idleLines(s, 'readDigits'),
+      );
+    }
+  }
+  const capped = up.filter((b) => {
+    const nd = nodeOf(b);
+    const out = d.values.outs[d.nodeIds.indexOf(b.id)][1];
+    return nd.active && nd.bottleId != null && nd.cap != null && mindex(out) >= nd.cap - 1e-6;
+  });
+  if (capped.length)
+    rows.push(line(`出力の上限に達したリアクター ${capped.length}台`, '頭打ち', 'bad'));
+  const stalled = stalledUpstream(s, d, gate.id);
+  if (stalled.length)
+    rows.push(row('素通しの設備', bad(`${stalled.length}台`)), ...stalledLines(stalled));
+  return rows.join('');
+}
+
+// 流量の伸びを、特異点と時間で回るリアクターに分ける
+function growthRows(s: GameState, d: Derived, j: number | null): string[] {
+  const coord = j ?? (cmp(d.gate, GOOGOL) < 0 ? 0 : firstCoord(d.gate));
+  const g = growthParts(s, d, coord);
+  if (!g) return [];
+  const rows = [row('流量の伸び（今後1秒）', rateLabel(coord, g.total))];
+  const sum = g.parts.reduce((a, p) => a + p.d, 0);
+  const share = (x: number) =>
+    g.total > 0 && x >= 0 && sum > 0 ? `（${fmtPct(x / Math.max(sum, g.total))}）` : '';
+  const name = (p: GrowthPart) => {
+    const b = s.buildings.find((x) => x.id === p.id);
+    if (!b || b.type === 'well') return '特異点の湧き出し';
+    const bottle = d.docks.get(b.id)?.bottle.bottleId;
+    return `${DEFS[b.type].name}${bottle != null ? `（瓶 #${bottle}）` : ''}`;
+  };
+  const tone = (x: number): Tone => (x > 0 ? 'good' : x < 0 ? 'bad' : '');
+  for (const p of [...g.parts].sort((a, b) => b.d - a.d))
+    rows.push(line(name(p), `${rateLabel(coord, p.d)}${share(p.d)}`, tone(p.d)));
+  // 同時に進むことで、別々に進めた合計より増える（減る）分
+  const rest = g.total - sum;
+  if (g.parts.length > 1 && Math.abs(rest) > Math.abs(g.total) * 0.01)
+    rows.push(line('同時に進む分', `${rateLabel(coord, rest)}${share(rest)}`, tone(rest)));
+  return rows;
+}
+
+// 値を普通の数で測れる、最も低い座標
+function firstCoord(v: Big): number {
+  for (let j = 1; j < OMEGA; j++) if (plainPhi(j, v) !== null) return j;
+  return OMEGA;
 }

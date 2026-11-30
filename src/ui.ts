@@ -1,5 +1,5 @@
 // DOM の HUD：上部バー、建設パレット、詳細、ヒント、通知、ダイアログ
-import { type Big, cmp, fmt, isPlain, mulNum, num, pow10, strength, toNumber } from './core/big';
+import { type Big, cmp, fmt, isPlain, mulNum, num, strength, toNumber } from './core/big';
 import { BREAKTHROUGHS, type BType, DEFS, GENS, MAX_GEN, NAMED, namedById } from './core/defs';
 import { portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
@@ -17,12 +17,13 @@ import {
   type GameState,
   graceMax,
   occupancy,
+  plainPhi,
   portFront,
 } from './core/sim';
 import { available, expireGenTech, obtainable, techLevel, treeOf } from './core/tech';
 import { fmtWait } from './core/wait';
-import { antimatter, esc, fmtPct, ICON, row, sig, tipAttr, tipText, withIcon } from './html';
-import { buildCostLines, facilityStats, powerTip, statTip } from './stats';
+import { antimatter, esc, fmtPct, ICON, row, tipAttr, tipText, withIcon } from './html';
+import { buildCostLines, facilityStats, matterTip, powerTip, rateLabel, statTip } from './stats';
 
 export type Tool =
   | { kind: 'select' }
@@ -84,23 +85,7 @@ function fmtNum(x: number): string {
   return x.toFixed(2);
 }
 
-// 座標 φ_j で毎秒 d ずつ伸びるときの表記
-function rateLabel(j: number, d: number): string {
-  if (j === 0) return `+${fmt(num(d))} /秒`;
-  if (j === 1) return `×${fmt(pow10(num(d)))} /秒`;
-  if (j === 2) return `^${fmt(pow10(num(d)))} /秒`;
-  if (j === 3) return `塔 +${sig(d)}段 /秒`;
-  if (j >= OMEGA) return `矢印の入れ子 +${sig(d)}重 /秒`;
-  const arrows = j - 1;
-  return `10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`} 高さ +${sig(d)} /秒`;
-}
-
 const GOOGOL = namedById('googol').value;
-
-function plainPhi(j: number, x: Big): number | null {
-  const y = phi(j, x);
-  return isPlain(y) && Number.isFinite(y.h) ? y.h : null;
-}
 
 // 目標の大きさに合わせて、時間に対してほぼ一定の速さで伸びる座標で進捗を測る
 //   普通の数 → 値そのもの、10^n → 桁数、10^10^n → 桁数の桁数、塔 → 塔の高さ、矢印の入れ子 → 段数
@@ -261,6 +246,10 @@ export class UI {
     const deficit = d.deficit;
     const growth = this.growth(s, d);
     const tip = powerTip(s, d);
+    // 回路を何度も評価するので、指しているときだけ作る
+    const p = this.pointer;
+    const onMatter = p && document.elementFromPoint(p.x, p.y)?.closest('.tb.matter');
+    const matter = onMatter ? matterTip(s, d, growth, this.rate?.j ?? null) : '';
     const queue =
       s.buildings.filter((b) => !b.built).length +
       Object.values(s.pipes).filter((p) => !p.built).length;
@@ -271,9 +260,9 @@ export class UI {
         <div class="val">${sup.toFixed(1)} / ${dem.toFixed(1)} / <span style="color:${d.surplus > 0 ? 'var(--green)' : 'var(--red)'}">${(sup - dem).toFixed(1)}</span>${queue ? ` <span class="warn">建設待ち ${queue}</span>` : ''}</div>
         ${d.warnProjected ? `<div class="warn">⚠ 建設中のものが完成すると不足（見込み ${d.projectedDemand.toFixed(1)}）</div>` : ''}
       </div>
-      <div class="tb matter">
-        <div class="lab">${ICON.m} 具現化された物質 <span class="badge" ${tipText(growth.title)}>${esc(growth.label)}</span></div>
-        <div class="val" ${tipText(fmt(d.matter))} data-tip-clipped>${esc(fmt(d.matter))}</div>
+      <div class="tb matter" ${tipAttr(matter)}>
+        <div class="lab">${ICON.m} 具現化された物質 <span class="badge">${esc(growth.label)}</span></div>
+        <div class="val">${esc(fmt(d.matter))}</div>
         <div class="lab">${d.linked ? '' : '<span class="warn">途絶 ― 具現化装置が止まっています</span> ・ '}最大 ${esc(fmt(s.maxValue))}</div>
       </div>
       <div class="tb goal">
@@ -540,8 +529,8 @@ export class UI {
     let x = mx + 18 + w > window.innerWidth ? mx - 14 - w : mx + 18;
     let y = Math.min(window.innerHeight - h - 8, my + 16);
     if (target) {
-      // HUD では要素を隠さないように、パレットは右、詳細は左、ほかは枠の下（入らなければ上）に置く
-      const side = target.closest('#palette')?.getBoundingClientRect();
+      // HUD では要素を隠さないように、パレットと研究は右、詳細は左、ほかは枠の下（入らなければ上）に置く
+      const side = target.closest('#palette, #tech')?.getBoundingClientRect();
       const insp = target.closest('#inspector')?.getBoundingClientRect();
       const r = target.getBoundingClientRect();
       const box = (target.closest('.tb') ?? target).getBoundingClientRect();

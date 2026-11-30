@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { num, ZERO } from '../src/core/big';
+import { num, toNumber, ZERO } from '../src/core/big';
+import { GOOGOLPLEX, GRAHAM } from '../src/core/defs';
+import { OMEGA } from '../src/core/law';
 import {
   costOf,
   derive,
   gateTerms,
   generatorTerms,
   genUtilization,
+  growthParts,
   iterRateTerms,
   makeBottle,
   newGame,
@@ -15,10 +18,18 @@ import {
   step,
   utilization,
 } from '../src/core/sim';
-import { stat, statFactors } from '../src/core/tech';
+import { researchCost, stat, statFactors } from '../src/core/tech';
 import { evalTerms } from '../src/core/terms';
 import { V1, V2_WARM } from '../src/core/trees';
-import { buildCostLines, facilityStats, powerTip, termLines } from '../src/stats';
+import {
+  buildCostLines,
+  facilityStats,
+  matterTip,
+  powerTip,
+  researchTip,
+  techUpkeepTip,
+  termLines,
+} from '../src/stats';
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 
@@ -153,6 +164,85 @@ describe('設備の表示', () => {
     expect(costOf(s, 'smallx', null).build).toBe(90);
     expect(text(buildCostLines(s, 'smallx', null))).toContain('設置済み 1台 ×2');
     expect(buildCostLines(s, 'generator', null)).toBe('');
+  });
+  it('研究の値段の内訳が、実際の値段と合う', () => {
+    const { s } = line(V2_WARM);
+    s.gen = 3;
+    s.tech = { teeth: 2, digits: 3 };
+    for (const n of V2_WARM.nodes.filter((x) => x.via === 'research'))
+      for (const ahead of [0, 2]) {
+        const { base, growth, rho = 1, genScale = 1, genFrom = 1 } = n.cost!;
+        const lv = (s.tech[n.id] ?? 0) + ahead;
+        const want = base * (growth === 'linear' ? lv + 1 : rho ** lv) * genScale ** (3 - genFrom);
+        expect(researchCost(s, n, ahead), n.id).toBeCloseTo(want);
+      }
+    const node = (id: string) => V2_WARM.nodes.find((n) => n.id === id)!;
+    const teeth = text(researchTip(s, node('teeth'), '増歯', 1));
+    // (30 + 30×2 + 30) × 1.6² → 次の段は 30×1.6² 高い
+    expect(teeth).toMatch(
+      /Lv4 .*◈ 308 .*取得済み 2段 \+60 .*先に列にある 1段 \+30 .*第3世代 ×2.56/,
+    );
+    expect(teeth).toMatch(/次の段（Lv5） ◈ 384 .*次の世代（Lv1 から） ◈ 123 /);
+    const digits = text(researchTip(s, node('digits'), '桁', 0));
+    expect(digits).toContain('取得済み 3段 ×8');
+    // 永続で1段だけのものは、値段が動かない
+    const tower = text(researchTip(s, node('tower'), '塔', 0));
+    expect(tower).toContain('20000');
+    expect(tower).not.toContain('次の');
+    expect(text(techUpkeepTip(s, node('digits')))).toContain('取得済み 3段 ×3');
+    // 最終世代では次の世代を出さない
+    s.gen = 7;
+    expect(text(researchTip(s, node('teeth'), '増歯', 0))).not.toContain('次の世代');
+  });
+  it('物質の伸びの内訳が、実際の1秒の伸びと合う', () => {
+    const { s, x } = line();
+    s.unlocked.push('bottle');
+    s.wellCount = 20;
+    s.bottles.push({ ...makeBottle(s, false), id: 1, law: { kind: 'shift', j: 1, d: 0.1 } });
+    remove(s, x);
+    const gate = s.buildings.find((b) => b.type === 'gate')!;
+    Object.assign(gate, { q: 3, r: 0 });
+    const it = place(s, 'iterator', { q: 1, r: 0 }, 0)!;
+    place(s, 'bottle', { q: 2, r: -1 }, 0, 1)!.built = true;
+    it.built = true;
+    it.count = 2;
+    const d = derive(s);
+    expect(d.linked).toBe(true);
+    // φ_0（値そのもの）：x·10^(0.1n)。それぞれ1秒だけ進める
+    const g = growthParts(s, d, 0)!;
+    const k = 10 ** 0.2;
+    const r = 10 ** 0.05;
+    expect(g.parts.map((p) => p.d)).toEqual([
+      expect.closeTo(k, 6),
+      expect.closeTo(20 * k * (r - 1), 6),
+    ]);
+    expect(g.total).toBeCloseTo(21 * k * r - 20 * k);
+    expect(toNumber(step(s, 1).gate)).toBeCloseTo(20 * k + g.total);
+    const t = text(matterTip(s, derive(s), { label: '速さ', title: '' }, 0));
+    expect(t).toMatch(/流量の伸び.*再帰的リアクター（瓶 #1） \+.*特異点の湧き出し \+/);
+    expect(t).toContain('同時に進む分');
+    expect(t).toContain('リアクターの回る速さ');
+    // 止めると寄与が消え、素通しの理由と、流量が下回っていることが出る
+    it.manualStop = true;
+    const d2 = derive(s);
+    expect(growthParts(s, d2, 0)!.parts).toHaveLength(1);
+    const t2 = text(matterTip(s, d2, { label: '速さ', title: '' }, null));
+    expect(t2).toContain('手動停止');
+    expect(t2).toContain('物質は増えない');
+  });
+  it('物質の内訳は、途切れていても巨大な値でも作れる', () => {
+    const { s, x } = line();
+    for (const v of [num(5), GOOGOLPLEX, GRAHAM]) {
+      const d = { ...derive(s), gate: v, matter: v };
+      for (const j of [null, 0, 1, 2, OMEGA])
+        expect(text(matterTip(s, d, { label: '', title: '' }, j))).not.toMatch(
+          /NaN|Infinity|undefined/,
+        );
+    }
+    remove(s, x);
+    const d = derive(s);
+    expect(growthParts(s, d, 0)).toBe(null);
+    expect(text(matterTip(s, d, { label: '停止', title: '' }, null))).toContain('途切れている');
   });
   it('上部バーの内訳はどの状態でも作れる', () => {
     const { s } = line();

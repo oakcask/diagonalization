@@ -83,6 +83,10 @@ await hover('#inspector .has-tip:nth-child(3)');
 await tip('inspector');
 await hover('.tb.power');
 await tip('power');
+await hover('.tb.matter .badge');
+await tip('matter');
+await hover('.tb.matter .val');
+await tip('matter-val');
 // 上流が止まると、下流の具現化装置に理由が出る
 await page.evaluate(() => {
   const x = window.game.s.buildings.find((b) => b.type === 'bigx');
@@ -91,6 +95,8 @@ await page.evaluate(() => {
 const gate = await page.evaluate(() => window.game.screen(15, 0));
 await page.mouse.move(gate.x, gate.y);
 await tip('stalled');
+await hover('.tb.matter');
+await tip('matter-stalled');
 await hover('.tool[data-tool="bigx"]');
 await tip('palette');
 console.log(errs.join('\n') || 'no errors');

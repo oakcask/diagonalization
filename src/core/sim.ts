@@ -1,5 +1,18 @@
 // ゲーム状態とシミュレーション。描画から独立していて、テストやボットからも動かせる。
-import { type Big, cmp, gte, isPlain, KLIM, log10, max, num, pow10, rank, ZERO } from './big';
+import {
+  type Big,
+  cmp,
+  gte,
+  isPlain,
+  KLIM,
+  log10,
+  max,
+  num,
+  pow10,
+  rank,
+  toNumber,
+  ZERO,
+} from './big';
 import {
   type BType,
   type BuildingLike,
@@ -15,7 +28,15 @@ import {
   type Size,
   TREE3,
 } from './defs';
-import { type EvalResult, evalGraph, type GEdge, type GNode, type Graph, topoOrder } from './graph';
+import {
+  type EvalCtx,
+  type EvalResult,
+  evalGraph,
+  type GEdge,
+  type GNode,
+  type Graph,
+  topoOrder,
+} from './graph';
 import {
   HEX_DIRS,
   type Hex,
@@ -261,7 +282,7 @@ const COORD_LOG_RATIO = 10;
 const NAMED_VALUES = NAMED.filter((n) => n.id !== 'tree3').map((n) => n.value);
 const NAMED_RANKS = NAMED_VALUES.map(rank);
 
-function plainPhi(j: number, x: Big): number | null {
+export function plainPhi(j: number, x: Big): number | null {
   const y = phi(j, x);
   return isPlain(y) && Number.isFinite(y.h) ? y.h : null;
 }
@@ -547,10 +568,75 @@ export function upkeepTerms(s: GameState, b: Building, docks = docksOf(s)): Term
   return terms;
 }
 
-// 上流（出力がここに流れ込む設備）のうち、素通しになっているもの（停止中、ドックの部品、瓶のないリアクター）
-export function stalledUpstream(s: GameState, d: Derived, id: number): Building[] {
+// 上流（出力がここに流れ込む設備。自分も含む）の、評価グラフでの番号
+function upstreamOf(d: Derived, id: number): Set<number> {
   const seen = new Set([d.nodeIds.indexOf(id)]);
   for (const v of seen) for (const e of d.graph.edges) if (e.to === v) seen.add(e.from);
+  return seen;
+}
+
+// 上流の設備を、流れる順に
+export function upstream(s: GameState, d: Derived, id: number): Building[] {
+  const seen = upstreamOf(d, id);
+  return d.graph.order
+    .filter((i) => seen.has(i) && d.nodeIds[i] !== id)
+    .flatMap((i) => s.buildings.filter((b) => b.id === d.nodeIds[i]));
+}
+
+// 時間で回っている再帰的リアクター
+export function isTurning(nd: GNode): boolean {
+  return nd.type === 'iterator' && nd.active && nd.bottleId != null && !nd.rotWired;
+}
+
+// 座標 φ_j での値。j = 0 は値そのもの
+function growthCoord(j: number, x: Big): number | null {
+  if (j > 0) return plainPhi(j, x);
+  const v = toNumber(x);
+  return Number.isFinite(v) ? v : null;
+}
+
+export interface GrowthPart {
+  id: number; // 特異点か、時間で回る再帰的リアクター
+  d: number;
+}
+
+// 具現化装置の流量の、今から1秒間の伸び（座標 φ_j）。parts は、それだけを1秒進めたときの伸び。
+// 座標で測れなければ null
+export function growthParts(
+  s: GameState,
+  d: Derived,
+  j: number,
+): { total: number; parts: GrowthPart[] } | null {
+  const gate = s.buildings.find((b) => b.type === 'gate');
+  const well = s.buildings.find((b) => b.type === 'well');
+  const y0 = growthCoord(j, d.gate);
+  if (!gate || !well || !d.linked || y0 === null) return null;
+  const ctx = evalCtx(s);
+  const up = upstreamOf(d, gate.id);
+  const rate = evalTerms(iterRateTerms(s, d.speed));
+  const after = (moved: (id: number) => boolean): number | null => {
+    const nodes = d.graph.nodes.map((nd, i) =>
+      isTurning(nd) && moved(d.nodeIds[i]) ? { ...nd, count: nd.count + rate } : nd,
+    );
+    const x = num(s.wellCount + (moved(well.id) ? wellRate(s) : 0));
+    const y = growthCoord(j, evalGraph({ ...d.graph, nodes }, x, ctx).gate);
+    return y === null ? null : y - y0;
+  };
+  const total = after(() => true);
+  if (total === null) return null;
+  const parts: GrowthPart[] = [];
+  d.graph.nodes.forEach((nd, i) => {
+    const id = d.nodeIds[i];
+    if (!up.has(i) || (id !== well.id && !isTurning(nd))) return;
+    const g = after((x) => x === id);
+    if (g !== null) parts.push({ id, d: g });
+  });
+  return { total, parts };
+}
+
+// 上流（出力がここに流れ込む設備）のうち、素通しになっているもの（停止中、ドックの部品、瓶のないリアクター）
+export function stalledUpstream(s: GameState, d: Derived, id: number): Building[] {
+  const seen = upstreamOf(d, id);
   return s.buildings.filter((b) => {
     const i = d.nodeIds.indexOf(b.id);
     if (b.id === id || DEFS[b.type].fixed || !seen.has(i)) return false;
@@ -933,14 +1019,13 @@ function wellLinked(g: Graph): boolean {
   return false;
 }
 
+function evalCtx(s: GameState): EvalCtx {
+  return { laws: lawMap(s), xfactor: xfactor(s), progress: mindex, readLimit: readLimit(s) };
+}
+
 export function derive(s: GameState): Derived {
   const topo = buildTopology(s);
-  const ctx = {
-    laws: lawMap(s),
-    xfactor: xfactor(s),
-    progress: mindex,
-    readLimit: readLimit(s),
-  };
+  const ctx = evalCtx(s);
   const values = evalGraph(topo.graph, num(s.wellCount), ctx);
   const gate = values.gate;
   const matter = max(s.matter, gate);
@@ -1030,7 +1115,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   // 時間で回る反復器
   if (BALANCE.countMode !== 'buy')
     d.graph.nodes.forEach((nd, i) => {
-      if (nd.type === 'iterator' && nd.active && nd.bottleId != null && !nd.rotWired) {
+      if (isTurning(nd)) {
         const b = s.buildings.find((x) => x.id === d.nodeIds[i])!;
         b.count += evalTerms(iterRateTerms(s, d.speed)) * dt;
       }

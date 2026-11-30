@@ -241,7 +241,17 @@ export function activeLevel(s: TechState, n: TechNode): number {
 
 export function techUpkeep(s: TechState, n: TechNode): number {
   if (!n.upkeep) return 0;
-  return techLevel(s, n.id) * n.upkeep.base * (n.upkeep.genScale ?? 1) ** (s.gen - 1);
+  return evalTerms(techUpkeepTerms(s, n));
+}
+
+export function techUpkeepTerms(s: TechState, n: TechNode): Term[] {
+  const { base, genScale = 1 } = n.upkeep ?? { base: 0 };
+  const lv = techLevel(s, n.id);
+  return [
+    { label: '1段の維持費', op: 'base', value: base },
+    { label: `取得済み ${lv}段`, op: 'mul', value: lv },
+    { label: `第${s.gen}世代`, op: 'mul', value: genScale ** (s.gen - 1) },
+  ];
 }
 
 // 手で止める・動かす（止めると起動はやり直し）
@@ -347,10 +357,23 @@ export function obtainable(s: TechState, type: BType): boolean {
 
 // ahead は、この前に列に並んでいる同じ研究の数
 export function researchCost(s: TechState, n: TechNode, ahead = 0): number {
-  if (!n.cost) return 0;
-  const lv = techLevel(s, n.id) + ahead;
+  return n.cost ? evalTerms(researchTerms(s, n, ahead)) : 0;
+}
+
+export function researchTerms(s: TechState, n: TechNode, ahead = 0): Term[] {
+  if (!n.cost) return [];
   const { base, growth, rho = 1, genScale = 1, genFrom = 1 } = n.cost;
-  return base * (growth === 'linear' ? lv + 1 : rho ** lv) * genScale ** (s.gen - genFrom);
+  const rise = (label: string, k: number): Term =>
+    growth === 'linear'
+      ? { label, op: 'add', value: base * k }
+      : { label, op: 'mul', value: rho ** k };
+  const lv = techLevel(s, n.id);
+  return [
+    { label: '基本の値段', op: 'base', value: base },
+    rise(`取得済み ${lv}段`, lv),
+    rise(`先に列にある ${ahead}段`, ahead),
+    { label: `第${s.gen}世代`, op: 'mul', value: genScale ** (s.gen - genFrom) },
+  ];
 }
 
 // 効果のうち、その場で起きるもの（施設の解放）

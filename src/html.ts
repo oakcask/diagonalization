@@ -23,6 +23,13 @@ export function fmtPct(r: number): string {
   return p < 1 ? `${p.toFixed(2)}%` : p < 10 ? `${p.toFixed(1)}%` : `${Math.floor(p)}%`;
 }
 
+// 100万までは桁を略さない
+export const short = (x: number) =>
+  x >= 1e6 ? x.toExponential(2).replace('e+', 'e') : String(Number(x.toFixed(2)));
+
+// 値段は切り上げる（計算の端数では繰り上げない）
+export const fmtCost = (x: number) => short(Math.ceil(x - 1e-6));
+
 export function sig(x: number): string {
   if (Math.abs(x) >= 1e4 || (Math.abs(x) < 0.01 && x !== 0))
     return x.toExponential(2).replace('e+', 'e');
