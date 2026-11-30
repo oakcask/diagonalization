@@ -1,6 +1,6 @@
 # Diagonalization: Beyond Graham
 
-![A glowing diagonal through a table of digits, leading to a factory on a floating rock sealed in a glass bottle](public/ogp.png)
+![A factory on a floating hexagonal island, sealed in a glass bottle in front of a table of digits](public/ogp.png)
 
 A browser-based incremental/strategy game about huge numbers and expanding production, with a definite ending.
 
@@ -14,7 +14,7 @@ pnpm build      # Output static files to dist/
 
 - Progress through seven generations. Ascend when you reach each generation's main goal, sealing your factory in a bottle.
 - Win by exceeding Graham's number in Generation 7. Your factory collapses if an antimatter shortage (the game's economic resource) lasts for 60 seconds.
-- Add `?seed=123` to the URL to fix the starting conditions: well and gate positions, obstacles, and breakthrough candidates.
+- Add `?seed=123` to the URL to fix the starting conditions: the terrain of each generation, the starting position of the materializer, and breakthrough candidates.
 
 | Generation | Main goal           | Key tools                                                                          |
 | ---------- | ------------------- | ---------------------------------------------------------------------------------- |
@@ -30,8 +30,10 @@ pnpm build      # Output static files to dist/
 
 - `src/core/big.ts`: Huge-number representation (10↑^k h and nested arrow counts)
 - `src/core/law.ts`: Detection of a bottle's growth law and closed-form expressions for iteration
-- `src/core/sim.ts`: Map, wiring, antimatter, construction, collapse, and ascension
-- `src/render/`: three.js rendering (floating rocks, wells, chimneys, a sea of clouds, the world below, constellations, and bottle shelves)
+- `src/core/hex.ts`, `src/core/terrain.ts`: Hex coordinates and terrain generation (by seed and generation; the singularity is always at the center)
+- `src/core/wiring.ts`: Pipe links and how they attach to ports
+- `src/core/sim.ts`: Map state, antimatter, construction, collapse, and ascension
+- `src/render/`: three.js rendering (floating islands, wells, chimneys, a sea of clouds, the world below, constellations, and bottle shelves)
 - `src/core/tech.ts`, `src/core/trees.ts`: Technology tree rules and the trees (start with another one via `?tree=<id>`)
 - `src/ui.ts`: HUD and dialogs
 - `src/techui.ts`: Research panel

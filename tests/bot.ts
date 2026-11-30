@@ -1,6 +1,7 @@
 // 検証用のボット：決まった配置で各世代を進め、グラハム数まで到達できるか確かめる。
 import { fmt } from '../src/core/big';
 import { type BType, DEFS } from '../src/core/defs';
+import { type Hex, hexKey } from '../src/core/hex';
 import { describeLaw } from '../src/core/law';
 import {
   ascend,
@@ -9,26 +10,26 @@ import {
   type Derived,
   type GameEvent,
   type GameState,
-  MAP,
   newGame,
   place,
-  placePipe,
+  placePath,
   remove,
   step,
 } from '../src/core/sim';
 
-const Y = 6;
+// 地形に左右されないよう、まっすぐな検証用の地形に差し替える（主流は r=0 を東へ流れる）
+const LEN = 16;
+const at = (q: number, r = 0): Hex => ({ q, r });
 
 export function fixLayout(s: GameState) {
-  s.obstacles = [];
-  const well = s.buildings.find((b) => b.type === 'well')!;
-  const gate = s.buildings.find((b) => b.type === 'gate')!;
-  well.x = 0;
-  well.y = Y;
-  well.rot = 0;
-  gate.x = MAP - 1;
-  gate.y = Y;
-  gate.rot = 0;
+  const gate = at(LEN - 1);
+  s.terrain = { shape: 'continent', cells: {}, gate };
+  for (let r = -2; r <= 4; r++)
+    for (let q = 0; q < LEN; q++) s.terrain.cells[hexKey({ q, r })] = { terrain: 'plain' };
+  for (const b of s.buildings) {
+    Object.assign(b, b.type === 'gate' ? gate : at(0));
+    b.rot = 0;
+  }
 }
 
 // ツリーの評価（evaluate.ts）から差し込む。既定では何もしない
@@ -55,18 +56,21 @@ function must<T>(v: T | null, what: string): T {
       'place failed: ' +
         what +
         ' ' +
-        JSON.stringify(lastS?.buildings.map((b) => [b.type, b.x, b.y])) +
+        JSON.stringify(lastS?.buildings.map((b) => [b.type, b.q, b.r])) +
         Object.keys(lastS?.pipes ?? {}).join(' '),
     );
   return v;
 }
 
 function clearPipes(s: GameState, fromX: number) {
-  for (let x = fromX; x < MAP - 1; x++) if (s.pipes[`${x},${Y}`]) remove(s, x, Y);
+  for (let x = fromX; x < LEN - 1; x++) if (s.pipes[hexKey(at(x))]) remove(s, at(x));
 }
 
+// 手前の設備から具現化装置までをつなぐ
 function fillPipes(s: GameState, fromX: number) {
-  for (let x = fromX; x < MAP - 1; x++) placePipe(s, x, Y, 'm');
+  const path: Hex[] = [];
+  for (let x = fromX - 1; x < LEN; x++) path.push(at(x));
+  placePath(s, path, 'm');
 }
 
 // 建て終わるまで待ち、つないだまま少し流す（特異点の累計とマイルストンを育てる）
@@ -83,7 +87,6 @@ function settle(s: GameState, maxT = hooks.buildLimit, flow = 5) {
 // ブロックを1つずつ建てる。維持費が供給を超えそうなら、電力が育つまで待つ。
 export function build(s: GameState, blocks: Block[], say: (...a: unknown[]) => void = () => {}) {
   let x = 1;
-  let genCount = 0;
   let elapsed = 0;
   lastS = s;
   fillPipes(s, x);
@@ -100,8 +103,6 @@ export function build(s: GameState, blocks: Block[], say: (...a: unknown[]) => v
     );
     elapsed += s.time - before;
     if (s.status !== 'play') break; // 研究を待つ間にクリアした（または崩壊した）
-    const w =
-      (bl.t === 'gen' ? (genCount > 0 ? 2 : 1) : bl.t === 'diagblk' ? 3 : DEFS[bl.type].size) + 0;
     // 電力の見込み
     const add =
       hooks.upkeep?.(s, bl) ??
@@ -122,32 +123,28 @@ export function build(s: GameState, blocks: Block[], say: (...a: unknown[]) => v
       );
     clearPipes(s, x);
     if (bl.t === 'gen') {
-      if (s.buildings.some((b) => b.type === 'generator' && b.x === x - 2)) {
-        placePipe(s, x, Y, 'm');
+      // 対消滅炉どうしが重ならないように1マス空ける
+      if (s.buildings.some((b) => b.type === 'generator' && b.q === x - 1)) {
+        placePath(s, [at(x - 1), at(x)], 'm');
         x++;
       }
-      const sp = must(place(s, 'splitter', x, Y, 0), 'splitter');
+      const sp = must(place(s, 'splitter', at(x), 0), 'splitter');
       sp.ratio = 0.9;
-      placePipe(s, x, Y + 1, 'm');
-      placePipe(s, x, Y + 2, 'm');
-      must(place(s, 'generator', x - 1, Y + 3, 1), 'generator');
-      genCount++;
+      must(place(s, 'generator', at(x, 1), 1), 'generator');
       x++;
     } else if (bl.t === 'dev') {
-      const b = must(place(s, bl.type, x, Y, 0, bl.bottle ?? null), bl.type);
+      const b = must(place(s, bl.type, at(x), 0, bl.bottle ?? null), bl.type);
       if (bl.bottle != null) b.bottleId = bl.bottle;
-      x += b.size;
+      x += b.size === 1 ? 1 : 2;
     } else if (bl.t === 'diagblk') {
-      const sp = must(place(s, 'splitter', x, Y, 0), 'splitter');
+      const sp = must(place(s, 'splitter', at(x), 0), 'splitter');
       sp.ratio = bl.ratio ?? 0.5;
-      must(place(s, 'burner', x, Y + 1, 1), 'burner');
-      placePipe(s, x, Y + 2, 'r');
-      placePipe(s, x + 1, Y + 2, 'r');
-      const it = must(place(s, bl.type, x + 1, Y, 0), bl.type);
+      must(place(s, 'burner', at(x, 1), 1), 'burner');
+      placePath(s, [at(x, 2)], 'r');
+      const it = must(place(s, bl.type, at(x + 1), 0), bl.type);
       it.bottleId = bl.bottle;
       x += 3;
     }
-    void w;
     fillPipes(s, x);
     elapsed += settle(s).t;
   }

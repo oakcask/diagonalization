@@ -1,4 +1,5 @@
 import { chromium } from 'playwright';
+import { finish, strip } from './util.mjs';
 
 // 詳細パネルの口の行を指すと、マップ上のその口が強調されるかを確かめる
 const [url = 'http://localhost:5179/?seed=3&autostart=1&tree=legacy', out = '.'] =
@@ -11,30 +12,19 @@ const errs = [];
 page.on('pageerror', (e) => errs.push('pageerror: ' + e.stack));
 await page.goto(url);
 await page.waitForFunction(() => window.game && window.game.s);
+await page.evaluate(strip);
 await page.evaluate(() => {
   const g = window.game;
-  const s = g.s;
-  s.obstacles = [];
-  const w = s.buildings.find((b) => b.type === 'well');
-  w.x = 0;
-  w.y = 6;
-  const gt = s.buildings.find((b) => b.type === 'gate');
-  gt.x = 15;
-  gt.y = 6;
-  g.place('splitter', 2, 6);
-  g.place('merge', 6, 6, 0);
-  for (let x = 3; x < 6; x++) g.pipe(x, 6);
-  for (let x = 7; x < 15; x++) g.pipe(x, 6);
-  for (const b of s.buildings) {
-    b.built = true;
-    b.progress = b.cost;
-  }
-  for (const p of Object.values(s.pipes)) p.built = true;
+  g.place('splitter', 2, 0);
+  g.place('merge', 6, 0, 0);
+  g.path(Array.from({ length: 5 }, (_, i) => [2 + i, 0]));
+  g.path(Array.from({ length: 10 }, (_, i) => [6 + i, 0]));
 });
+await page.evaluate(finish);
 await page.waitForTimeout(1500);
 for (const [name, c] of [
-  ['splitter', [2, 6]],
-  ['merge', [6, 6]],
+  ['splitter', [2, 0]],
+  ['merge', [6, 0]],
 ]) {
   const p = await page.evaluate(([x, y]) => window.game.screen(x, y), c);
   await page.mouse.move(p.x, p.y);
@@ -60,7 +50,7 @@ for (const [name, c] of [
     const st = await page.evaluate(
       ([x, y, i]) => {
         const s = window.game.s;
-        const b = s.buildings.find((q) => q.x === x && q.y === y);
+        const b = s.buildings.find((q) => q.q === x && q.r === y);
         const v = window.game.view.vis.get(b.id);
         return {
           hotRow: document.querySelector('#inspector .row.port.hot')?.dataset.port,

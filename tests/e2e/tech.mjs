@@ -98,7 +98,7 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(1500);
 check('起動完了の表示', (await page.textContent('#toasts')).includes('起動完了：塔の読み取り'));
-await page.evaluate(() => window.game.place('burner', 8, 12));
+await page.evaluate(() => window.game.place('burner', 2, 2));
 await page.waitForTimeout(5500);
 await page.screenshot({ path: `${out}/tech-3-on.png` });
 await page.reload();

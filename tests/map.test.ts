@@ -1,0 +1,257 @@
+import { describe, expect, it } from 'vitest';
+import { type Hex, hexKey, neighbor, parseHex, turn } from '../src/core/hex';
+import {
+  ascend,
+  type Building,
+  canMove,
+  canPlace,
+  cellsOf,
+  derive,
+  type GameState,
+  linkLoose,
+  makeBottle,
+  moveBuilding,
+  newGame,
+  place,
+  placePath,
+  placePipe,
+  remove,
+  rotateBuilding,
+} from '../src/core/sim';
+import { hasCell, rimOf } from '../src/core/terrain';
+import { fixLayout } from './bot';
+
+const at = (q: number, r = 0): Hex => ({ q, r });
+const row = (a: number, b: number, r = 0) =>
+  Array.from({ length: b - a + 1 }, (_, i) => at(a + i, r));
+
+function game(): GameState {
+  const s = newGame(1);
+  fixLayout(s);
+  s.unlocked = ['bigx', 'smallx', 'splitter', 'generator', 'merge', 'burner', 'iterator'];
+  return s;
+}
+
+function built(s: GameState) {
+  for (const b of s.buildings) b.built = true;
+  for (const k in s.pipes) s.pipes[k].built = true;
+  return derive(s);
+}
+
+const put = (s: GameState, t: Building['type'], h: Hex, rot = 0): Building => {
+  const b = place(s, t, h, rot);
+  if (!b) throw new Error(`${t} ${hexKey(h)}: ${canPlace(s, t, h, rot, null)}`);
+  return b;
+};
+
+// つながっている設備の組
+function links(s: GameState): string[] {
+  const d = built(s);
+  const type = (i: number) => d.graph.nodes[i].type;
+  return d.graph.edges.map((e) => `${type(e.from)}.${e.fromPort}>${type(e.to)}.${e.toPort}`).sort();
+}
+
+describe('map', () => {
+  it('fixes the singularity at the center and starts the gate on the rim', () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const s = newGame(seed);
+      for (; ; ascend(s)) {
+        const [well, gate] = s.buildings;
+        expect([well.q, well.r]).toEqual([0, 0]);
+        expect(rimOf(s.terrain).map(hexKey)).toContain(hexKey(gate));
+        expect(hasCell(s.terrain, neighbor(gate, turn(gate.rot, 3)))).toBe(true);
+        if (s.gen === 7) break;
+      }
+    }
+  });
+
+  it('changes the terrain on ascension but not when re-bottling', () => {
+    const s = newGame(3);
+    const first = s.terrain;
+    ascend(s, true);
+    expect(s.terrain).toEqual(first);
+    ascend(s);
+    expect(s.terrain).not.toEqual(first);
+  });
+
+  it('builds only on land', () => {
+    const s = newGame(1);
+    s.unlocked = ['bigx'];
+    for (const k in s.terrain.cells)
+      for (let rot = 0; rot < 6; rot++) {
+        const cells = cellsOf({ ...parseHex(k), size: 3, rot });
+        if (!cells.every((h) => hasCell(s.terrain, h)))
+          expect(canPlace(s, 'bigx', parseHex(k), rot, null)).not.toBeNull();
+      }
+    expect(placePipe(s, at(40), 'm')).toBe(false);
+  });
+
+  it('replaces pipes under a new building', () => {
+    const s = game();
+    placePath(s, row(3, 8), 'm');
+    placePipe(s, at(4, 1), 'm');
+    put(s, 'bigx', at(4));
+    expect(Object.keys(s.pipes).sort()).toEqual(['3,0', '6,0', '7,0', '8,0']);
+    expect(s.pipes['3,0'].ends).toEqual([]);
+    expect(place(s, 'smallx', at(4, 1), 0)).toBeNull();
+  });
+
+  it('rotates around the anchor, skipping blocked directions', () => {
+    const s = game();
+    const b = put(s, 'bigx', at(5, 1));
+    put(s, 'smallx', at(4, 2));
+    expect(rotateBuilding(s, b)).toBe(true);
+    expect(b.rot).toBe(3); // 1 と 2 は (4,2) にかかる
+    expect([b.q, b.r]).toEqual([5, 1]);
+  });
+
+  it('moves only the gate, and only along the rim', () => {
+    const s = newGame(1);
+    const [well, gate] = s.buildings;
+    const rim = rimOf(s.terrain);
+    expect(moveBuilding(s, well, rim[0])).toBe(false);
+    expect(canMove(s, gate, at(2))).toBe('岩の縁にしか置けません');
+    expect(canMove(s, gate, at(40))).toBe('マップの外です');
+    for (const h of rim) {
+      placePipe(s, h, 'm');
+      expect(moveBuilding(s, gate, h)).toBe(true);
+      expect(s.pipes[hexKey(h)]).toBeUndefined();
+      expect(hasCell(s.terrain, neighbor(gate, turn(gate.rot, 3)))).toBe(true);
+    }
+  });
+});
+
+describe('wiring', () => {
+  it('connects along the path and reports the route in order', () => {
+    const s = game();
+    expect(placePath(s, row(0, 15), 'm')).toBe(15);
+    expect(links(s)).toEqual(['well.0>gate.0']);
+    const d = derive(s);
+    expect(d.routes.get('1:0')?.map(hexKey)).toEqual(row(1, 14).map(hexKey));
+    s.pipes['7,0'].built = false;
+    expect(derive(s).linked).toBe(false);
+  });
+
+  it('keeps parallel pipes apart', () => {
+    const s = game();
+    placePath(s, row(0, 15), 'm');
+    placePath(s, row(1, 13, 1), 'm');
+    placePath(s, row(1, 13, -1), 'm');
+    expect(links(s)).toEqual(['well.0>gate.0']);
+    expect(derive(s).badNets.size).toBe(0);
+  });
+
+  it('attaches loose ends to ports placed later, and reconnects after removal', () => {
+    const s = game();
+    placePath(s, row(1, 4), 'm');
+    const b = put(s, 'smallx', at(5));
+    placePath(s, row(6, 14), 'm');
+    expect(links(s)).toEqual(['smallx.1>gate.0', 'well.0>smallx.0']);
+    remove(s, b);
+    expect(links(s)).toEqual([]);
+    put(s, 'smallx', at(5));
+    expect(links(s)).toEqual(['smallx.1>gate.0', 'well.0>smallx.0']);
+  });
+
+  it('does not join separate pipes until they are linked', () => {
+    const s = game();
+    placePath(s, row(1, 6), 'm');
+    placePath(s, row(8, 14), 'm');
+    placePipe(s, at(7), 'm');
+    expect(links(s)).toEqual([]);
+    linkLoose(s, at(7));
+    expect(links(s)).toEqual(['well.0>gate.0']);
+  });
+
+  it('never gives a pipe more than two ends', () => {
+    const s = game();
+    placePath(s, row(1, 14), 'm');
+    placePath(s, [at(5), at(5, 1), at(5, 2)], 'm');
+    expect(s.pipes['5,0'].ends).toHaveLength(2);
+    expect(s.pipes['5,1'].ends).toHaveLength(1);
+    expect(links(s)).toEqual(['well.0>gate.0']);
+  });
+
+  it('marks a path between two outlets as bad', () => {
+    const s = game();
+    put(s, 'smallx', at(1, 2));
+    put(s, 'smallx', at(5, 2), 3);
+    placePath(s, row(1, 5, 2), 'm');
+    expect(links(s)).toEqual([]);
+    expect(built(s).badNets.size).toBe(3);
+  });
+
+  it('does not attach an outlet to another outlet by itself', () => {
+    const s = game();
+    put(s, 'smallx', at(1, 2));
+    put(s, 'smallx', at(5, 2), 3);
+    placePath(s, row(2, 4, 2), 'm');
+    expect(built(s).badNets.size).toBe(0);
+  });
+
+  it('survives closed loops', () => {
+    const s = game();
+    const ring = [at(5, 1), at(6, 1), at(6, 2), at(5, 3), at(4, 3), at(4, 2), at(5, 1)];
+    expect(placePath(s, ring, 'm')).toBe(6);
+    expect(new Set(derive(s).netOf.values()).size).toBe(1);
+  });
+
+  it('works the same in every rotation', () => {
+    for (let rot = 0; rot < 6; rot++) {
+      const s = newGame(1); // 第1世代は大陸なので、中央のまわりは広い
+      s.unlocked = ['splitter', 'bigx', 'smallx'];
+      const p1 = neighbor(at(0), rot);
+      put(s, 'splitter', p1, rot);
+      const p2 = neighbor(p1, rot);
+      s.terrain.cells[hexKey(p2)] = { terrain: 'plain' };
+      put(s, 'smallx', p2, rot);
+      expect(links(s)).toEqual(['splitter.1>smallx.0', `well.${rot}>splitter.0`]);
+    }
+  });
+
+  it('shares the matter between the connected sides of the singularity', () => {
+    const s = game();
+    s.wellCount = 100;
+    put(s, 'smallx', at(1));
+    put(s, 'smallx', at(0, 1), 1);
+    const d = built(s);
+    expect(d.values.outs[0].map((v) => v.h)).toEqual([50, 50, 0, 0, 0, 0]);
+    remove(s, at(0, 1));
+    expect(derive(s).values.outs[0][0].h).toBe(100);
+    expect(rotateBuilding(s, s.buildings[0])).toBe(false);
+  });
+
+  it('wires the diagonal unit with a single count pipe', () => {
+    const s = game();
+    put(s, 'splitter', at(1));
+    put(s, 'burner', at(1, 1), 1);
+    put(s, 'iterator', at(2));
+    placePipe(s, at(1, 2), 'r');
+    expect(links(s)).toEqual([
+      'burner.1>iterator.2',
+      'splitter.1>iterator.0',
+      'splitter.2>burner.0',
+      'well.0>splitter.0',
+    ]);
+  });
+
+  it('splits and converges again', () => {
+    const s = game();
+    put(s, 'splitter', at(1));
+    put(s, 'smallx', at(2));
+    put(s, 'merge', at(3));
+    placePath(s, [at(1), at(1, 1), at(2, 1), at(3)], 'm');
+    expect(links(s)).toContain('splitter.2>merge.1');
+  });
+
+  it('keeps the circuit in the bottle', () => {
+    const s = game();
+    put(s, 'bigx', at(1));
+    placePath(s, row(2, 15), 'm');
+    built(s);
+    const b = makeBottle(s, true);
+    expect(b.law).toMatchObject({ kind: 'shift' });
+    expect(b.area).toBe(2 + 3 + 12);
+    expect(b.pipes.every((p) => p.ends.length === 2)).toBe(true);
+  });
+});
