@@ -1,4 +1,5 @@
 import { chromium } from 'playwright';
+import { finish, strip } from './util.mjs';
 
 const [url = 'http://localhost:5179/?seed=3&autostart=1&tree=legacy', out = '.'] =
   process.argv.slice(2);
@@ -10,30 +11,19 @@ const errs = [];
 page.on('pageerror', (e) => errs.push('pageerror: ' + e.stack));
 await page.goto(url);
 await page.waitForFunction(() => window.game && window.game.s);
+await page.evaluate(strip);
 await page.evaluate(() => {
   const g = window.game;
-  const s = g.s;
-  s.obstacles = [];
-  const w = s.buildings.find((b) => b.type === 'well');
-  w.x = 0;
-  w.y = 6;
-  const gt = s.buildings.find((b) => b.type === 'gate');
-  gt.x = 15;
-  gt.y = 6;
-  g.place('bigx', 1, 6);
-  g.place('splitter', 3, 6);
-  for (let x = 4; x < 15; x++) g.pipe(x, 6);
-  for (const b of s.buildings) {
-    b.built = true;
-    b.progress = b.cost;
-  }
-  for (const p of Object.values(s.pipes)) p.built = true;
+  g.place('bigx', 1, 0);
+  g.place('splitter', 3, 0);
+  g.path(Array.from({ length: 13 }, (_, i) => [3 + i, 0]));
 });
+await page.evaluate(finish);
 await page.waitForTimeout(2500);
 for (const [name, c] of [
-  ['bigx', [1, 6]],
-  ['pipe', [8, 6]],
-  ['gate', [15, 6]],
+  ['bigx', [1, 0]],
+  ['pipe', [8, 0]],
+  ['gate', [15, 0]],
 ]) {
   const p = await page.evaluate(([x, y]) => window.game.screen(x, y), c);
   await page.mouse.move(p.x, p.y);

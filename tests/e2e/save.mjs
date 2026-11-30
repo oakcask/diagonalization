@@ -11,9 +11,8 @@ await page.click('[data-act="new"]');
 await page.waitForTimeout(500);
 await page.evaluate(() => {
   const s = window.game.s;
-  const w = s.buildings.find((b) => b.type === 'well');
-  window.game.s.unlocked.push('splitter');
-  window.game.place('splitter', w.x + 1, w.y);
+  s.unlocked.push('splitter');
+  window.game.place('splitter', 1, 0);
 });
 await page.waitForTimeout(6000);
 const before = await page.evaluate(() => window.game.s.buildings.length);

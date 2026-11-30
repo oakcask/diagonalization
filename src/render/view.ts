@@ -4,34 +4,51 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { type Big, cmp } from '../core/big';
-import { type BType, DEFS, DX, DY, NAMED, rotatePort } from '../core/defs';
+import { type BType, DEFS, footprint, NAMED, rotatePort, type Size } from '../core/defs';
 import { portsOf } from '../core/graph';
+import { type Hex, hexAdd, hexKey, hexToXY, parseHex, xyToHex } from '../core/hex';
 import {
   absPorts,
   type Bottle,
   type Building,
+  cellsOf,
   type Derived,
   type GameState,
-  key,
-  MAP,
   mindex,
 } from '../core/sim';
+import { hasCell, type Terrain } from '../core/terrain';
 import {
-  AMBER,
-  buildingVisual,
-  CYAN,
-  glassBottle,
-  mat,
-  miniDiorama,
-  portMarker,
+  boundsOf,
+  centroid,
+  fillGeometry,
+  gridGeometry,
+  HEX_R,
+  outlineGeometry,
   rockGeometry,
-} from './meshes';
-import { cloudTexture, diskTexture, glowTexture, groundTexture, labelTexture } from './textures';
+  topGeometry,
+} from './island';
+import { Jet } from './jet';
+import { AMBER, buildingVisual, CYAN, glassBottle, mat, miniDiorama, portMarker } from './meshes';
+import { cloudTexture, diskTexture, glowTexture, labelTexture } from './textures';
 import { STAGE_NAMES, WorldView } from './world';
 
-const HALF = MAP / 2;
-export const cellCenter = (x: number, y: number, s = 1) =>
-  new THREE.Vector3(x - HALF + s / 2, 0, y - HALF + s / 2);
+const HOLE_Y = 7.8; // 天体の高さ（マップの特異点の真上）
+const HOLE_MIN_Y = 2.5;
+const HOLE_MARGIN = 135; // 画面の上端から天体の中心まで、これだけ空ける（px）
+const HOLE_SCALE = 0.22;
+const HOLE_DIM = 0.38;
+const RADIUS = 11; // 岩のおよその半径（まわりの物の配置に使う）
+export const cellCenter = (h: Hex) => {
+  const [x, z] = hexToXY(h);
+  return new THREE.Vector3(x, 0, z);
+};
+const centerOf = (b: Pick<Building, 'q' | 'r' | 'size' | 'rot'>) => {
+  const [x, z] = centroid(cellsOf(b));
+  return new THREE.Vector3(x, 0, z);
+};
+// 方向 d へ len だけ進むベクトル
+const dirVec = (d: number, len: number) =>
+  new THREE.Vector3(Math.cos((d * Math.PI) / 3) * len, 0, Math.sin((d * Math.PI) / 3) * len);
 
 interface BVis {
   key: string;
@@ -86,6 +103,8 @@ export function stageOf(v: Big): { layer: number; stage: number; s: number; loca
   return { layer, stage: s % 12, s, local: pf - layer * 12 };
 }
 
+const barWidth = (size: Size) => (size === 1 ? 0.8 : 1.5);
+
 export class GameView {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -96,24 +115,27 @@ export class GameView {
   buildingsG = new THREE.Group();
   pipesG = new THREE.Group();
   portsG = new THREE.Group();
-  obstaclesG = new THREE.Group();
+  islandG = new THREE.Group();
+  terrain: Terrain | null = null;
+  bounds = { x: 0, z: 0, r: 9 };
   ghost = new THREE.Group();
   ghostKey = '';
   selRing: THREE.Mesh;
+  selKey = '';
   portRing: THREE.Mesh;
   hoverBox: THREE.Mesh;
   vis = new Map<number, BVis>();
   pipeSig = '';
-  obstacleSig = '';
   flows: FlowPath[] = [];
   flowMesh: THREE.InstancedMesh;
   flowPhase = 0;
+  jetTime = 0;
+  holeY = HOLE_Y;
   hole = new THREE.Group();
   holeType = -1;
-  probe: THREE.Mesh | null = null;
-  probeCurve: THREE.CatmullRomCurve3 | null = null;
-  probeDots: THREE.InstancedMesh;
-  wellKey = '';
+  jet = new Jet();
+  jetDots: THREE.InstancedMesh;
+  holeNear = 1; // 1 で定位置、0 で空の高みに退いている
   chimney: THREE.Points;
   chimneyState: { p: THREE.Vector3; v: THREE.Vector3; life: number; seed: number; hue: number }[] =
     [];
@@ -140,7 +162,11 @@ export class GameView {
   cleared = false;
   orbit = 0;
   lights: { hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight };
-  rockMesh: THREE.Mesh;
+  rockMat = new THREE.MeshStandardMaterial({
+    color: 0x3a3048,
+    roughness: 0.95,
+    flatShading: true,
+  });
   time = 0;
   stageChanged: ((name: string, layer: number, newLayer: boolean) => void) | null = null;
 
@@ -159,35 +185,14 @@ export class GameView {
     this.scene.add(hemi, sun);
     this.lights = { hemi, sun };
 
-    // 浮遊岩
-    this.rockMesh = new THREE.Mesh(
-      rockGeometry(HALF + 0.3, 16, 7),
-      new THREE.MeshStandardMaterial({ color: 0x3a3048, roughness: 0.95, flatShading: true }),
-    );
-    const top = new THREE.Mesh(
-      new THREE.PlaneGeometry(MAP, MAP),
-      new THREE.MeshStandardMaterial({ map: groundTexture(), roughness: 0.9 }),
-    );
-    top.rotation.x = -Math.PI / 2;
-    top.position.y = 0.001;
-    top.name = 'top';
-    this.rockRoot.add(
-      this.rockMesh,
-      top,
-      this.buildingsG,
-      this.pipesG,
-      this.portsG,
-      this.obstaclesG,
-      this.ghost,
-    );
+    this.rockRoot.add(this.islandG, this.buildingsG, this.pipesG, this.portsG, this.ghost);
     this.scene.add(this.rockRoot);
 
     this.selRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.5, 0.58, 4, 1),
+      new THREE.BufferGeometry(),
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 }),
     );
-    this.selRing.rotation.x = -Math.PI / 2;
-    this.selRing.rotation.z = Math.PI / 4;
+    this.selRing.position.y = 0.03;
     this.selRing.visible = false;
     this.rockRoot.add(this.selRing);
     // 詳細パネルで指している口の足元の輪
@@ -200,7 +205,7 @@ export class GameView {
     this.portRing.visible = false;
     this.rockRoot.add(this.portRing);
     this.hoverBox = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1),
+      fillGeometry([{ q: 0, r: 0 }]),
       new THREE.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
@@ -208,7 +213,6 @@ export class GameView {
         depthWrite: false,
       }),
     );
-    this.hoverBox.rotation.x = -Math.PI / 2;
     this.hoverBox.position.y = 0.01;
     this.hoverBox.visible = false;
     this.rockRoot.add(this.hoverBox);
@@ -224,15 +228,22 @@ export class GameView {
     this.flowMesh.frustumCulled = false;
     this.rockRoot.add(this.flowMesh);
 
-    // 井戸の穴とプローブ
-    this.scene.add(this.hole);
-    this.probeDots = new THREE.InstancedMesh(
-      new THREE.SphereGeometry(0.12, 8, 6),
-      new THREE.MeshBasicMaterial({ color: 0xd0b8ff }),
-      24,
+    // 天体と、そこから特異点へ噴き出すジェット
+    this.hole.scale.setScalar(HOLE_SCALE);
+    this.scene.add(this.hole, this.jet.group);
+    this.jetDots = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.035, 8, 6),
+      new THREE.MeshBasicMaterial({
+        color: 0xd0b8ff,
+        transparent: true,
+        opacity: 0.5,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+      14,
     );
-    this.probeDots.frustumCulled = false;
-    this.scene.add(this.probeDots);
+    this.jetDots.frustumCulled = false;
+    this.scene.add(this.jetDots);
 
     // 煙突の粒
     const N = 700;
@@ -401,26 +412,29 @@ export class GameView {
   makeHole(type: number) {
     this.hole.clear();
     const palette = [
-      ['rgba(255,170,80,0.9)', 'rgba(255,60,20,0.5)', 0x000000],
-      ['rgba(200,230,255,0.9)', 'rgba(80,120,255,0.5)', 0xffffff],
-      ['rgba(220,120,255,0.9)', 'rgba(90,40,200,0.5)', 0x100020],
-      ['rgba(120,255,240,0.9)', 'rgba(20,120,200,0.5)', 0xaaffff],
-    ][type] as [string, string, number];
+      ['rgba(255,170,80,0.9)', 'rgba(255,60,20,0.5)', 0x000000, 0xff9a50],
+      ['rgba(200,230,255,0.9)', 'rgba(80,120,255,0.5)', 0xffffff, 0x8ab4ff],
+      ['rgba(220,120,255,0.9)', 'rgba(90,40,200,0.5)', 0x100020, 0xb070ff],
+      ['rgba(120,255,240,0.9)', 'rgba(20,120,200,0.5)', 0xaaffff, 0x60e0e8],
+    ][type] as [string, string, number, number];
     const core = new THREE.Mesh(
       new THREE.SphereGeometry(2.2, 32, 16),
-      new THREE.MeshBasicMaterial({ color: palette[2] }),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(palette[2]).multiplyScalar(HOLE_DIM),
+      }),
     );
     const disk = new THREE.Mesh(
       new THREE.PlaneGeometry(14, 14),
       new THREE.MeshBasicMaterial({
         map: diskTexture(palette[0], palette[1]),
         transparent: true,
+        opacity: HOLE_DIM,
         side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       }),
     );
-    disk.rotation.x = -Math.PI / 2 + 0.35;
+    disk.rotation.x = -Math.PI / 2; // ジェットは円盤に垂直
     disk.name = 'disk';
     const halo = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -428,6 +442,7 @@ export class GameView {
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         transparent: true,
+        opacity: HOLE_DIM * 0.7,
       }),
     );
     halo.scale.setScalar(type === 1 || type === 3 ? 12 : 8);
@@ -435,39 +450,30 @@ export class GameView {
     if (type === 2) {
       const ring = new THREE.Mesh(
         new THREE.TorusGeometry(3, 0.25, 12, 64),
-        mat(0x200040, 0xc070ff, 2),
+        mat(0x200040, 0xc070ff, 2 * HOLE_DIM),
       );
       ring.name = 'disk2';
       this.hole.add(ring);
     }
-    this.hole.position.set(-HALF - 9, 9, -HALF - 6);
+    this.jet.setColor(palette[3]);
+    (this.jetDots.material as THREE.MeshBasicMaterial).color.setHex(palette[3]);
   }
 
-  updateProbe(well: Building) {
-    const k = `${well.x},${well.y}`;
-    if (k === this.wellKey) return;
-    this.wellKey = k;
-    if (this.probe) {
-      this.scene.remove(this.probe);
-      this.probe.geometry.dispose();
-    }
-    const end = cellCenter(well.x, well.y).add(new THREE.Vector3(0, 0.2, 0));
-    const start = this.hole.position.clone();
-    const mid = start
-      .clone()
-      .lerp(end, 0.5)
-      .add(new THREE.Vector3(0, 4, 0));
-    this.probeCurve = new THREE.CatmullRomCurve3([
-      start,
-      mid,
-      end.clone().add(new THREE.Vector3(0, 1.6, 0)),
-      end,
-    ]);
-    this.probe = new THREE.Mesh(
-      new THREE.TubeGeometry(this.probeCurve, 64, 0.1, 8, false),
-      mat(0x201040, 0x9a7cff, 1.2, { transparent: true, opacity: 0.8 }),
+  rebuildIsland(t: Terrain) {
+    this.terrain = t;
+    const cells = Object.keys(t.cells).map(parseHex);
+    this.bounds = boundsOf(cells);
+    this.islandG.clear();
+    const top = new THREE.Mesh(
+      topGeometry(cells),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
     );
-    this.scene.add(this.probe);
+    const grid = new THREE.LineSegments(
+      gridGeometry(cells),
+      new THREE.LineBasicMaterial({ color: 0xaa96ff, transparent: true, opacity: 0.2 }),
+    );
+    grid.position.y = 0.004;
+    this.islandG.add(new THREE.Mesh(rockGeometry(cells), this.rockMat), top, grid);
   }
 
   // ---- 同期 ----
@@ -477,28 +483,11 @@ export class GameView {
       this.makeHole(s.wellType);
     }
     if (this.collapsed) return;
-    const well = s.buildings.find((b) => b.type === 'well');
-    if (well) this.updateProbe(well);
     const gate = s.buildings.find((b) => b.type === 'gate');
-    if (gate) this.gatePos.copy(cellCenter(gate.x, gate.y)).setY(1.7);
+    if (gate) this.gatePos.copy(cellCenter(gate)).setY(1.7);
     this.gateActive = cmp(d.gate, { n: 0, k: 0, h: 0.5 }) > 0 ? 1 : 0;
 
-    // 障害物
-    const osig = s.obstacles.join(';');
-    if (osig !== this.obstacleSig) {
-      this.obstacleSig = osig;
-      this.obstaclesG.clear();
-      for (const k of s.obstacles) {
-        const [x, y] = k.split(',').map(Number);
-        const m = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.5, 0),
-          mat(0x4a4058, 0, 0, { flatShading: true }),
-        );
-        m.position.copy(cellCenter(x, y)).setY(0.3);
-        m.rotation.set(x, y, x * y);
-        this.obstaclesG.add(m);
-      }
-    }
+    if (s.terrain !== this.terrain) this.rebuildIsland(s.terrain);
 
     // 設備
     this.portRing.visible = false;
@@ -509,7 +498,7 @@ export class GameView {
     const alive = new Set<number>();
     for (const b of s.buildings) {
       alive.add(b.id);
-      const k = `${b.type}:${b.x}:${b.y}:${b.rot}:${b.size}:${b.bottleId}`;
+      const k = `${b.type}:${hexKey(b)}:${b.rot}:${b.size}:${b.bottleId}`;
       let v = this.vis.get(b.id);
       if (!v || v.key !== k) {
         if (v) this.disposeVis(v);
@@ -524,7 +513,7 @@ export class GameView {
       if (!b.built) {
         const p = b.cost > 0 ? b.progress / b.cost : 1;
         v.bar.scale.x = Math.max(0.001, p);
-        v.bar.position.x = -(1 - p) * 0.4 * b.size;
+        v.bar.position.x = (-(1 - p) * barWidth(b.size)) / 2;
       }
       const st = v.status.material as THREE.MeshBasicMaterial;
       v.status.visible = b.autoStop || b.manualStop;
@@ -564,8 +553,12 @@ export class GameView {
     const sel = selected != null ? s.buildings.find((b) => b.id === selected) : null;
     this.selRing.visible = !!sel;
     if (sel) {
-      this.selRing.position.copy(cellCenter(sel.x, sel.y, sel.size)).setY(0.03);
-      this.selRing.scale.setScalar(sel.size * 1.35);
+      const k = `${hexKey(sel)}:${sel.size}:${sel.rot}`;
+      if (k !== this.selKey) {
+        this.selKey = k;
+        this.selRing.geometry.dispose();
+        this.selRing.geometry = outlineGeometry(cellsOf(sel), 0.08);
+      }
     }
 
     // パイプ
@@ -573,11 +566,11 @@ export class GameView {
       Object.values(s.pipes)
         .map(
           (p) =>
-            `${p.x},${p.y},${p.kind},${p.built ? 1 : 0},${d.badNets.has(key(p.x, p.y)) ? 1 : 0}`,
+            `${hexKey(p)},${p.kind},${p.built ? 1 : 0},${d.badNets.has(hexKey(p)) ? 1 : 0},${d.pipeEnds.get(hexKey(p))?.join('')}`,
         )
         .join(';') +
       '|' +
-      s.buildings.map((b) => `${b.id}:${b.x}:${b.y}:${b.rot}:${b.built}`).join(';');
+      s.buildings.map((b) => `${b.id}:${hexKey(b)}:${b.rot}:${b.built}`).join(';');
     if (psig !== this.pipeSig) {
       this.pipeSig = psig;
       this.rebuildPipes(s, d);
@@ -646,11 +639,11 @@ export class GameView {
     let mini: THREE.Object3D | undefined;
     const bt = b.bottleId != null ? s.bottles.find((x) => x.id === b.bottleId) : undefined;
     if (bt && (b.type === 'bottle' || b.type === 'iterator' || b.type === 'diag'))
-      mini = miniDiorama(bt.mini, bt.pipes);
+      mini = miniDiorama(bt);
     const bv = buildingVisual(b.type, b.size, mini);
     const g = bv.group;
-    g.position.copy(cellCenter(b.x, b.y, b.size));
-    g.rotation.y = -b.rot * (Math.PI / 2);
+    g.position.copy(centerOf(b));
+    g.rotation.y = -b.rot * (Math.PI / 3);
     const meshes: THREE.Mesh[] = [];
     g.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) {
@@ -660,26 +653,23 @@ export class GameView {
       }
     });
     const status = new THREE.Mesh(
-      new THREE.RingGeometry(0.42 * b.size, 0.5 * b.size, 4),
+      outlineGeometry(footprint(b.size, 0), 0.1, centroid(footprint(b.size, 0))),
       new THREE.MeshBasicMaterial({ color: 0xff3040, transparent: true }),
     );
-    status.rotation.x = -Math.PI / 2;
-    status.rotation.z = Math.PI / 4;
     status.position.y = 0.04;
-    status.scale.setScalar(Math.SQRT2);
     g.add(status);
     const barBg = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.8 * b.size, 0.1),
+      new THREE.PlaneGeometry(barWidth(b.size), 0.1),
       new THREE.MeshBasicMaterial({ color: 0x222244, depthTest: false, transparent: true }),
     );
     const bar = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.8 * b.size, 0.1),
+      new THREE.PlaneGeometry(barWidth(b.size), 0.1),
       new THREE.MeshBasicMaterial({ color: 0x88ccff, depthTest: false, transparent: true }),
     );
     const barG = new THREE.Group();
     barG.add(barBg, bar);
     barG.position.y = 1.4;
-    barG.rotation.y = b.rot * (Math.PI / 2);
+    barG.rotation.y = b.rot * (Math.PI / 3);
     barBg.renderOrder = 10;
     bar.renderOrder = 11;
     bar.position.z = 0.001;
@@ -689,12 +679,14 @@ export class GameView {
     // 口
     const ports: { mesh: THREE.Mesh; id: string }[] = [];
     portsOf(b.type, b.size).forEach((p, pi) => {
-      const r = rotatePort(p, b.size, b.rot);
+      const r = rotatePort(p, b.rot);
       const m = portMarker(p.io, p.kind);
       (m.material as THREE.MeshStandardMaterial).transparent = true;
-      const c = cellCenter(b.x + r.lx, b.y + r.ly);
-      m.position.set(c.x + DX[r.dir] * 0.42, 0.12, c.z + DY[r.dir] * 0.42);
-      m.rotation.y = -r.dir * (Math.PI / 2) + (p.io === 'in' ? Math.PI : 0);
+      m.position
+        .copy(cellCenter(hexAdd(b, r)))
+        .add(dirVec(r.dir, 0.42))
+        .setY(0.12);
+      m.rotation.y = -r.dir * (Math.PI / 3) + (p.io === 'in' ? Math.PI : 0);
       this.portsG.add(m);
       ports.push({ mesh: m, id: `${b.id}:${pi}` });
     });
@@ -721,36 +713,22 @@ export class GameView {
 
   rebuildPipes(s: GameState, d: Derived) {
     this.pipesG.clear();
-    const portAt = new Map<string, { dir: number; kind: string }[]>();
-    for (const b of s.buildings) {
-      for (const ap of absPorts(b)) {
-        const k = key(ap.x + DX[ap.dir], ap.y + DY[ap.dir]);
-        if (!portAt.has(k)) portAt.set(k, []);
-        portAt.get(k)!.push({ dir: (ap.dir + 2) % 4, kind: ap.kind });
-      }
-    }
-    const geoC = new THREE.BoxGeometry(0.26, 0.2, 0.26);
+    const geoC = new THREE.CylinderGeometry(0.16, 0.16, 0.2, 6);
     const geoArm = new THREE.BoxGeometry(0.5, 0.14, 0.16);
     for (const p of Object.values(s.pipes)) {
-      const bad = d.badNets.has(key(p.x, p.y));
+      const bad = d.badNets.has(hexKey(p));
       const color = bad ? 0xff2030 : p.kind === 'm' ? AMBER : CYAN;
       const m = p.built
         ? mat(0x201810, color, bad ? 1.5 : 0.7, { transparent: true, opacity: 0.85 })
         : blueprintMat;
-      const c = cellCenter(p.x, p.y).setY(0.12);
+      const c = cellCenter(p).setY(0.12);
       const center = new THREE.Mesh(geoC, m);
       center.position.copy(c);
       this.pipesG.add(center);
-      const dirs: number[] = [];
-      for (let dd = 0; dd < 4; dd++) {
-        const nb = s.pipes[key(p.x + DX[dd], p.y + DY[dd])];
-        if (nb && nb.kind === p.kind) dirs.push(dd);
-      }
-      for (const pa of portAt.get(key(p.x, p.y)) ?? []) if (pa.kind === p.kind) dirs.push(pa.dir);
-      for (const dd of new Set(dirs)) {
+      for (const dd of d.pipeEnds.get(hexKey(p)) ?? []) {
         const arm = new THREE.Mesh(geoArm, m);
-        arm.position.set(c.x + DX[dd] * 0.25, 0.12, c.z + DY[dd] * 0.25);
-        arm.rotation.y = dd % 2 ? Math.PI / 2 : 0;
+        arm.position.copy(c).add(dirVec(dd, 0.25));
+        arm.rotation.y = -dd * (Math.PI / 3);
         this.pipesG.add(arm);
       }
       if (!p.built) {
@@ -764,10 +742,6 @@ export class GameView {
 
   computeFlows(s: GameState, d: Derived) {
     this.flows = [];
-    const idxOf = new Map<number, number>();
-    d.nodeIds.forEach((id, i) => {
-      idxOf.set(id, i);
-    });
     const byId = new Map(s.buildings.map((b) => [b.id, b]));
     for (const e of d.graph.edges) {
       const a = byId.get(d.nodeIds[e.from]);
@@ -775,48 +749,12 @@ export class GameView {
       if (!a || !b) continue;
       const pa = absPorts(a)[e.fromPort];
       const pb = absPorts(b)[e.toPort];
-      const start = cellCenter(pa.x, pa.y).add(
-        new THREE.Vector3(DX[pa.dir] * 0.42, 0.14, DY[pa.dir] * 0.42),
-      );
-      const end = cellCenter(pb.x, pb.y).add(
-        new THREE.Vector3(DX[pb.dir] * 0.42, 0.14, DY[pb.dir] * 0.42),
-      );
-      const sx = pa.x + DX[pa.dir];
-      const sy = pa.y + DY[pa.dir];
-      const tx = pb.x + DX[pb.dir];
-      const ty = pb.y + DY[pb.dir];
-      const pts: THREE.Vector3[] = [start];
-      if (s.pipes[key(sx, sy)]) {
-        // パイプ網の中を最短経路でたどる
-        const prev = new Map<string, string | null>();
-        const q: [number, number][] = [[sx, sy]];
-        prev.set(key(sx, sy), null);
-        const kind = s.pipes[key(sx, sy)].kind;
-        while (q.length) {
-          const [x, y] = q.shift()!;
-          if (x === tx && y === ty) break;
-          for (let dd = 0; dd < 4; dd++) {
-            const nk = key(x + DX[dd], y + DY[dd]);
-            const np = s.pipes[nk];
-            if (np && np.built && np.kind === kind && !prev.has(nk)) {
-              prev.set(nk, key(x, y));
-              q.push([x + DX[dd], y + DY[dd]]);
-            }
-          }
-        }
-        const path: string[] = [];
-        let cur: string | null | undefined = key(tx, ty);
-        if (!prev.has(cur)) continue;
-        while (cur) {
-          path.unshift(cur);
-          cur = prev.get(cur);
-        }
-        for (const k of path) {
-          const [x, y] = k.split(',').map(Number);
-          pts.push(cellCenter(x, y).setY(0.14));
-        }
-      }
-      pts.push(end);
+      const pts = [
+        cellCenter(pa.at).add(dirVec(pa.dir, 0.42)),
+        ...(d.routes.get(`${e.to}:${e.toPort}`) ?? []).map(cellCenter),
+        cellCenter(pb.at).add(dirVec(pb.dir, 0.42)),
+      ];
+      for (const p of pts) p.y = 0.14;
       const cum = [0];
       for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
       const kind = portsOf(a.type, a.size)[e.fromPort].kind;
@@ -839,7 +777,7 @@ export class GameView {
     this.shelf.clear();
     bottles.forEach((b, i) => {
       const g = glassBottle(1.1);
-      const mini = miniDiorama(b.mini, b.pipes);
+      const mini = miniDiorama(b);
       mini.scale.setScalar(1.3);
       mini.position.y = -0.1;
       g.add(mini);
@@ -859,9 +797,9 @@ export class GameView {
   shelfSlot(i: number): THREE.Vector3 {
     const a = -0.6 + i * 0.42;
     return new THREE.Vector3(
-      Math.cos(a) * (HALF + 7),
+      Math.cos(a) * (RADIUS + 7),
       -3 - (i % 2) * 1.2,
-      Math.sin(a) * (HALF + 7),
+      Math.sin(a) * (RADIUS + 7),
     );
   }
 
@@ -869,21 +807,20 @@ export class GameView {
   setGhost(
     s: GameState,
     type: BType | 'pipe-m' | 'pipe-r' | 'remove' | null,
-    x: number,
-    y: number,
+    at: Hex | null,
     rot: number,
     valid: boolean,
     bottleId: number | null,
   ) {
-    if (type == null || x < 0) {
+    if (type == null || !at) {
       this.ghost.visible = false;
-      this.hoverBox.visible = x >= 0 && type == null;
-      if (x >= 0) this.hoverBox.position.copy(cellCenter(x, y)).setY(0.01);
+      this.hoverBox.visible = !!at;
+      if (at) this.hoverBox.position.copy(cellCenter(at)).setY(0.01);
       return;
     }
     this.hoverBox.visible = false;
     this.ghost.visible = true;
-    const size =
+    const size: Size =
       type === 'bottle'
         ? (s.bottles.find((b) => b.id === bottleId)?.size ?? 1)
         : type.startsWith('pipe') || type === 'remove'
@@ -902,7 +839,7 @@ export class GameView {
       });
       if (type === 'remove') {
         const m = new THREE.Mesh(
-          new THREE.BoxGeometry(1, 0.6, 1),
+          new THREE.CylinderGeometry(HEX_R, HEX_R, 0.6, 6),
           new THREE.MeshBasicMaterial({
             color: 0xff3040,
             transparent: true,
@@ -928,19 +865,23 @@ export class GameView {
         bv.group.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = gm;
         });
-        bv.group.rotation.y = -rot * (Math.PI / 2);
-        bv.group.position.set(size / 2 - 0.5, 0, size / 2 - 0.5);
+        bv.group.rotation.y = -rot * (Math.PI / 3);
+        const [cx, cz] = centroid(footprint(size, rot));
+        bv.group.position.set(cx, 0, cz);
+        const area = new THREE.Mesh(fillGeometry(footprint(size, rot)), gm);
+        area.position.y = 0.02;
+        this.ghost.add(area);
         this.ghost.add(bv.group);
-        portsOf(type as BType, size as 1 | 2).forEach((p) => {
-          const r = rotatePort(p, size, rot);
+        portsOf(type as BType, size).forEach((p) => {
+          const r = rotatePort(p, rot);
           const m = portMarker(p.io, p.kind);
-          m.position.set(r.lx + DX[r.dir] * 0.42, 0.12, r.ly + DY[r.dir] * 0.42);
-          m.rotation.y = -r.dir * (Math.PI / 2) + (p.io === 'in' ? Math.PI : 0);
+          m.position.copy(cellCenter(r)).add(dirVec(r.dir, 0.42)).setY(0.12);
+          m.rotation.y = -r.dir * (Math.PI / 3) + (p.io === 'in' ? Math.PI : 0);
           this.ghost.add(m);
         });
       }
     }
-    this.ghost.position.copy(cellCenter(x, y));
+    this.ghost.position.copy(cellCenter(at));
   }
 
   // ---- カメラ ----
@@ -964,22 +905,23 @@ export class GameView {
   buildDistance(): number {
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     const t = Math.tan(fov / 2);
-    const halfW = HALF + 3.2; // 左のパレット分の余白
-    const halfH = (MAP * Math.sin(THREE.MathUtils.degToRad(58))) / 2 + 2.5;
-    return Math.max(halfW / (t * this.camera.aspect), halfH / t) * 1.08;
+    const r = this.bounds.r;
+    const halfW = r + 3.2; // 左のパレット分の余白
+    const halfH = r * Math.sin(THREE.MathUtils.degToRad(58)) + 2;
+    return Math.max(halfW / (t * this.camera.aspect), halfH / t);
   }
 
   updateCamera(dt: number) {
     this.zoom += (this.zoomTarget - this.zoom) * Math.min(1, dt * 4);
-    const targetAz = this.rotIdx * (Math.PI / 2);
+    const targetAz = this.rotIdx * (Math.PI / 3);
     this.az += (targetAz - this.az) * Math.min(1, dt * 8);
     const z = this.zoom * this.zoom * (3 - 2 * this.zoom);
     const el = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(58, 20, z));
     const dist = THREE.MathUtils.lerp(this.buildDistance(), 78, z);
     const target = new THREE.Vector3(
-      THREE.MathUtils.lerp(-1.6, 0, z),
+      THREE.MathUtils.lerp(this.bounds.x - 1.6, 0, z),
       THREE.MathUtils.lerp(0, -21, z),
-      THREE.MathUtils.lerp(0.8, 0, z),
+      THREE.MathUtils.lerp(this.bounds.z + 0.8, 0, z),
     );
     const az = this.az + this.orbit;
     this.camera.position.set(
@@ -990,7 +932,17 @@ export class GameView {
     this.camera.lookAt(target);
   }
 
-  pick(clientX: number, clientY: number): { x: number; y: number } | null {
+  // 上のバーに隠れない範囲で、いちばん高い天体の高さ
+  visibleHoleY(): number {
+    if (this.zoom > 0.5) return HOLE_Y;
+    const limit = 1 - (2 * HOLE_MARGIN) / Math.max(1, this.container.clientHeight);
+    this.camera.updateMatrixWorld();
+    let y = HOLE_Y;
+    while (y > HOLE_MIN_Y && new THREE.Vector3(0, y, 0).project(this.camera).y > limit) y -= 0.1;
+    return y;
+  }
+
+  pick(clientX: number, clientY: number): Hex | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
       ((clientX - rect.left) / rect.width) * 2 - 1,
@@ -1000,10 +952,8 @@ export class GameView {
     ray.setFromCamera(ndc, this.camera);
     const p = new THREE.Vector3();
     if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p)) return null;
-    const x = Math.floor(p.x + HALF);
-    const y = Math.floor(p.z + HALF);
-    if (x < 0 || y < 0 || x >= MAP || y >= MAP) return null;
-    return { x, y };
+    const h = xyToHex(p.x, p.z);
+    return this.terrain && hasCell(this.terrain, h) ? h : null;
   }
 
   // ---- 毎フレーム ----
@@ -1077,16 +1027,24 @@ export class GameView {
     if (disk && !paused) disk.rotation.z += dt * 0.6;
     const d2 = this.hole.getObjectByName('disk2');
     if (d2 && !paused) d2.rotation.x += dt * 0.8;
-    if (this.probeCurve) {
-      for (let i = 0; i < 24; i++) {
-        const u = (this.flowPhase * 0.15 + i / 24) % 1;
-        o.position.copy(this.probeCurve.getPoint(u));
-        o.scale.setScalar(1);
-        o.updateMatrix();
-        this.probeDots.setMatrixAt(i, o.matrix);
-      }
-      this.probeDots.instanceMatrix.needsUpdate = true;
+    const near = this.holeNear * this.holeNear * (3 - 2 * this.holeNear);
+    this.holeY += (this.visibleHoleY() - this.holeY) * Math.min(1, dt * 6);
+    this.hole.position.y = this.holeY + (1 - near) * 30;
+    if (!paused) this.jetTime += dt;
+    this.jet.update(this.jetTime, 0.8 * near ** 3, this.holeY);
+    this.jetDots.visible = near > 0.9;
+    for (let i = 0; i < this.jetDots.count; i++) {
+      // 先へ行くほど速く、少し広がりながら落ちる
+      const u = (this.jetTime * 0.55 + i / this.jetDots.count) % 1;
+      const a = i * 2.4;
+      const w = 0.04 + u * 0.14;
+      o.position.set(Math.cos(a) * w, this.holeY * (1 - u ** 1.3), Math.sin(a) * w);
+      o.scale.set(0.6, 1.6 + u * 1.6, 0.6);
+      o.rotation.set(0, 0, 0);
+      o.updateMatrix();
+      this.jetDots.setMatrixAt(i, o.matrix);
     }
+    this.jetDots.instanceMatrix.needsUpdate = true;
     // 煙突
     this.updateChimney(simDt);
     // 雲
@@ -1138,7 +1096,11 @@ export class GameView {
       p.v.z += Math.cos(t * 1.3) * 1.2 * dt;
       p.p.addScaledVector(p.v, dt);
       // 岩の上に落ちたものは消え、外に出たものは下の世界へ落ちていく
-      const onRock = Math.abs(p.p.x) < HALF && Math.abs(p.p.z) < HALF && p.p.y < 0.05;
+      const onRock =
+        p.p.y < 0.05 &&
+        p.p.y > -1 &&
+        !!this.terrain &&
+        hasCell(this.terrain, xyToHex(p.p.x, p.p.z));
       if (onRock || p.p.y < -44) p.life = -1;
       pos.setXYZ(i, p.p.x, p.p.y, p.p.z);
       c.setHSL((hue + p.hue + 1) % 1, 0.9, 0.55 + Math.min(0.2, p.life * 0.05));
@@ -1153,37 +1115,32 @@ export class GameView {
     const old = this.rockRoot;
     // 古い岩をそのまま演出用にする
     const newRoot = new THREE.Group();
-    const top = old.getObjectByName('top')!.clone();
-    const rock = this.rockMesh.clone();
     this.buildingsG = new THREE.Group();
     this.pipesG = new THREE.Group();
     this.portsG = new THREE.Group();
-    this.obstaclesG = new THREE.Group();
+    this.islandG = new THREE.Group();
     old.remove(this.ghost, this.selRing, this.portRing, this.hoverBox, this.flowMesh);
     newRoot.add(
-      rock,
-      top,
+      this.islandG,
       this.buildingsG,
       this.pipesG,
       this.portsG,
-      this.obstaclesG,
       this.ghost,
       this.selRing,
       this.portRing,
       this.hoverBox,
       this.flowMesh,
     );
-    this.rockMesh = rock;
     this.vis.clear();
     this.pipeSig = '';
-    this.obstacleSig = '';
+    this.terrain = null;
     this.flows = [];
     this.rockRoot = newRoot;
     newRoot.position.y = -70;
     this.scene.add(newRoot);
     this.shelfLock = true;
-    const glass = glassBottle(14);
-    glass.position.set(0, -3, 0);
+    const glass = glassBottle(this.bounds.r + 3);
+    glass.position.set(this.bounds.x, -3, this.bounds.z);
     glass.scale.setScalar(0.001);
     const anim = new THREE.Group();
     this.scene.remove(old);
@@ -1198,6 +1155,8 @@ export class GameView {
       dur: 6.5,
       fn: (t) => {
         const T = t * 6.5;
+        // 瓶が通れるように、天体は高みへ退いて、新しい岩が来たら戻る
+        this.holeNear = T < 5.4 ? Math.max(0, 1 - T) : Math.min(1, T - 5.4);
         if (T > 1 && T < 2.4) glass.scale.setScalar(Math.max(0.001, (T - 1) / 1.4));
         if (T >= 2.4) glass.scale.setScalar(1);
         cork.position.y = T < 2.4 ? corkY + 6 : T < 3 ? corkY + 6 * (1 - (T - 2.4) / 0.6) : corkY;
@@ -1218,6 +1177,7 @@ export class GameView {
       done: () => {
         this.scene.remove(anim);
         newRoot.position.y = 0;
+        this.holeNear = 1;
         this.shelfLock = false;
         this.shelfCount = -1;
         this.zoomTarget = 0;
@@ -1237,13 +1197,14 @@ export class GameView {
     const spin = parts.map(
       () => new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3),
     );
-    const rockMat = this.rockMesh.material as THREE.MeshStandardMaterial;
+    const rockMat = this.rockMat;
     const base = this.rockRoot.position.clone();
     this.anims.push({
       t: 0,
       dur: 7,
       fn: (t, dt) => {
         const T = t * 7;
+        this.holeNear = Math.max(0, 1 - t * 2);
         const shake = T < 2 ? 0.25 * (1 - T / 2) : 0;
         this.rockRoot.position.set(
           base.x + (Math.random() - 0.5) * shake,

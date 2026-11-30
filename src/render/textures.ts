@@ -106,33 +106,3 @@ export function labelTexture(
   t.colorSpace = THREE.SRGBColorSpace;
   return { tex: t, aspect: 4 };
 }
-
-export function groundTexture(): THREE.Texture {
-  const [c, g] = canvas(512, 512);
-  g.fillStyle = '#2a2433';
-  g.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 4000; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 512;
-    const v = 30 + Math.random() * 40;
-    g.fillStyle = `rgba(${v + 20},${v + 10},${v + 40},0.35)`;
-    g.fillRect(x, y, 2, 2);
-  }
-  g.strokeStyle = 'rgba(170,150,255,0.18)';
-  g.lineWidth = 2;
-  for (let i = 0; i <= 16; i++) {
-    const p = (i / 16) * 512;
-    g.beginPath();
-    g.moveTo(p, 0);
-    g.lineTo(p, 512);
-    g.stroke();
-    g.beginPath();
-    g.moveTo(0, p);
-    g.lineTo(512, p);
-    g.stroke();
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}

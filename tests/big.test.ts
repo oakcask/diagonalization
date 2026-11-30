@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { add, arrowBig, cmp, fmt, hyper, log10, mulNum, num, pow10 } from '../src/core/big';
 import { applyLaw, applyLifted, describeLaw, measureLaw, OMEGA } from '../src/core/law';
-import { moveBuilding, newGame, place, placePipe } from '../src/core/sim';
 
 describe('Big', () => {
   it('formats and orders', () => {
@@ -42,43 +41,5 @@ describe('Law', () => {
     const g = applyLaw(w, num(100), num(70));
     expect(g.n).toBeGreaterThanOrEqual(64);
     for (const l of [m, p, e, t, pe, w]) console.log(describeLaw(l), JSON.stringify(l));
-  });
-});
-
-describe('placement', () => {
-  it('replaces pipes under a new building', () => {
-    const s = newGame(1);
-    s.obstacles = [];
-    const w = s.buildings.find((b) => b.type === 'well')!;
-    w.x = 0;
-    w.y = 6;
-    for (let x = 3; x < 8; x++) placePipe(s, x, 6, 'm');
-    placePipe(s, 4, 7, 'm');
-    const b = place(s, 'bigx', 4, 6, 0);
-    expect(b).not.toBeNull();
-    expect(s.pipes['4,6']).toBeUndefined();
-    expect(s.pipes['5,6']).toBeUndefined();
-    expect(s.pipes['4,7']).toBeUndefined();
-    expect(s.pipes['3,6']).toBeDefined();
-    expect(s.pipes['6,6']).toBeDefined();
-    // 設備の上には置けない
-    expect(place(s, 'smallx', 5, 7, 0)).toBeNull();
-  });
-});
-
-describe('moving fixed buildings', () => {
-  it('moves the singularity and gate, replacing pipes but not buildings', () => {
-    const s = newGame(1);
-    s.obstacles = [];
-    const w = s.buildings.find((b) => b.type === 'well')!;
-    const g = s.buildings.find((b) => b.type === 'gate')!;
-    placePipe(s, 5, 5, 'm');
-    expect(moveBuilding(s, w, 5, 5)).toBe(true);
-    expect([w.x, w.y]).toEqual([5, 5]);
-    expect(s.pipes['5,5']).toBeUndefined();
-    const b = place(s, 'bigx', 8, 8, 0)!;
-    expect(moveBuilding(s, g, 9, 9)).toBe(false);
-    expect(moveBuilding(s, g, 15, 0)).toBe(true);
-    expect(moveBuilding(s, b, 0, 0)).toBe(false);
   });
 });

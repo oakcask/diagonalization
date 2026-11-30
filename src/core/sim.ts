@@ -2,10 +2,8 @@
 import { type Big, cmp, gte, isPlain, KLIM, log10, max, num, pow10, rank, ZERO } from './big';
 import {
   type BType,
+  type BuildingLike,
   DEFS,
-  type Dir,
-  DX,
-  DY,
   GENS,
   GRAHAM,
   genRange,
@@ -13,21 +11,37 @@ import {
   NAMED,
   namedById,
   PIPE_BUILD,
-  type PortDef,
   type PortKind,
-  rotatePort,
+  type Size,
   TREE3,
 } from './defs';
+import { type EvalResult, evalGraph, type GEdge, type GNode, type Graph, topoOrder } from './graph';
 import {
-  type EvalResult,
-  evalGraph,
-  type GEdge,
-  type GNode,
-  type Graph,
-  portsOf,
-  topoOrder,
-} from './graph';
+  HEX_DIRS,
+  type Hex,
+  type HexDir,
+  hexAdd,
+  hexKey,
+  hexToXY,
+  neighbor,
+  parseHex,
+  turn,
+} from './hex';
 import { type Law, measureLaw, OMEGA, phi, phiInv } from './law';
+import { hashSeed, rng } from './rng';
+import { hasCell, makeTerrain, rimOf, type Terrain } from './terrain';
+import {
+  type AbsPort,
+  absPorts,
+  cellsOf,
+  linkPipes,
+  type Pipe,
+  portFront,
+  resolveWiring,
+} from './wiring';
+
+export { type AbsPort, absPorts, cellsOf, type Pipe, portFront };
+
 import {
   applyUnlocks,
   available,
@@ -45,15 +59,8 @@ import {
   upkeepNodes,
 } from './tech';
 
-export const MAP = 16;
-
-export interface Building {
+export interface Building extends BuildingLike {
   id: number;
-  type: BType;
-  x: number;
-  y: number;
-  rot: number;
-  size: 1 | 2;
   built: boolean;
   progress: number;
   cost: number;
@@ -67,22 +74,7 @@ export interface Building {
   order: number;
 }
 
-export interface Pipe {
-  x: number;
-  y: number;
-  kind: PortKind;
-  built: boolean;
-  progress: number;
-  cost: number;
-  order: number;
-}
-
-export interface MiniItem {
-  type: BType;
-  x: number;
-  y: number;
-  size: number;
-}
+export type MiniItem = BuildingLike;
 
 export interface Bottle {
   id: number;
@@ -91,12 +83,13 @@ export interface Bottle {
   law: Law;
   build: number;
   upkeep: number;
-  size: 1 | 2;
+  size: Size;
   power: number;
   area: number;
   reached: Big;
+  land: Hex[];
   mini: MiniItem[];
-  pipes: { x: number; y: number; kind: PortKind }[];
+  pipes: (Hex & { kind: PortKind; ends: HexDir[] })[];
   graph: Graph; // 中身（入れ子の評価用ではなく、記録として）
 }
 
@@ -117,7 +110,7 @@ export interface GameState {
   genTime: number;
   buildings: Building[];
   pipes: Record<string, Pipe>;
-  obstacles: string[];
+  terrain: Terrain;
   nextId: number;
   orderCounter: number;
   wellCount: number;
@@ -171,21 +164,9 @@ export interface Derived {
   netOf: Map<string, number>;
   connected: Map<string, boolean>; // "bid:port" -> つながっているか
   genPower: Map<number, number>;
-  pipeFlow: Map<string, Big>;
+  pipeEnds: Map<string, HexDir[]>;
+  routes: Map<string, Hex[]>;
 }
-
-export function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export const key = (x: number, y: number) => `${x},${y}`;
 
 export function graceMax(s: GameState): number {
   return stat(s, 'graceMax');
@@ -326,33 +307,36 @@ export function genEfficiency(gen: number, v: Big): number {
 }
 
 function layoutMap(s: GameState) {
-  const r = rng(s.seed * 31 + s.gen * 7919);
-  const wy = 2 + Math.floor(r() * (MAP - 4));
-  const gy = 2 + Math.floor(r() * (MAP - 4));
-  const wx = Math.floor(r() * 2);
-  const gx = MAP - 1 - Math.floor(r() * 2);
+  s.terrain = makeTerrain(s.seed, s.gen);
   s.buildings = [];
   s.pipes = {};
-  s.obstacles = [];
-  addFixed(s, 'well', wx, wy);
-  addFixed(s, 'gate', gx, gy);
-  const nObs = 4 + Math.floor(r() * 5);
-  for (let i = 0; i < nObs * 3 && s.obstacles.length < nObs; i++) {
-    const x = 2 + Math.floor(r() * (MAP - 4));
-    const y = Math.floor(r() * MAP);
-    if (Math.abs(y - wy) <= 1 || Math.abs(y - gy) <= 1) continue;
-    const k = key(x, y);
-    if (!s.obstacles.includes(k)) s.obstacles.push(k);
-  }
-  s.wellType = Math.floor(r() * 4);
+  addFixed(s, 'well', CENTER);
+  const gate = addFixed(s, 'gate', s.terrain.gate);
+  gate.rot = gateRot(s, gate);
+  s.wellType = Math.floor(rng(hashSeed(s.seed, s.gen, 'well'))() * 4);
 }
 
-function addFixed(s: GameState, type: BType, x: number, y: number) {
-  s.buildings.push({
+const CENTER: Hex = { q: 0, r: 0 };
+
+function dirToward(a: Hex, b: Hex): HexDir {
+  const [ax, ay] = hexToXY(a);
+  const [bx, by] = hexToXY(b);
+  return turn(Math.round(Math.atan2(by - ay, bx - ax) / (Math.PI / 3)), 0);
+}
+
+// 具現化装置を at に置いたときの向き。入口を、なるべく特異点に近い向きで陸に向ける
+export function gateRot(s: GameState, at: Hex): number {
+  const best = turn(dirToward(at, CENTER), 3);
+  const ok = (rot: number) => hasCell(s.terrain, neighbor(at, turn(rot, 3)));
+  return [0, 1, -1, 2, -2, 3].map((t) => turn(best, t)).find(ok) ?? best;
+}
+
+function addFixed(s: GameState, type: BType, at: Hex): Building {
+  const b: Building = {
     id: s.nextId++,
     type,
-    x,
-    y,
+    q: at.q,
+    r: at.r,
     rot: 0,
     size: 1,
     built: true,
@@ -365,19 +349,21 @@ function addFixed(s: GameState, type: BType, x: number, y: number) {
     bottleId: null,
     count: 0,
     order: s.orderCounter++,
-  });
+  };
+  s.buildings.push(b);
+  return b;
 }
 
 export function newGame(seed: number, tree: TechTree = LEGACY): GameState {
   const s: GameState = {
-    version: 1,
+    version: 2,
     seed,
     gen: 1,
     time: 0,
     genTime: 0,
     buildings: [],
     pipes: {},
-    obstacles: [],
+    terrain: makeTerrain(seed, 1),
     nextId: 1,
     orderCounter: 1,
     wellCount: 0,
@@ -407,24 +393,19 @@ export function newGame(seed: number, tree: TechTree = LEGACY): GameState {
 }
 
 // ---- 占有と配置 ----
-export function cellsOf(b: { x: number; y: number; size: number }): [number, number][] {
-  const r: [number, number][] = [];
-  for (let dy = 0; dy < b.size; dy++)
-    for (let dx = 0; dx < b.size; dx++) r.push([b.x + dx, b.y + dy]);
-  return r;
+export interface Occupant {
+  b?: Building;
+  p?: Pipe;
 }
 
-export function occupancy(
-  s: GameState,
-): Map<string, { b?: Building; p?: Pipe; obstacle?: boolean }> {
-  const m = new Map<string, { b?: Building; p?: Pipe; obstacle?: boolean }>();
-  for (const k of s.obstacles) m.set(k, { obstacle: true });
-  for (const b of s.buildings) for (const [x, y] of cellsOf(b)) m.set(key(x, y), { b });
+export function occupancy(s: GameState): Map<string, Occupant> {
+  const m = new Map<string, Occupant>();
+  for (const b of s.buildings) for (const h of cellsOf(b)) m.set(hexKey(h), { b });
   for (const k in s.pipes) m.set(k, { p: s.pipes[k] });
   return m;
 }
 
-export function sizeFor(s: GameState, type: BType, bottleId: number | null): 1 | 2 {
+export function sizeFor(s: GameState, type: BType, bottleId: number | null): Size {
   if (type === 'bottle') return s.bottles.find((b) => b.id === bottleId)?.size ?? 1;
   return DEFS[type].size;
 }
@@ -486,8 +467,8 @@ export function iterUpkeep(s: GameState, b: Building): number {
 export function canPlace(
   s: GameState,
   type: BType,
-  x: number,
-  y: number,
+  at: Hex,
+  rot: number,
   bottleId: number | null,
 ): string | null {
   if (s.status !== 'play') return 'ゲームは終わっています';
@@ -497,9 +478,9 @@ export function canPlace(
   if (max && countOf(s, type, null) >= max) return `${DEFS[type].name}は ${max} 台までです`;
   const size = sizeFor(s, type, bottleId);
   const occ = occupancy(s);
-  for (const [cx, cy] of cellsOf({ x, y, size })) {
-    if (cx < 0 || cy < 0 || cx >= MAP || cy >= MAP) return 'マップの外です';
-    const o = occ.get(key(cx, cy));
+  for (const h of cellsOf({ ...at, size, rot })) {
+    if (!hasCell(s.terrain, h)) return 'マップの外です';
+    const o = occ.get(hexKey(h));
     if (o && !o.p) return 'ふさがっています'; // パイプの上は置き換えられる
   }
   return null;
@@ -508,22 +489,21 @@ export function canPlace(
 export function place(
   s: GameState,
   type: BType,
-  x: number,
-  y: number,
+  at: Hex,
   rot: number,
   bottleId: number | null = null,
 ): Building | null {
-  if (canPlace(s, type, x, y, bottleId)) return null;
+  if (canPlace(s, type, at, rot, bottleId)) return null;
   const size = sizeFor(s, type, bottleId);
   // 下にあるパイプは撤去して置き換える（撤去と同じく半額返却）
-  for (const [cx, cy] of cellsOf({ x, y, size })) if (s.pipes[key(cx, cy)]) remove(s, cx, cy);
+  for (const h of cellsOf({ ...at, size, rot })) if (s.pipes[hexKey(h)]) remove(s, h);
   const { build, upkeep } = costOf(s, type, bottleId);
   const b: Building = {
     id: s.nextId++,
     type,
-    x,
-    y,
-    rot: rot & 3,
+    q: at.q,
+    r: at.r,
+    rot: turn(rot, 0),
     size,
     built: build <= 0,
     progress: 0,
@@ -549,15 +529,17 @@ function latestBottle(s: GameState): number | null {
   return s.bottles.length ? s.bottles[s.bottles.length - 1].id : null;
 }
 
-export function placePipe(s: GameState, x: number, y: number, kind: PortKind): boolean {
+// 1マス分のパイプを置く。すでに同じ種類のパイプがあれば、そのまま使う
+export function placePipe(s: GameState, at: Hex, kind: PortKind): boolean {
   if (s.status !== 'play') return false;
-  if (x < 0 || y < 0 || x >= MAP || y >= MAP) return false;
+  if (!hasCell(s.terrain, at)) return false;
   if (kind === 'r' && !s.unlocked.includes('burner')) return false;
-  if (occupancy(s).has(key(x, y))) return false;
-  s.pipes[key(x, y)] = {
-    x,
-    y,
+  if (occupancy(s).has(hexKey(at))) return false;
+  s.pipes[hexKey(at)] = {
+    q: at.q,
+    r: at.r,
     kind,
+    ends: [],
     built: false,
     progress: 0,
     cost: PIPE_BUILD,
@@ -566,12 +548,48 @@ export function placePipe(s: GameState, x: number, y: number, kind: PortKind): b
   return true;
 }
 
-export function remove(s: GameState, x: number, y: number): boolean {
-  const occ = occupancy(s).get(key(x, y));
+// 隣り合うマスを順にたどってパイプを敷き、たどった順につなぐ。
+// 端が設備なら、そのポートにつなぐ。最後に敷けた位置の番号を返す（1つも敷けなければ -1）
+export function placePath(s: GameState, path: Hex[], kind: PortKind): number {
+  let last = -1;
+  for (let i = 0; i < path.length; i++) {
+    const at = path[i];
+    const o = occupancy(s).get(hexKey(at));
+    if (!o && !placePipe(s, at, kind)) break;
+    if (o?.p && o.p.kind !== kind) break;
+    if (o?.b && i > 0 && i < path.length - 1) break;
+    if (i > 0) {
+      const d = HEX_DIRS.findIndex((h) => hexKey(hexAdd(path[i - 1], h)) === hexKey(at));
+      if (d < 0) break;
+      linkPipes(s.pipes, s.buildings, path[i - 1], turn(d, 0));
+    }
+    last = i;
+  }
+  return last;
+}
+
+// 1マスだけ置いたパイプを、口の余っている隣のパイプにつなぐ
+export function linkLoose(s: GameState, at: Hex) {
+  const p = s.pipes[hexKey(at)];
+  if (!p) return;
+  const { ends } = resolveWiring(s.pipes, s.buildings);
+  let room = 2 - (ends.get(hexKey(at))?.length ?? 0);
+  for (let d = 0; d < 6 && room > 0; d++) {
+    const k = hexKey(neighbor(at, d));
+    if ((ends.get(k)?.length ?? 2) < 2 && linkPipes(s.pipes, s.buildings, at, turn(d, 0))) room--;
+  }
+}
+
+export function remove(s: GameState, at: Hex): boolean {
+  const occ = occupancy(s).get(hexKey(at));
   if (!occ) return false;
   if (occ.p) {
     s.refundPool += occ.p.built ? occ.p.cost * 0.5 : occ.p.progress * 0.5;
-    delete s.pipes[key(x, y)];
+    delete s.pipes[hexKey(at)];
+    for (const d of occ.p.ends) {
+      const n = s.pipes[hexKey(neighbor(at, d))];
+      if (n) n.ends = n.ends.filter((e) => e !== turn(d, 3));
+    }
     return true;
   }
   if (occ.b) {
@@ -584,58 +602,51 @@ export function remove(s: GameState, x: number, y: number): boolean {
   return false;
 }
 
-export function rotateBuilding(s: GameState, b: Building) {
-  b.rot = (b.rot + 1) & 3;
-  void s;
-}
-
-// 特異点（井戸）と具現化装置（門）は、無料で別の場所へ移せる
-export function canMove(s: GameState, b: Building, x: number, y: number): string | null {
-  if (s.status !== 'play') return 'ゲームは終わっています';
-  if (!DEFS[b.type].fixed) return `${DEFS[b.type].name}は移動できません`;
+// 60°回す。ふさがっている向きは飛ばす
+export function rotateBuilding(s: GameState, b: Building): boolean {
+  if (b.type === 'well') return false; // 6方向とも同じ
   const occ = occupancy(s);
-  for (const [cx, cy] of cellsOf({ x, y, size: b.size })) {
-    if (cx < 0 || cy < 0 || cx >= MAP || cy >= MAP) return 'マップの外です';
-    const o = occ.get(key(cx, cy));
-    if (o && !o.p && o.b !== b) return 'ふさがっています';
+  for (let t = 1; t < 6; t++) {
+    const rot = turn(b.rot, t);
+    const free = cellsOf({ ...b, rot }).every((h) => {
+      const o = occ.get(hexKey(h));
+      return hasCell(s.terrain, h) && (!o || o.b === b);
+    });
+    if (!free) continue;
+    b.rot = rot;
+    return true;
   }
-  return null;
+  return false;
 }
 
-export function moveBuilding(s: GameState, b: Building, x: number, y: number): boolean {
-  if (canMove(s, b, x, y)) return false;
-  for (const [cx, cy] of cellsOf({ x, y, size: b.size }))
-    if (s.pipes[key(cx, cy)]) remove(s, cx, cy);
-  b.x = x;
-  b.y = y;
+// 特異点は動かせない。具現化装置は、無料でほかの縁のマスへ移せる
+export function canMove(s: GameState, b: Building, at: Hex): string | null {
+  if (s.status !== 'play') return 'ゲームは終わっています';
+  if (!DEFS[b.type].rimOnly) return `${DEFS[b.type].name}は移動できません`;
+  if (!hasCell(s.terrain, at)) return 'マップの外です';
+  if (!rimOf(s.terrain).some((h) => hexKey(h) === hexKey(at))) return '岩の縁にしか置けません';
+  const o = occupancy(s).get(hexKey(at));
+  return o && !o.p && o.b !== b ? 'ふさがっています' : null;
+}
+
+export function moveBuilding(s: GameState, b: Building, at: Hex): boolean {
+  if (canMove(s, b, at)) return false;
+  if (s.pipes[hexKey(at)]) remove(s, at);
+  b.q = at.q;
+  b.r = at.r;
+  b.rot = gateRot(s, at);
   return true;
 }
 
 // ---- 配線の解決 ----
-interface AbsPort {
-  b: Building;
-  pi: number;
-  x: number;
-  y: number;
-  dir: Dir;
-  io: 'in' | 'out';
-  kind: PortKind;
-}
-
-export function absPorts(b: Building): AbsPort[] {
-  return portsOf(b.type, b.size).map((p, pi) => {
-    const r = rotatePort(p, b.size, b.rot);
-    return { b, pi, x: b.x + r.lx, y: b.y + r.ly, dir: r.dir, io: p.io, kind: p.kind };
-  });
-}
-
 export interface Topology {
   graph: Graph;
   nodeIds: number[];
   badNets: Set<string>;
   netOf: Map<string, number>;
   connected: Map<string, boolean>;
-  pipeEdge: Map<string, number>; // pipe key -> edge index
+  pipeEnds: Map<string, HexDir[]>; // パイプが実際につながっている向き
+  routes: Map<string, Hex[]>; // "to:toPort" -> 通るパイプのマス（出口から入口の順）
 }
 
 // 建設中の設備も配線には含め、素通しとして扱う（opts.builtOnly で除外）
@@ -645,87 +656,44 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
   live.forEach((b, i) => {
     idx.set(b.id, i);
   });
-  const cellB = new Map<string, Building>();
-  for (const b of live) for (const [x, y] of cellsOf(b)) cellB.set(key(x, y), b);
-  // パイプ網
-  const netOf = new Map<string, number>();
-  let nets = 0;
-  for (const k in s.pipes) {
-    const p = s.pipes[k];
-    if (!p.built || netOf.has(k)) continue;
-    const id = nets++;
-    const stack = [p];
-    netOf.set(k, id);
-    while (stack.length) {
-      const c = stack.pop()!;
-      for (let d = 0; d < 4; d++) {
-        const nk = key(c.x + DX[d], c.y + DY[d]);
-        const np = s.pipes[nk];
-        if (np && np.built && np.kind === p.kind && !netOf.has(nk)) {
-          netOf.set(nk, id);
-          stack.push(np);
-        }
-      }
-    }
-  }
-  const netPorts: { outs: AbsPort[]; ins: AbsPort[] }[] = Array.from({ length: nets }, () => ({
-    outs: [],
-    ins: [],
-  }));
+  const portIn = new Map<string, AbsPort<Building>>();
+  for (const b of live)
+    for (const p of absPorts(b))
+      if (p.io === 'in') portIn.set(`${hexKey(p.at)}:${p.dir}:${p.kind}`, p);
+  const wiring = resolveWiring(s.pipes, live);
   const edges: GEdge[] = [];
   const connected = new Map<string, boolean>();
-  for (const b of live) {
-    for (const ap of absPorts(b)) {
-      const nx = ap.x + DX[ap.dir];
-      const ny = ap.y + DY[ap.dir];
-      const nk = key(nx, ny);
-      const other = cellB.get(nk);
-      if (other && ap.io === 'out') {
-        for (const op of absPorts(other)) {
-          if (
-            op.x === nx &&
-            op.y === ny &&
-            op.dir === (ap.dir + 2) % 4 &&
-            op.io === 'in' &&
-            op.kind === ap.kind
-          ) {
-            edges.push({
-              from: idx.get(b.id)!,
-              fromPort: ap.pi,
-              to: idx.get(other.id)!,
-              toPort: op.pi,
-            });
-            connected.set(`${b.id}:${ap.pi}`, true);
-            connected.set(`${other.id}:${op.pi}`, true);
-          }
-        }
-      }
-      const pipe = s.pipes[nk];
-      if (pipe && pipe.built && pipe.kind === ap.kind) {
-        const net = netOf.get(nk)!;
-        (ap.io === 'out' ? netPorts[net].outs : netPorts[net].ins).push(ap);
-      }
+  const routes = new Map<string, Hex[]>();
+  const connect = (a: AbsPort<Building>, c: AbsPort<Building>, route: Hex[]) => {
+    const to = idx.get(c.b.id) as number;
+    edges.push({ from: idx.get(a.b.id) as number, fromPort: a.pi, to, toPort: c.pi });
+    routes.set(`${to}:${c.pi}`, route);
+    connected.set(`${a.b.id}:${a.pi}`, true);
+    connected.set(`${c.b.id}:${c.pi}`, true);
+  };
+  // 設備どうしの直結
+  for (const b of live)
+    for (const p of absPorts(b)) {
+      if (p.io !== 'out') continue;
+      const op = portIn.get(`${hexKey(portFront(p))}:${turn(p.dir, 3)}:${p.kind}`);
+      if (op) connect(p, op, []);
     }
-  }
   const badNets = new Set<string>();
-  const badIds = new Set<number>();
-  netPorts.forEach((np, id) => {
-    if (np.outs.length > 1 || np.ins.length > 1) {
-      badIds.add(id);
-      return;
+  for (const net of wiring.nets) {
+    if (net.bad) {
+      for (const h of net.cells) badNets.add(hexKey(h));
+      continue;
     }
-    if (np.outs.length === 1 && np.ins.length === 1) {
-      const a = np.outs[0];
-      const c = np.ins[0];
-      if (a.b === c.b) return;
-      edges.push({ from: idx.get(a.b.id)!, fromPort: a.pi, to: idx.get(c.b.id)!, toPort: c.pi });
-      connected.set(`${a.b.id}:${a.pi}`, true);
-      connected.set(`${c.b.id}:${c.pi}`, true);
-    } else {
-      for (const ap of [...np.outs, ...np.ins]) connected.set(`${ap.b.id}:${ap.pi}`, true);
-    }
-  });
-  for (const [k, id] of netOf) if (badIds.has(id)) badNets.add(k);
+    const out = net.ports.find((p) => p.io === 'out');
+    const into = net.ports.find((p) => p.io === 'in');
+    if (out && into && out.b !== into.b && net.built) {
+      const first = hexKey(portFront(out)) === hexKey(net.cells[0]);
+      connect(out, into, first ? net.cells : [...net.cells].reverse());
+    } else if (net.ports.length < 2)
+      for (const p of net.ports)
+        if (s.pipes[hexKey(portFront(p))].built) connected.set(`${p.b.id}:${p.pi}`, true);
+  }
+  const netOf = wiring.netOf;
   // 入口に2本入るのを防ぐ（直結とパイプの両方）
   const seen = new Set<string>();
   const dedup: GEdge[] = [];
@@ -768,14 +736,14 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
       if (nd.rotWired) nd.cap = Math.min(nd.cap ?? Infinity, a + (b - a) * readCap);
   }
   const { order, cyclic } = topoOrder(nodes.length, dedup);
-  const pipeEdge = new Map<string, number>();
   return {
     graph: { nodes, edges: dedup, order, cyclic },
     nodeIds: live.map((b) => b.id),
     badNets,
     netOf,
     connected,
-    pipeEdge,
+    pipeEnds: wiring.ends,
+    routes,
   };
 }
 
@@ -921,8 +889,6 @@ export function derive(s: GameState): Derived {
     projected += u;
   }
   const deficit = s.buildings.some((b) => b.autoStop);
-  // パイプを流れる量（表示用）
-  const pipeFlow = new Map<string, Big>();
   return {
     graph: topo.graph,
     nodeIds: topo.nodeIds,
@@ -942,7 +908,8 @@ export function derive(s: GameState): Derived {
     netOf: topo.netOf,
     connected: topo.connected,
     genPower,
-    pipeFlow,
+    pipeEnds: topo.pipeEnds,
+    routes: topo.routes,
   };
 }
 
@@ -1107,14 +1074,10 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
 }
 
 // ---- アセンション ----
-export function snapshotGraph(s: GameState): Graph {
-  const t = buildTopology(s, { builtOnly: true });
-  return t.graph;
-}
-
 export function makeBottle(s: GameState, sub: boolean): Bottle {
   const d = derive(s);
-  const graph = snapshotGraph(s);
+  const t = buildTopology(s, { builtOnly: true });
+  const graph = t.graph;
   // 瓶の中では時間は止まる：回った回数は固定
   // カウント口の上限は外の世界の制約なので、瓶の中では外す
   graph.nodes = graph.nodes.map((n) => ({ ...n, cap: undefined }));
@@ -1129,7 +1092,7 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
   }
   for (const k in s.pipes) if (s.pipes[k].built) build += s.pipes[k].cost;
   const area =
-    s.buildings.filter((b) => b.built).reduce((a, b) => a + b.size * b.size, 0) +
+    s.buildings.filter((b) => b.built).reduce((a, b) => a + b.size, 0) +
     Object.values(s.pipes).filter((p) => p.built).length;
   const power = Math.min(
     BALANCE.bottlePower * (d.breakdown.gate + d.breakdown.generators + d.breakdown.bottles),
@@ -1142,16 +1105,17 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
     law,
     build: Math.max(10, build * BALANCE.bottleBuild),
     upkeep: upkeep * BALANCE.bottleUpkeep,
-    size: area <= 12 ? 1 : 2,
+    size: area <= 12 ? 1 : 3,
     power,
     area,
     reached: d.matter,
+    land: Object.keys(s.terrain.cells).map(parseHex),
     mini: s.buildings
       .filter((b) => b.built)
-      .map((b) => ({ type: b.type, x: b.x, y: b.y, size: b.size })),
+      .map((b) => ({ type: b.type, q: b.q, r: b.r, rot: b.rot, size: b.size })),
     pipes: Object.values(s.pipes)
       .filter((p) => p.built)
-      .map((p) => ({ x: p.x, y: p.y, kind: p.kind })),
+      .map((p) => ({ q: p.q, r: p.r, kind: p.kind, ends: t.pipeEnds.get(hexKey(p)) ?? [] })),
     graph,
   };
 }
@@ -1248,7 +1212,3 @@ export function bestBottleLevel(s: GameState): number {
 }
 
 export { log10, max, TREE3 };
-
-export function rotatePortAbs(p: PortDef, b: Building): Dir {
-  return rotatePort(p, b.size, b.rot).dir;
-}

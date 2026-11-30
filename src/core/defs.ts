@@ -1,4 +1,5 @@
 import { type Big, hyper, norm, num, pow10 } from './big';
+import { type Hex, type HexDir, rotateHex, turn } from './hex';
 
 export type BType =
   | 'well'
@@ -17,16 +18,33 @@ export type BType =
   | 'diag';
 
 export type PortKind = 'm' | 'r';
-// 方向：0=東 1=南 2=西 3=北（格子の y は南向きに増える）
-export type Dir = 0 | 1 | 2 | 3;
-export const DX = [1, 0, -1, 0];
-export const DY = [0, 1, 0, -1];
-export const DIR_NAME = ['東', '南', '西', '北'];
+export const DIR_NAME = ['東', '南東', '南西', '西', '北西', '北東'];
 
-export interface PortDef {
-  lx: number;
-  ly: number;
-  dir: Dir;
+// 占めるマスの数。3 は互いに隣り合う三角形
+export type Size = 1 | 3;
+const CELLS: Record<Size, Hex[]> = {
+  1: [{ q: 0, r: 0 }],
+  3: [
+    { q: 0, r: 0 },
+    { q: 1, r: 0 },
+    { q: 0, r: 1 },
+  ],
+};
+
+// 基準のマスを軸に回す
+export function footprint(size: Size, rot: number): Hex[] {
+  return CELLS[size].map((h) => rotateHex(h, rot));
+}
+
+export interface BuildingLike extends Hex {
+  type: BType;
+  rot: number;
+  size: Size;
+}
+
+// 位置は基準のマスから
+export interface PortDef extends Hex {
+  dir: HexDir;
   io: 'in' | 'out';
   kind: PortKind;
 }
@@ -34,19 +52,27 @@ export interface PortDef {
 export interface BDef {
   name: string;
   en: string; // 英語名（i18n 用）
-  size: 1 | 2;
+  size: Size;
   build: number;
   upkeep: number;
   desc: string;
   ports: PortDef[];
   color: number;
-  fixed?: boolean;
+  fixed?: boolean; // 撤去できない
+  rimOnly?: boolean; // 縁のマスにだけ、無料で移せる
   generates?: boolean;
   maxCount?: number;
 }
 
-const inW = (lx = 0, ly = 0): PortDef => ({ lx, ly, dir: 2, io: 'in', kind: 'm' });
-const outE = (lx = 0, ly = 0): PortDef => ({ lx, ly, dir: 0, io: 'out', kind: 'm' });
+const port = (q: number, r: number, dir: HexDir, io: 'in' | 'out', kind: PortKind): PortDef => ({
+  q,
+  r,
+  dir,
+  io,
+  kind,
+});
+const inW = () => port(0, 0, 3, 'in', 'm');
+const outE = (q = 0) => port(q, 0, 0, 'out', 'm');
 
 export const DEFS: Record<BType, BDef> = {
   well: {
@@ -55,8 +81,8 @@ export const DEFS: Record<BType, BDef> = {
     size: 1,
     build: 0,
     upkeep: 0,
-    desc: '虚無の穴から物質が湧く。累計 x を出力する。',
-    ports: [outE()],
+    desc: '虚無の穴から物質が湧く。6方向に口があり、累計 x を、つないだ口に等分して出力する。',
+    ports: [0, 1, 2, 3, 4, 5].map((d) => port(0, 0, d as HexDir, 'out', 'm')),
     color: 0x9a7cff,
     fixed: true,
   },
@@ -70,6 +96,7 @@ export const DEFS: Record<BType, BDef> = {
     ports: [inW()],
     color: 0xffb347,
     fixed: true,
+    rimOnly: true,
     generates: true,
   },
   merge: {
@@ -79,17 +106,17 @@ export const DEFS: Record<BType, BDef> = {
     build: 8,
     upkeep: 0.5,
     desc: '2本の物質を足して1本にする。',
-    ports: [inW(), { lx: 0, ly: 0, dir: 3, io: 'in', kind: 'm' }, outE()],
+    ports: [inW(), port(0, 0, 2, 'in', 'm'), outE()],
     color: 0xc9a46b,
   },
   bigx: {
     name: '倍積エンジン',
     en: 'Multiply Engine',
-    size: 2,
+    size: 3,
     build: 20,
     upkeep: 1.5,
     desc: '流れに等級の倍率を掛ける。安いが場所を取る。',
-    ports: [inW(0, 0), outE(1, 0)],
+    ports: [inW(), outE(1)],
     color: 0xff7a3d,
   },
   smallx: {
@@ -109,28 +136,28 @@ export const DEFS: Record<BType, BDef> = {
     build: 8,
     upkeep: 0.5,
     desc: '量を r と 1−r に分ける（出力 1 へ r、出力 2 へ 1−r）。',
-    ports: [inW(), outE(), { lx: 0, ly: 0, dir: 1, io: 'out', kind: 'm' }],
+    ports: [inW(), outE(), port(0, 0, 1, 'out', 'm')],
     color: 0xd8c27a,
   },
   generator: {
     name: '対消滅炉',
     en: 'Annihilation Reactor',
-    size: 2,
+    size: 3,
     build: 30,
     upkeep: 1,
     desc: '物質を流し込むと、その級に応じて反物質を生む（定格あり）。物質は消費される。',
-    ports: [inW(0, 0)],
+    ports: [inW()],
     color: 0x6be07a,
     generates: true,
   },
   iterator: {
     name: '再帰的リアクター',
     en: 'Recursive Reactor',
-    size: 2,
+    size: 3,
     build: 50,
     upkeep: 3,
     desc: '指定した瓶を「回数」だけ繰り返し適用する。入力 2（カウント）を配線しなければ時間で回る。',
-    ports: [inW(0, 0), outE(1, 0), { lx: 0, ly: 1, dir: 1, io: 'in', kind: 'r' }],
+    ports: [inW(), outE(1), port(0, 1, 2, 'in', 'r')],
     color: 0x52b6ff,
   },
   bottle: {
@@ -151,69 +178,56 @@ export const DEFS: Record<BType, BDef> = {
     build: 35,
     upkeep: 2,
     desc: '物質を数値に変換し、その桁数をカウントにする（変換した物質は世界に届かない）。',
-    ports: [inW(), { lx: 0, ly: 0, dir: 0, io: 'out', kind: 'r' }],
+    ports: [inW(), port(0, 0, 0, 'out', 'r')],
     color: 0xff3d6e,
   },
   accel: {
     name: '時間圧縮機',
     en: 'Temporal Compressor',
-    size: 2,
+    size: 3,
     build: 120,
     upkeep: 5,
     desc: 'カウントを入れると、時間で回る再帰的リアクターが速くなる（上限あり）。',
-    ports: [{ lx: 0, ly: 0, dir: 2, io: 'in', kind: 'r' }],
+    ports: [port(0, 0, 3, 'in', 'r')],
     color: 0x3dffe0,
   },
   digitcopy: {
     name: '階数的複製器',
     en: 'Order Replicator',
-    size: 2,
+    size: 3,
     build: 160,
     upkeep: 6,
     desc: '物質を消費せずに、桁数だけをカウントとしてコピーする（出力 2 へカウント）。',
-    ports: [inW(0, 0), outE(1, 0), { lx: 1, ly: 1, dir: 1, io: 'out', kind: 'r' }],
+    ports: [inW(), outE(1), port(0, 1, 1, 'out', 'r')],
     color: 0x8affc1,
   },
   fullcopy: {
     name: '禁忌複製器',
     en: 'Forbidden Replicator',
-    size: 2,
+    size: 3,
     build: 800,
     upkeep: 30,
     desc: '値そのものをコピーする（出力 1 と出力 2 へ同じ値）。1台まで。',
-    ports: [inW(0, 0), outE(1, 0), { lx: 1, ly: 1, dir: 1, io: 'out', kind: 'm' }],
+    ports: [inW(), outE(1), port(0, 1, 1, 'out', 'm')],
     color: 0xffffff,
     maxCount: 1,
   },
   diag: {
     name: '対角化超越炉',
     en: 'Transcendence Diagonalizer',
-    size: 2,
+    size: 3,
     build: 240,
     upkeep: 9,
     desc: '瓶の増え方をカウントの数だけ段上げして1回適用する。対角化そのものの対角化。',
-    ports: [inW(0, 0), outE(1, 0), { lx: 0, ly: 1, dir: 1, io: 'in', kind: 'r' }],
+    ports: [inW(), outE(1), port(0, 1, 2, 'in', 'r')],
     color: 0xff66ff,
   },
 };
 
 export const PIPE_BUILD = 1;
 
-export function rotatePort(
-  p: PortDef,
-  size: number,
-  rot: number,
-): { lx: number; ly: number; dir: Dir } {
-  let { lx, ly } = p;
-  let dir = p.dir as number;
-  for (let i = 0; i < rot; i++) {
-    const nx = size - 1 - ly;
-    const ny = lx;
-    lx = nx;
-    ly = ny;
-    dir = (dir + 1) % 4;
-  }
-  return { lx, ly, dir: dir as Dir };
+export function rotatePort(p: PortDef, rot: number): Hex & { dir: HexDir } {
+  return { ...rotateHex(p, rot), dir: turn(p.dir, rot) };
 }
 
 // ---- 名前のある数（星座） ----

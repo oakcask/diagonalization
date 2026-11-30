@@ -1,6 +1,6 @@
 // 回路の評価。工場（マップ）と瓶の中身の両方で使う。
 import { add, type Big, cmp, isPlain, log10, mulNum, num, pow10, ZERO } from './big';
-import { type BType, DEFS, type PortDef } from './defs';
+import { type BType, DEFS, type PortDef, type Size } from './defs';
 import { applyLaw, applyLifted, type Law } from './law';
 
 export interface GNode {
@@ -9,7 +9,7 @@ export interface GNode {
   ratio: number;
   bottleId: number | null;
   count: number; // 時間で回った回数（瓶の中では固定）
-  size: 1 | 2;
+  size: Size;
   rotWired: boolean;
   cap?: number; // カウント口を通した出力の上限（進み具合の目盛り）。買った分だけ進める
 }
@@ -41,8 +41,8 @@ export interface EvalResult {
   gate: Big;
 }
 
-export function portsOf(type: BType, size: 1 | 2): PortDef[] {
-  if (type === 'bottle' && size === 2) return DEFS.iterator.ports.slice(0, 2);
+export function portsOf(type: BType, size: Size): PortDef[] {
+  if (type === 'bottle' && size === 3) return DEFS.iterator.ports.slice(0, 2);
   return DEFS[type].ports;
 }
 
@@ -117,9 +117,15 @@ export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
     }
     const law = nd.bottleId != null ? ctx.laws.get(nd.bottleId) : undefined;
     switch (nd.type) {
-      case 'well':
-        o[0] = input;
+      case 'well': {
+        // つながった口に等分する（物質は複製できない）
+        const used = new Set(g.edges.filter((e) => e.from === i).map((e) => e.fromPort));
+        const share = used.size > 1 ? mulNum(input, 1 / used.size) : input;
+        ports.forEach((_, pi) => {
+          o[pi] = !used.size || used.has(pi) ? share : ZERO;
+        });
         break;
+      }
       case 'gate':
         gate = x;
         break;

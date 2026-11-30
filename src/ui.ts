@@ -4,8 +4,6 @@ import {
   BREAKTHROUGHS,
   type BType,
   DEFS,
-  DX,
-  DY,
   GENS,
   MAX_GEN,
   NAMED,
@@ -13,6 +11,7 @@ import {
   type PortDef,
 } from './core/defs';
 import { portsOf } from './core/graph';
+import { type Hex, hexKey } from './core/hex';
 import { describeLaw, lawClass, OMEGA, phi } from './core/law';
 import {
   absPorts,
@@ -31,8 +30,8 @@ import {
   graceMax,
   iterRate,
   iterUpkeep,
-  key,
   occupancy,
+  portFront,
   readLimit,
 } from './core/sim';
 import {
@@ -542,12 +541,12 @@ export class UI {
         const k = hk <= 9 ? String(hk++) : '';
         const sel = toolKey === `${t}:null` ? 'sel' : '';
         const extra = t === 'iterator' || t === 'diag' ? ' +瓶' : '';
-        return `<button class="tool ${sel}" data-tool="${t}" ${tipDef(def.name, def.en, def.desc)}><span class="sw" style="background:${hex(def.color)}"></span><span class="nm">${def.name} <small style="color:var(--dim)">${def.size}×${def.size}</small></span><span class="key">${k}</span><span class="cost">建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', String(up))}${extra}</span></button>`;
+        return `<button class="tool ${sel}" data-tool="${t}" ${tipDef(def.name, def.en, def.desc)}><span class="sw" style="background:${hex(def.color)}"></span><span class="nm">${def.name} <small style="color:var(--dim)">${def.size}マス</small></span><span class="key">${k}</span><span class="cost">建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', String(up))}${extra}</span></button>`;
       })
       .join('');
     const hasRot = s.unlocked.includes('burner');
     const pipes = `
-      <button class="tool ${toolKey === 'pipe-m' ? 'sel' : ''}" data-tool="pipe-m" ${tipDef('物質パイプ', 'MATTER CONDUIT', '物質を運ぶ管。ドラッグで敷く。1本の網に出口1つ・入口1つまで。')}><span class="sw" style="background:var(--amber)"></span><span class="nm">${withIcon('m', '物質パイプ')}</span><span class="key">P</span><span class="cost">1マス 建設 ${withIcon('a', '1')}</span></button>
+      <button class="tool ${toolKey === 'pipe-m' ? 'sel' : ''}" data-tool="pipe-m" ${tipDef('物質パイプ', 'MATTER CONDUIT', '物質を運ぶ管。ドラッグした順につながり、隣に並べただけではつながらない。枝分かれはしない。')}><span class="sw" style="background:var(--amber)"></span><span class="nm">${withIcon('m', '物質パイプ')}</span><span class="key">P</span><span class="cost">1マス 建設 ${withIcon('a', '1')}</span></button>
       <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" ${tipDef('カウントパイプ', 'COUNT CONDUIT', 'カウント（再帰的リアクター・対角化炉が何回適用するか）を運ぶ管。')}><span class="sw" style="background:var(--cyan)"></span><span class="nm">${withIcon('r', 'カウントパイプ')}</span><span class="key">O</span><span class="cost">${hasRot ? `1マス 建設 ${withIcon('a', '1')}` : '物質デジタイザーの解放後に使える'}</span></button>
       <button class="tool ${toolKey === 'remove' ? 'sel' : ''}" data-tool="remove" ${tipDef('撤去', '', '撤去すると建設費の半分が返ってくる')}><span class="sw" style="background:var(--red)"></span><span class="nm">撤去</span><span class="key">X</span><span class="cost">半額返却</span></button>
       <button class="tool ${toolKey === 'select' ? 'sel' : ''}" data-tool="select"><span class="sw" style="background:#fff"></span><span class="nm">選択</span><span class="key">Esc</span><span class="cost">設備をクリックして詳細</span></button>`;
@@ -556,7 +555,7 @@ export class UI {
           .map((b) => {
             const { build } = costOf(s, 'bottle', b.id);
             const sel = toolKey === `bottle:${b.id}` ? 'sel' : '';
-            return `<button class="tool bottle ${sel}" data-tool="bottle:${b.id}" ${tipDef(`瓶 #${b.id}`, lawClass(b.law), describeLaw(b.law))}><span class="sw" style="background:#bfe8ff;border-radius:50%"></span><span class="nm">瓶 #${b.id} <small style="color:var(--dim)">${b.sub ? '詰め直し' : `第${b.gen}世代`} ${b.size}×${b.size}</small></span><span class="key"></span><span class="cost">${esc(lawClass(b.law))}：${esc(describeLaw(b.law))}<br>建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', b.upkeep.toFixed(1))}<br>反物質生成 ${withIcon('a', b.power.toFixed(1))}</span></button>`;
+            return `<button class="tool bottle ${sel}" data-tool="bottle:${b.id}" ${tipDef(`瓶 #${b.id}`, lawClass(b.law), describeLaw(b.law))}><span class="sw" style="background:#bfe8ff;border-radius:50%"></span><span class="nm">瓶 #${b.id} <small style="color:var(--dim)">${b.sub ? '詰め直し' : `第${b.gen}世代`} ${b.size}マス</small></span><span class="key"></span><span class="cost">${esc(lawClass(b.law))}：${esc(describeLaw(b.law))}<br>建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', b.upkeep.toFixed(1))}<br>反物質生成 ${withIcon('a', b.power.toFixed(1))}</span></button>`;
           })
           .join('') || '<div style="color:var(--dim);padding:4px">まだ瓶はありません</div>'
       : `<div style="color:var(--dim);padding:4px 6px;font-size:11px">${s.bottles.length ? `「${DEFS.bottle.name}」を研究すると、瓶を単体で置けます` : '1回目のアセンションで、この世代の工場が瓶になります'}</div>`;
@@ -598,10 +597,10 @@ export class UI {
 
   tipHtml = '';
   // ポインタが乗っているもの（HUD の要素かマップのマス）のツールチップ
-  tooltip(s: GameState, d: Derived, cell: { x: number; y: number } | null, mx: number, my: number) {
+  tooltip(s: GameState, d: Derived, cell: Hex | null, mx: number, my: number) {
     const el = $('tooltip');
     const target = this.tipTarget();
-    const html = target ? target.dataset.tip! : cell ? tooltipHtml(s, d, cell.x, cell.y) : '';
+    const html = target ? target.dataset.tip! : cell ? tooltipHtml(s, d, cell) : '';
     if (!html) {
       el.classList.add('hidden');
       this.tipHtml = '';
@@ -665,8 +664,8 @@ export class UI {
         <div id="insp-dyn"></div>
         ${controls.join('')}
         <div class="btns">
-          <button class="btn" data-act="rot">回転 (R)</button>
-          ${fixed ? '<button class="btn" data-act="move">移動 (M)</button>' : `<button class="btn" data-act="stop" id="stopbtn">停止 (F)</button><button class="btn danger" data-act="remove">撤去 (Del)</button>`}
+          ${b.type === 'well' ? '' : '<button class="btn" data-act="rot">回転 (R)</button>'}
+          ${fixed ? (DEFS[b.type].rimOnly ? '<button class="btn" data-act="move">移動 (M)</button>' : '') : `<button class="btn" data-act="stop" id="stopbtn">停止 (F)</button><button class="btn danger" data-act="remove">撤去 (Del)</button>`}
         </div>`;
     }
     const rows: string[] = [];
@@ -795,29 +794,31 @@ function row(k: string, v: string) {
   return `<div class="tr"><span>${k}</span><b>${v}</b></div>`;
 }
 
-export function tooltipHtml(s: GameState, d: Derived, x: number, y: number): string {
-  const o = occupancy(s).get(key(x, y));
+export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
+  const o = occupancy(s).get(hexKey(cell));
   if (!o) return '';
-  if (o.obstacle)
-    return `<div class="tn">岩塊</div><div class="te">OBSTACLE</div><div class="td">建設できないマス</div>`;
   if (o.p) {
     const p = o.p;
     const rows: string[] = [];
     if (!p.built)
       rows.push(row('状態', `建設待ち ${withIcon('a', `${p.progress.toFixed(1)} / ${p.cost}`)}`));
-    else if (d.badNets.has(key(x, y)))
-      rows.push(row('状態', '<span style="color:var(--red)">違反（出口か入口が2つ以上）</span>'));
+    else if (d.badNets.has(hexKey(cell)))
+      rows.push(
+        row(
+          '状態',
+          '<span style="color:var(--red)">違反（出口どうし・入口どうしをつないでいる）</span>',
+        ),
+      );
     else {
       // 同じ網につながる出口の値を流量として出す
-      const net = d.netOf.get(key(x, y));
+      const net = d.netOf.get(hexKey(cell));
       let flow: Big | null = null;
       d.nodeIds.forEach((id, i) => {
         const b = s.buildings.find((q) => q.id === id);
         if (!b) return;
         for (const ap of absPorts(b)) {
           if (ap.io !== 'out' || ap.kind !== p.kind) continue;
-          if (d.netOf.get(key(ap.x + DX[ap.dir], ap.y + DY[ap.dir])) === net)
-            flow = d.values.outs[i][ap.pi];
+          if (d.netOf.get(hexKey(portFront(ap))) === net) flow = d.values.outs[i][ap.pi];
         }
       });
       rows.push(
@@ -909,7 +910,7 @@ export function helpHtml(): string {
     <span>目的</span><span>具現化装置に届く物質を大きくする。世代の大目標に届いたらアセンションして、工場を瓶にする。第7世代でグラハム数を超えればクリア。</span>
     <span>${ICON.a} 反物質</span><span>毎秒の予算（貯められない）。稼働中の設備が維持費を食い、余った分（余剰）で建設が進む。具現化装置・対消滅炉・瓶が反物質を生む。具現化装置の生成は回路の増幅力で、対消滅炉の生成は流し込んだ物質の級で決まる。</span>
     <span>崩壊</span><span>維持費が供給を超えると、新しい設備から自動停止する。自動停止が続くと猶予が減り、0 で崩壊。手動停止（F）や撤去で需要を下げて立て直す。</span>
-    <span>配線</span><span>設備の三角が口（内向き＝入口、外向き＝出口）。口が向かい合えば直結、離れていればパイプでつなぐ。1つの網には出口1つ・入口1つまで（違反すると赤くなる）。物質（${ICON.m} 琥珀）とカウント（${ICON.r} シアン）は別のパイプ。</span>
+    <span>配線</span><span>設備の三角が口（内向き＝入口、外向き＝出口）。口が向かい合えば直結、離れていればパイプでつなぐ。パイプはドラッグした順につながり、隣に並べただけではつながらない。余った端は、向かいの口に自動でつながる。出口どうし・入口どうしをつなぐと赤くなる。物質（${ICON.m} 琥珀）とカウント（${ICON.r} シアン）は別のパイプ。</span>
     <span>コピー禁止</span><span>物質は複製できない。分けたいときは発散プリズム（量が分かれるだけ）。</span>
     <span>瓶</span><span>アセンションで工場全体が1つの関数（瓶）になる。再帰的リアクターに入れて何度も適用できる。時間で回った回数は瓶に閉じ込められる。待つほど強い瓶になる。</span>
     <span>対角化</span><span>物質デジタイザーで物質の桁数をカウントに変え、再帰的リアクターのカウント口に入れる。自分の大きさで自分を回すと、増え方が一段上がる。その仕組みを瓶に詰めることが次の世代への鍵。</span>
@@ -923,9 +924,9 @@ export function helpHtml(): string {
     <kbd>1〜9</kbd><span>設備を選ぶ</span>
     <kbd>P / O / X</kbd><span>物質パイプ / カウントパイプ / 撤去</span>
     <kbd>R</kbd><span>置く向き・選択中の設備を回す（無料）</span>
-    <kbd>M</kbd><span>選択中の特異点・具現化装置を移動（無料）</span>
+    <kbd>M</kbd><span>選択中の具現化装置を、岩の縁の別のマスへ移動（無料）</span>
     <kbd>F / Delete</kbd><span>選択中の設備を停止・再開 / 撤去</span>
-    <kbd>Q / E</kbd><span>視点を 90° 回す</span>
+    <kbd>Q / E</kbd><span>視点を 60° 回す</span>
     <kbd>ホイール・Tab</kbd><span>建築ビュー ↔ 全景</span>
     <kbd>T</kbd><span>研究パネルの開閉</span>
     <kbd>Space</kbd><span>一時停止（止めている間に設計できる）</span>
@@ -972,7 +973,7 @@ export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string 
   ${!sub && treeOf(s).nodes.some((n) => n.via === 'research' && n.scope === 'gen') ? '<p>「永続」でない研究は失われます。<b>施設は次の世代で研究し直します。</b></p>' : ''}
   <table>
     <tr><th>この瓶の増え方</th><td class="m">${esc(lawClass(preview.law))}：${esc(describeLaw(preview.law))}</td></tr>
-    <tr><th>大きさ</th><td class="m">${preview.size}×${preview.size}（中の面積 ${preview.area} マス）</td></tr>
+    <tr><th>大きさ</th><td class="m">${preview.size}マス（中の面積 ${preview.area} マス）</td></tr>
     <tr><th>建設費 / 維持費</th><td class="m">${withIcon('a', preview.build.toFixed(0))} / ${antimatter(preview.upkeep)}</td></tr>
     <tr><th>反物質生成（定格）</th><td class="m">${antimatter(preview.power)}</td></tr>
     ${next ? `<tr><th>次の大目標</th><td>${esc(next.name)}（${esc(next.note)}）</td></tr>` : ''}

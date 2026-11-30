@@ -1,6 +1,9 @@
 import * as THREE from 'three';
-import { type BType, DEFS } from '../core/defs';
-import type { MiniItem } from '../core/sim';
+import { type BType, DEFS, footprint, type Size } from '../core/defs';
+import { type Hex, hexToXY } from '../core/hex';
+import type { Bottle } from '../core/sim';
+import { cellsOf } from '../core/wiring';
+import { boundsOf, centroid, HEX_R, rockGeometry, topGeometry } from './island';
 
 export const AMBER = 0xffb347;
 export const CYAN = 0x3ddcff;
@@ -26,31 +29,6 @@ export function mat(
     matCache.set(k, m);
   }
   return m;
-}
-
-// ひっくり返したピラミッドの浮遊岩
-export function rockGeometry(half: number, depth: number, seed = 1): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(half * Math.SQRT2, depth, 4, 10, false);
-  g.rotateY(Math.PI / 4);
-  g.rotateX(Math.PI);
-  g.translate(0, -depth / 2 - 0.02, 0);
-  const pos = g.attributes.position as THREE.BufferAttribute;
-  let a = seed * 9301 + 49297;
-  const rnd = () => {
-    a = (a * 9301 + 49297) % 233280;
-    return a / 233280;
-  };
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i);
-    if (y > -0.1) continue; // 上面は平らに
-    const t = -y / depth;
-    const j = 0.9 * (1 - t * 0.5);
-    pos.setX(i, pos.getX(i) + (rnd() - 0.5) * j);
-    pos.setZ(i, pos.getZ(i) + (rnd() - 0.5) * j);
-    pos.setY(i, y + (rnd() - 0.5) * 0.6);
-  }
-  g.computeVertexNormals();
-  return g;
 }
 
 function box(w: number, h: number, d: number, m: THREE.Material, y = h / 2): THREE.Mesh {
@@ -93,11 +71,31 @@ export interface BuildingVisual {
   pulse?: { base: number; amp: number; speed: number };
 }
 
-// 設備の見た目（中心が原点、footprint は size×size）
-export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D): BuildingVisual {
+// 設備の土台（占めるマスの形）。重心が原点
+function plate(size: Size, h: number, m: THREE.Material, r = HEX_R * 0.9): THREE.Group {
+  const g = new THREE.Group();
+  const cells = footprint(size, 0);
+  const [ox, oz] = centroid(cells);
+  for (const c of cells) {
+    const [x, z] = hexToXY(c);
+    const p = cyl(r, r, h, m, 6);
+    p.position.x = x - ox;
+    p.position.z = z - oz;
+    g.add(p);
+  }
+  if (size === 3) {
+    const p = cyl(HEX_R * 0.6, HEX_R * 0.6, h, m, 6);
+    p.rotation.y = Math.PI / 6;
+    g.add(p);
+  }
+  return g;
+}
+
+// 設備の見た目（占めるマスの重心が原点）
+export function buildingVisual(type: BType, size: Size, mini?: THREE.Object3D): BuildingVisual {
   const g = new THREE.Group();
   const c = DEFS[type].color;
-  const s = size * 0.86;
+  const s = size === 1 ? 0.8 : 1.35;
   const res: BuildingVisual = { group: g };
   switch (type) {
     case 'well': {
@@ -131,7 +129,7 @@ export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D)
       break;
     case 'bigx':
     case 'smallx':
-      g.add(box(s, 0.45, s, mat(0x4a2a1a, c, 0.15)));
+      g.add(plate(size, 0.45, mat(0x4a2a1a, c, 0.15)));
       g.add(cross(s * 0.8, mat(0x220a00, c, 1.6), 0.5));
       break;
     case 'splitter': {
@@ -143,7 +141,7 @@ export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D)
       break;
     }
     case 'generator': {
-      g.add(box(s, 0.35, s, mat(0x1e3a22, 0, 0)));
+      g.add(plate(size, 0.35, mat(0x1e3a22, 0, 0)));
       // 発光は台ごとに別のマテリアル（共有すると台ごとの揺らぎが打ち消し合ってちらつく）
       const coil = new THREE.Mesh(
         new THREE.TorusKnotGeometry(0.35, 0.09, 64, 8),
@@ -159,7 +157,7 @@ export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D)
     }
     case 'iterator':
     case 'diag': {
-      g.add(cyl(s * 0.5, s * 0.55, 0.3, mat(0x152030, 0, 0), 32));
+      g.add(plate(size, 0.3, mat(0x152030, 0, 0)));
       const vortex = new THREE.Group();
       const m = mat(0x05101a, c, 1.6);
       for (let i = 0; i < 3; i++) {
@@ -188,7 +186,7 @@ export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D)
       break;
     }
     case 'bottle': {
-      g.add(cyl(s * 0.35, s * 0.42, 0.15, mat(0x30383f, 0, 0), 24));
+      g.add(plate(size, 0.15, mat(0x30383f, 0, 0)));
       const glass = new THREE.Mesh(
         new THREE.SphereGeometry(s * 0.46, 32, 16),
         new THREE.MeshPhysicalMaterial({
@@ -224,7 +222,7 @@ export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D)
       break;
     }
     case 'accel': {
-      g.add(box(s, 0.2, s, mat(0x103030, 0, 0)));
+      g.add(plate(size, 0.2, mat(0x103030, 0, 0)));
       const hg = new THREE.Group();
       const m = mat(0x003030, c, 1.5);
       const a = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.6, 16), m);
@@ -240,7 +238,7 @@ export function buildingVisual(type: BType, size: number, mini?: THREE.Object3D)
     }
     case 'digitcopy':
     case 'fullcopy': {
-      g.add(box(s, 0.4, s, mat(0x203028, 0, 0)));
+      g.add(plate(size, 0.4, mat(0x203028, 0, 0)));
       const m = mat(0x102018, c, 1.4);
       const p1 = new THREE.Mesh(new THREE.TetrahedronGeometry(0.3), m);
       p1.position.set(-0.3, 0.75, 0);
@@ -270,35 +268,47 @@ export function portMarker(io: 'in' | 'out', kind: 'm' | 'r'): THREE.Mesh {
   return m;
 }
 
-// 瓶の中のミニチュア（前の世代の岩と工場）
-export function miniDiorama(
-  items: MiniItem[],
-  pipes: { x: number; y: number; kind: string }[],
-): THREE.Group {
+// 岩の形は瓶ごとに1度だけ作る
+const landGeo = new WeakMap<Hex[], { rock: THREE.BufferGeometry; top: THREE.BufferGeometry }>();
+
+// 瓶の中のミニチュア（前の世代の岩と工場）。幅がおよそ 1 に収まる
+export function miniDiorama({ land, mini, pipes }: Pick<Bottle, 'land' | 'mini' | 'pipes'>) {
   const g = new THREE.Group();
-  const scale = 1 / 16;
-  const rock = new THREE.Mesh(
-    rockGeometry(0.5, 0.9, 3),
-    mat(0x3a3048, 0, 0, { flatShading: true }),
+  if (!land.length) return g;
+  let geo = landGeo.get(land);
+  if (!geo) {
+    geo = { rock: rockGeometry(land), top: topGeometry(land) };
+    landGeo.set(land, geo);
+  }
+  const b = boundsOf(land);
+  const inner = new THREE.Group();
+  inner.position.set(-b.x, 0, -b.z);
+  inner.add(
+    new THREE.Mesh(geo.rock, mat(0x3a3048, 0, 0, { flatShading: true })),
+    new THREE.Mesh(geo.top, mat(0x2a2433, 0x2a2040, 0.3)),
   );
-  g.add(rock);
-  const top = new THREE.Mesh(new THREE.BoxGeometry(1, 0.02, 1), mat(0x2a2433, 0x2a2040, 0.3));
-  g.add(top);
-  for (const it of items) {
-    const h = it.type === 'gate' ? 0.12 : 0.05;
+  for (const it of mini) {
     const m = new THREE.Mesh(
-      new THREE.BoxGeometry(it.size * scale * 0.9, h, it.size * scale * 0.9),
+      new THREE.CylinderGeometry(HEX_R, HEX_R, it.type === 'gate' ? 2 : 0.8, 6),
       mat(DEFS[it.type].color, DEFS[it.type].color, 0.9),
     );
-    m.position.set((it.x + it.size / 2) * scale - 0.5, h / 2, (it.y + it.size / 2) * scale - 0.5);
-    g.add(m);
+    for (const h of cellsOf(it)) {
+      const [x, z] = hexToXY(h);
+      const c = m.clone();
+      c.position.set(x, 0.4, z);
+      inner.add(c);
+    }
   }
   for (const p of pipes) {
     const c = p.kind === 'm' ? AMBER : CYAN;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(scale * 0.5, 0.02, scale * 0.5), mat(c, c, 1));
-    m.position.set((p.x + 0.5) * scale - 0.5, 0.02, (p.y + 0.5) * scale - 0.5);
-    g.add(m);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.3, 0.6), mat(c, c, 1));
+    const [x, z] = hexToXY(p);
+    m.position.set(x, 0.2, z);
+    inner.add(m);
   }
+  g.add(inner);
+  inner.scale.setScalar(0.55 / b.r);
+  inner.position.multiplyScalar(0.55 / b.r);
   return g;
 }
 

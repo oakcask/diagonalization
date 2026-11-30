@@ -1,6 +1,6 @@
 import './style.css';
-import { ZERO } from './core/big';
 import { DEFS } from './core/defs';
+import { type Hex, hexKey, hexLine, turn } from './core/hex';
 import {
   ascend,
   type Building,
@@ -14,15 +14,17 @@ import {
   derive,
   type GameEvent,
   type GameState,
-  key,
+  gateRot,
+  linkLoose,
   makeBottle,
   moveBuilding,
   newGame,
   occupancy,
   place,
-  placePipe,
+  placePath,
   queueResearch,
   remove,
+  rotateBuilding,
   step,
 } from './core/sim';
 import { setTechStop, treeOf } from './core/tech';
@@ -40,7 +42,7 @@ import {
   UI,
 } from './ui';
 
-const SAVE_KEY = 'diagonalization-save-v1';
+const SAVE_KEY = 'diagonalization-save-v2';
 const TICK = 0.1;
 
 let s: GameState;
@@ -52,8 +54,10 @@ let paused = false;
 let speed = 1;
 let busy = true; // タイトル・演出中はシミュレーションを止める
 let acc = 0;
-let hover: { x: number; y: number } | null = null;
+let hover: Hex | null = null;
 let dragging = false;
+let dragFrom: Hex | null = null; // ドラッグで最後に通ったマス
+let dragMoved = false;
 let lastSave = 0;
 let ended = false;
 
@@ -122,8 +126,9 @@ function setPaused(p: boolean) {
 
 function rotateSelected() {
   const b = sel();
-  if (tool.kind === 'build') placeRot = (placeRot + 1) & 3;
-  else if (b) b.rot = (b.rot + 1) & 3;
+  if (tool.kind === 'build') placeRot = turn(placeRot, 1);
+  else if (b && b.type !== 'well' && !rotateBuilding(s, b))
+    ui.toast('ふさがっていて回せません', true);
 }
 
 function toggleStop() {
@@ -136,13 +141,13 @@ function toggleStop() {
 
 function startMove() {
   const b = sel();
-  if (b && DEFS[b.type].fixed) tool = { kind: 'move', id: b.id };
+  if (b && DEFS[b.type].rimOnly) tool = { kind: 'move', id: b.id };
 }
 
 function removeSelected() {
   const b = sel();
   if (b && !DEFS[b.type].fixed) {
-    remove(s, b.x, b.y);
+    remove(s, b);
     selected = null;
   }
 }
@@ -162,9 +167,8 @@ function loadSave(): GameState | null {
     const t = localStorage.getItem(SAVE_KEY);
     if (!t) return null;
     const g = JSON.parse(t) as GameState;
-    g.matter ??= g.genMax ?? ZERO;
     treeOf(g); // 知らないツリーのセーブは読めない
-    return g.version === 1 && g.status === 'play' ? g : null;
+    return g.version === 2 && g.status === 'play' ? g : null;
   } catch {
     return null;
   }
@@ -313,28 +317,29 @@ function showResult() {
 // ---- 入力 ----
 const canvas = view.renderer.domElement;
 
-function applyTool(x: number, y: number, first: boolean) {
+function applyTool(at: Hex, first: boolean) {
   if (s.status !== 'play') return;
   if (tool.kind === 'build' && first) {
-    if (!canPlace(s, tool.type, x, y, tool.bottleId))
-      place(s, tool.type, x, y, placeRot, tool.bottleId);
-    else ui.toast(canPlace(s, tool.type, x, y, tool.bottleId)!, true);
+    const err = canPlace(s, tool.type, at, placeRot, tool.bottleId);
+    if (err) ui.toast(err, true);
+    else place(s, tool.type, at, placeRot, tool.bottleId);
   } else if (tool.kind === 'pipe') {
-    placePipe(s, x, y, tool.pipe);
+    if (first) placePath(s, [at], tool.pipe);
+    else if (dragFrom) placePath(s, [dragFrom, at], tool.pipe);
   } else if (tool.kind === 'move' && first) {
     const b = s.buildings.find((o) => o.id === (tool as { id: number }).id);
     if (!b) return setTool({ kind: 'select' });
-    const err = canMove(s, b, x, y);
+    const err = canMove(s, b, at);
     if (err) ui.toast(err, true);
     else {
-      moveBuilding(s, b, x, y);
+      moveBuilding(s, b, at);
       tool = { kind: 'select' };
       selected = b.id;
     }
   } else if (tool.kind === 'remove') {
-    remove(s, x, y);
+    remove(s, at);
   } else if (tool.kind === 'select' && first) {
-    const o = occupancy(s).get(key(x, y));
+    const o = occupancy(s).get(hexKey(at));
     selected = o?.b ? o.b.id : null;
   }
 }
@@ -343,7 +348,13 @@ let mouse = { x: 0, y: 0 };
 canvas.addEventListener('pointermove', (e) => {
   mouse = { x: e.clientX, y: e.clientY };
   hover = view.pick(e.clientX, e.clientY);
-  if (dragging && hover && !busy) applyTool(hover.x, hover.y, false);
+  if (!dragging || !hover || !dragFrom || busy) return;
+  // 速く動かしてマスを飛び越えても、間を埋める
+  for (const h of hexLine(dragFrom, hover).slice(1)) {
+    dragMoved = true;
+    applyTool(h, false);
+    dragFrom = h;
+  }
 });
 canvas.addEventListener('pointerdown', (e) => {
   if (busy) return;
@@ -359,9 +370,14 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   dragging = tool.kind === 'pipe' || tool.kind === 'remove';
-  applyTool(c.x, c.y, true);
+  dragFrom = c;
+  dragMoved = false;
+  applyTool(c, true);
 });
-window.addEventListener('pointerup', () => (dragging = false));
+window.addEventListener('pointerup', () => {
+  if (dragging && !dragMoved && dragFrom && tool.kind === 'pipe') linkLoose(s, dragFrom);
+  dragging = false;
+});
 document.getElementById('compass')!.addEventListener('click', (e) => {
   const r = (e.target as HTMLElement).closest('[data-rot]') as HTMLElement | null;
   view.rotateView(r ? Number(r.dataset.rot) : 1);
@@ -446,37 +462,26 @@ function loop(now: number) {
         view.setGhost(
           s,
           tool.type,
-          hover.x,
-          hover.y,
+          hover,
           placeRot,
-          !canPlace(s, tool.type, hover.x, hover.y, tool.bottleId),
+          !canPlace(s, tool.type, hover, placeRot, tool.bottleId),
           tool.bottleId,
         );
       else if (tool.kind === 'pipe')
         view.setGhost(
           s,
           tool.pipe === 'm' ? 'pipe-m' : 'pipe-r',
-          hover.x,
-          hover.y,
+          hover,
           0,
-          !occupancy(s).has(key(hover.x, hover.y)),
+          !occupancy(s).has(hexKey(hover)),
           null,
         );
-      else if (tool.kind === 'remove') view.setGhost(s, 'remove', hover.x, hover.y, 0, true, null);
+      else if (tool.kind === 'remove') view.setGhost(s, 'remove', hover, 0, true, null);
       else if (tool.kind === 'move') {
         const mb = s.buildings.find((o) => o.id === (tool as { id: number }).id);
-        if (mb)
-          view.setGhost(
-            s,
-            mb.type,
-            hover.x,
-            hover.y,
-            mb.rot,
-            !canMove(s, mb, hover.x, hover.y),
-            null,
-          );
-      } else view.setGhost(s, null, hover.x, hover.y, 0, true, null);
-    } else view.setGhost(s, null, -1, -1, 0, true, null);
+        if (mb) view.setGhost(s, mb.type, hover, gateRot(s, hover), !canMove(s, mb, hover), null);
+      } else view.setGhost(s, null, hover, 0, true, null);
+    } else view.setGhost(s, null, null, 0, true, null);
     ui.update(s, d, tool, sel(), paused || busy, speed);
     techPanel.update(s, d);
     ui.compass(view.heading);
@@ -514,12 +519,20 @@ if (import.meta.env.DEV)
       return d;
     },
     view,
-    place: (t: string, x: number, y: number, r = 0, b: number | null = null) =>
-      place(s, t as never, x, y, r, b),
-    pipe: (x: number, y: number, k: 'm' | 'r' = 'm') => placePipe(s, x, y, k),
-    screen(x: number, y: number) {
-      const v = cellCenter(x, y).project(view.camera);
-      const r = view.renderer.domElement.getBoundingClientRect();
-      return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    place: (t: string, q: number, r: number, rot = 0, b: number | null = null) =>
+      place(s, t as never, { q, r }, rot, b),
+    path: (cells: [number, number][], k: 'm' | 'r' = 'm') =>
+      placePath(
+        s,
+        cells.map(([q, r]) => ({ q, r })),
+        k,
+      ),
+    screen(q: number, r: number) {
+      const v = cellCenter({ q, r }).project(view.camera);
+      const rect = view.renderer.domElement.getBoundingClientRect();
+      return {
+        x: rect.left + ((v.x + 1) / 2) * rect.width,
+        y: rect.top + ((1 - v.y) / 2) * rect.height,
+      };
     },
   };
