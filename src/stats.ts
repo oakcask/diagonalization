@@ -1,6 +1,6 @@
 // 設備の状態の行と、その値がどう決まったかの内訳。詳細パネルとマップのツールチップが使う
-import { type Big, cmp, fmt, num, pow10, ZERO } from './core/big';
-import { type BType, DEFS, genRange, MAX_GEN, namedById, type PortDef } from './core/defs';
+import { type Big, cmp, fmt, isPlain, num, pow10, ZERO } from './core/big';
+import { type BType, DEFS, GENS, genRange, MAX_GEN, namedById, type PortDef } from './core/defs';
 import { portsOf } from './core/graph';
 import { describeLaw, OMEGA } from './core/law';
 import {
@@ -11,10 +11,13 @@ import {
   buildTerms,
   type Derived,
   type GameState,
+  GEN_RATED_SPAN,
   type GrowthPart,
+  gateOutputAt,
   gateTerms,
   genEfficiency,
   generatorTerms,
+  genInputAt,
   genRatedInput,
   genUtilization,
   growthParts,
@@ -178,22 +181,79 @@ function stateStat(s: GameState, d: Derived, b: Building): Stat {
   ]);
 }
 
-// 稼働率の測り方。lo で 0%、hi で 100%
-function scaleLines(label: string, v: Big, lo: Big, hi: Big): string[] {
-  const low = cmp(v, hi) < 0;
+// a から b までの隔たり（b のほうが大きい）。値が大きいほど上の段で比べる
+export function gapText(a: Big, b: Big): string {
+  for (let j = 1; j <= OMEGA; j++) {
+    const ya = plainPhi(j, a);
+    const yb = plainPhi(j, b);
+    if (ya === null || yb === null) continue;
+    const x = yb - ya;
+    // 桁の差が大きすぎるときは、桁数どうし（累乗）で比べる
+    if (j === 1 && x >= 100) continue;
+    if (j === 2 && cmp(a, num(10)) <= 0) continue; // 桁数の比にならない
+    if (j === 1) return `×${fmt(pow10(num(x)))}`;
+    if (j === 2) return `^${fmt(pow10(num(x)))}`;
+    if (j === 3) return `塔 +${sig(x)}段`;
+    if (j >= OMEGA) return `矢印の入れ子 +${sig(x)}重`;
+    const arrows = j - 1;
+    return `10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`} 高さ +${sig(x)}`;
+  }
+  return '比べられないほど大きい差';
+}
+
+const MARKS = [0.25, 0.5, 0.75, 1];
+
+// 稼働率の段階ごとの要求値と生成。u は今の稼働率（まだ建てていなければ null）
+function markLines(at: (u: number) => Big, rated: number, u: number | null): string[] {
+  const unit = (x: Big) => withIcon('m', esc(fmt(x)));
+  const reached = (m: number) => u !== null && u >= m - 1e-9;
   return [
-    line(label, withIcon('m', esc(fmt(v))), low ? 'bad' : ''),
-    line('0% になる値', withIcon('m', esc(fmt(lo)))),
-    line('100% になる値', withIcon('m', esc(fmt(hi)))),
-    note('間は桁数や塔の高さなどの級で測る'),
+    line('0% まで', `${unit(at(0))} 以下`),
+    ...MARKS.map((m) =>
+      line(
+        `${reached(m) ? '✓ ' : ''}${fmtPct(m)}（${withIcon('a', (rated * m).toFixed(1))}）`,
+        `${unit(at(m))} 以上`,
+        reached(m) ? 'good' : '',
+      ),
+    ),
   ];
 }
 
+// 今の値が、次の段階と 100% にどれだけ足りないか
+function shortLines(at: (u: number) => Big, v: Big, u: number): string[] {
+  if (u >= 1) return [];
+  if (isPlain(v) && v.h <= 0) return [line('足りない量', '物質が流れていない', 'bad')];
+  const next = MARKS.find((m) => u < m - 1e-9) ?? 1;
+  const to = (m: number) => line(`${fmtPct(m)} まであと`, esc(gapText(v, at(m))), 'bad');
+  const start = u <= 0 ? [line('動き出すまであと', esc(gapText(v, at(0))), 'bad')] : [];
+  return [...start, to(next), ...(next < 1 ? [to(1)] : [])];
+}
+
+const targetName = (gen: number) => namedById(GENS[gen - 1].target).name;
+
+// 対消滅炉の要求値がどう決まるか、次の世代でどうなるか
+function genScaleLines(gen: number): string[] {
+  const from = gen <= 1 ? '10' : `「${targetName(gen - 1)}」`;
+  const span = fmtPct(GEN_RATED_SPAN);
+  const lines = [
+    note(
+      `0% は${gen <= 1 ? '' : '前の目標'}${from}。100% は、そこから今の目標「${targetName(gen)}」までの ${span} の級`,
+    ),
+    note('間は値そのものではなく、桁数や塔の高さなどの級で測る'),
+  ];
+  if (gen < MAX_GEN)
+    lines.push(
+      line('次の世代の 0%', withIcon('m', esc(fmt(genInputAt(gen + 1, 0))))),
+      line('次の世代の 100%', withIcon('m', esc(fmt(genInputAt(gen + 1, 1))))),
+    );
+  return lines;
+}
+
 function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
-  const [lo, hi] = genRange(s.gen);
   if (b.type === 'gate') {
     const u = utilization(s.gen, d.gateProbe);
     const ref = `入力 ${BALANCE.gateRefInput} に対する回路の出力`;
+    const at = (x: number) => gateOutputAt(s.gen, x);
     return [
       {
         label: '反物質生成',
@@ -205,7 +265,10 @@ function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
         value: fmtPct(u),
         lines: [
           ...(d.linked ? [] : [line('特異点との配線', 'つながっていない', 'bad')]),
-          ...scaleLines(ref, d.gateProbe, lo, hi),
+          line(ref, withIcon('m', esc(fmt(d.gateProbe))), u < 1 ? 'bad' : 'good'),
+          ...shortLines(at, d.gateProbe, u),
+          ...markLines(at, evalTerms(gateTerms(s, 1)), u),
+          note(`100% は今の目標「${targetName(s.gen)}」。間は桁数や塔の高さなどの級で測る`),
         ],
       },
     ];
@@ -216,16 +279,35 @@ function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
   if (b.type === 'generator') {
     const v = d.values.ins[ni][0];
     const rated = genRatedInput(s.gen);
-    out.lines = termLines(generatorTerms(s, genUtilization(s.gen, v)));
+    const u = genUtilization(s.gen, v);
+    const at = (x: number) => genInputAt(s.gen, x);
+    const full = evalTerms(generatorTerms(s, 1));
+    out.lines = termLines(generatorTerms(s, u));
+    if (u < 1) out.lines.push(line('稼働率 100% なら', antimatter(full)));
     const [util, eff] = generatorRates(s.gen, v);
     const over = cmp(v, rated) > 0;
     return [
       out,
-      { label: util[0], value: util[1], lines: scaleLines('入力', v, lo, rated) },
+      {
+        label: util[0],
+        value: util[1],
+        lines: [
+          line('今の入力', withIcon('m', esc(fmt(v))), u < 1 ? 'bad' : 'good'),
+          ...shortLines(at, v, u),
+          ...markLines(at, full, u),
+          ...genScaleLines(s.gen),
+        ],
+      },
       {
         label: eff[0],
         value: eff[1],
-        lines: over ? [line('定格を超えた入力は捨てられる', '', 'bad')] : [],
+        lines: over
+          ? [
+              line('定格に達する入力', withIcon('m', esc(fmt(rated)))),
+              line('今の入力は定格の', esc(gapText(rated, v)), 'bad'),
+              note('超えた分は捨てられる。発散プリズムで分けると、ほかに回せる'),
+            ]
+          : [],
       },
     ];
   }
@@ -472,6 +554,16 @@ export function buildCostLines(s: GameState, type: BType, bottleId: number | nul
   return lines.length
     ? row('建設費', withIcon('a', evalTerms(terms).toFixed(1))) + lines.join('')
     : '';
+}
+
+// 建設パレット：対消滅炉の要求値
+export function generatorLines(s: GameState): string {
+  const full = evalTerms(generatorTerms(s, 1));
+  return [
+    row(`第${s.gen}世代の定格`, antimatter(full)),
+    ...markLines((u) => genInputAt(s.gen, u), full, null),
+    ...genScaleLines(s.gen),
+  ].join('');
 }
 
 // 研究パネル：値段の内訳と、このあとの値段。ahead は先に列に並ぶ同じ研究の数

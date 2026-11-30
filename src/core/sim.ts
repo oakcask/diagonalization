@@ -7,6 +7,7 @@ import {
   KLIM,
   log10,
   max,
+  norm,
   num,
   pow10,
   rank,
@@ -326,14 +327,20 @@ export function mindex(v: Big): number {
   return L.length - 1 + Math.min(1, (r - L[L.length - 1]) / 100);
 }
 
-// mindex の逆関数（最初の名前のある数から先だけ）
+// mindex の逆関数
 function mindexInv(m: number): Big {
+  // 最初の名前のある数まで（普通の数。rank は桁数 / 10）
+  if (m < 0) return num(10 ** ((m + 1) * NAMED_RANKS[0] * 10));
   const last = NAMED_VALUES.length - 1;
   const i = Math.max(0, Math.min(last, Math.floor(m)));
   const c = NAMED_COORDS[i];
   if (i === last || !c) return NAMED_VALUES[i];
   const y = c.a + (c.b - c.a) * Math.max(0, m - i);
-  return phiInv(c.j, num(c.log ? Math.exp(y) : y));
+  const v = phiInv(c.j, num(c.log ? Math.exp(y) : y));
+  if (c.j < OMEGA || c.log) return v;
+  // 矢印の入れ子の座標には、正規化で k が下がり、対応する値のない区間がある。その上の端の値にする
+  const k = Math.floor((y - Math.floor(y)) * KLIM);
+  return k >= 1 && v.n === Math.floor(y) && v.k < k ? norm(v.n, k - 1, 1e10) : v;
 }
 
 export function utilization(gen: number, v: Big): number {
@@ -342,11 +349,22 @@ export function utilization(gen: number, v: Big): number {
   return Math.max(0, Math.min(1, (mindex(v) - a) / (mindex(hi) - a)));
 }
 
-// 反物質炉は前の目標から、今の目標までの道のりの 35% の級で定格に達する
+// 稼働率がちょうど u になる、具現化装置での回路の出力
+export function gateOutputAt(gen: number, u: number): Big {
+  const [lo, hi] = genRange(gen);
+  if (u <= 0) return lo;
+  if (u >= 1) return hi;
+  const a = mindex(lo);
+  return mindexInv(a + (mindex(hi) - a) * u);
+}
+
+// 反物質炉は前の目標から、今の目標までの道のりのこの割合の級で定格に達する
+export const GEN_RATED_SPAN = 0.35;
+
 function genScale(gen: number): [number, number] {
   const [lo, hi] = genRange(gen);
   const a = mindex(lo);
-  return [a, a + (mindex(hi) - a) * 0.35];
+  return [a, a + (mindex(hi) - a) * GEN_RATED_SPAN];
 }
 
 export function genUtilization(gen: number, v: Big): number {
@@ -354,9 +372,16 @@ export function genUtilization(gen: number, v: Big): number {
   return Math.max(0, Math.min(1, (mindex(v) - a) / (b - a)));
 }
 
+// 稼働率がちょうど u になる、対消滅炉の入力
+export function genInputAt(gen: number, u: number): Big {
+  if (u <= 0) return genRange(gen)[0];
+  const [a, b] = genScale(gen);
+  return mindexInv(a + (b - a) * u);
+}
+
 // 対消滅炉が定格に達する入力
 export function genRatedInput(gen: number): Big {
-  return mindexInv(genScale(gen)[1]);
+  return genInputAt(gen, 1);
 }
 
 // 対消滅炉の効率：入力のうち、定格に達するまでに使われる量の割合（定格までは 1、余分に流し込むほど下がる）

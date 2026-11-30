@@ -23,7 +23,15 @@ import {
 import { available, expireGenTech, obtainable, techLevel, treeOf } from './core/tech';
 import { fmtWait } from './core/wait';
 import { antimatter, esc, fmtPct, ICON, row, tipAttr, tipText, withIcon } from './html';
-import { buildCostLines, facilityStats, matterTip, powerTip, rateLabel, statTip } from './stats';
+import {
+  buildCostLines,
+  facilityStats,
+  generatorLines,
+  matterTip,
+  powerTip,
+  rateLabel,
+  statTip,
+} from './stats';
 
 export type Tool =
   | { kind: 'select' }
@@ -441,6 +449,7 @@ export class UI {
       s.buildings.map((b) => b.type + b.bottleId).join(),
       s.unlocked,
       items.map((t) => costOf(s, t, null)), // 並列建造などで変わる
+      items.includes('generator') && generatorLines(s), // 世代と炉心の強化で変わる
     ]);
     if (sig === this.paletteSig) return;
     this.paletteSig = sig;
@@ -453,7 +462,7 @@ export class UI {
         const k = hk <= 9 ? String(hk++) : '';
         const sel = toolKey === `${t}:null` ? 'sel' : '';
         const extra = t === 'iterator' || t === 'diag' ? ' +瓶' : '';
-        return `<button class="tool ${sel}" data-tool="${t}" ${tipDef(def.name, def.en, def.desc, buildCostLines(s, t, null))}><span class="sw" style="background:${hex(def.color)}"></span><span class="nm">${def.name} <small style="color:var(--dim)">${def.size}マス</small></span><span class="key">${k}</span><span class="cost">建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', String(up))}${extra}</span></button>`;
+        return `<button class="tool ${sel}" data-tool="${t}" ${tipDef(def.name, def.en, def.desc, buildCostLines(s, t, null) + (t === 'generator' ? generatorLines(s) : ''))}><span class="sw" style="background:${hex(def.color)}"></span><span class="nm">${def.name} <small style="color:var(--dim)">${def.size}マス</small></span><span class="key">${k}</span><span class="cost">建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', String(up))}${extra}</span></button>`;
       })
       .join('');
     const hasRot = s.unlocked.includes('burner');

@@ -97,6 +97,20 @@ await page.mouse.move(gate.x, gate.y);
 await tip('stalled');
 await hover('.tb.matter');
 await tip('matter-stalled');
+// 物質の流れている対消滅炉と、建てる前のパレット
+await page.evaluate(() => {
+  const g = window.game;
+  const at = g.s.buildings.find((b) => b.type === 'generator');
+  g.s.buildings = g.s.buildings.filter((b) => b !== at);
+  g.place('generator', 1, -1, 5); // 特異点の北東に直結
+  g.s.wellCount = 400;
+});
+await page.evaluate(finish);
+const gen = await page.evaluate(() => window.game.screen(1, -1));
+await page.mouse.move(gen.x, gen.y);
+await tip('generator-fed');
+await hover('.tool[data-tool="generator"]');
+await tip('palette-generator');
 await hover('.tool[data-tool="bigx"]');
 await tip('palette');
 console.log(errs.join('\n') || 'no errors');
