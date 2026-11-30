@@ -1185,6 +1185,18 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
       sub: `瓶 #${bottle.id} を手に入れた`,
       t: s.time,
     });
+    const open = treeOf(s).nodes.filter(
+      (n) =>
+        n.via === 'research' &&
+        n.requires.some((c) => c.kind === 'asc' && c.n === asc) &&
+        available(s, n),
+    );
+    if (open.length)
+      events.push({
+        kind: 'info',
+        text: `研究できるようになった：${open.map((n) => n.name).join('、')}`,
+        t: s.time,
+      });
   } else {
     events.push({
       kind: 'ascend',

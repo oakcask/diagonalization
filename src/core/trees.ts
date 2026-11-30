@@ -1,4 +1,5 @@
 // 検討中のテクノロジーツリー（docs/technology-ideas.md の4節）。新しいゲームは DEFAULT_TREE で始まる。
+import { type BType, DEFS, UNLOCKS_BY_ASC } from './defs';
 import { LEGACY, patchTree, registerTree, type TechNode } from './tech';
 
 type Cost = NonNullable<TechNode['cost']>;
@@ -57,14 +58,11 @@ const READ: TechNode = up(
   8,
 );
 
-function unlock(
-  type: 'merge' | 'smallx' | 'iterator' | 'accel',
-  base: number,
-  req: TechNode['requires'],
-): TechNode {
+// 施設の解放。永続なので、値段は世代で変わらない
+function unlock(type: BType, base: number, req: TechNode['requires']): TechNode {
   return {
     id: `unlock-${type}`,
-    name: type,
+    name: DEFS[type].name,
     via: 'research',
     requires: req,
     cost: { base, growth: 'linear' },
@@ -74,34 +72,51 @@ function unlock(
   };
 }
 
+// アセンションで研究できるようになる施設。アセンションだけでは解放されない
+const BURNER_COST = 1500;
+const ASC_COST: Partial<Record<BType, number>> = {
+  bottle: 200,
+  iterator: 600,
+  burner: BURNER_COST,
+  accel: 2500,
+  diag: 10000,
+};
+const ASC_UNLOCKS: TechNode[] = Object.entries(UNLOCKS_BY_ASC).flatMap(([asc, types]) =>
+  types.map((type) => {
+    const base = ASC_COST[type];
+    if (base === undefined) throw new Error(`no research cost for ${type}`);
+    return unlock(type, base, [{ kind: 'asc', n: Number(asc) }]);
+  }),
+);
+
+// 複製器。legacy では3択だが、研究で取る
+const COPIERS: TechNode[] = [
+  unlock('digitcopy', 5000, [{ kind: 'asc', n: 4 }]),
+  unlock('fullcopy', 20000, [
+    { kind: 'asc', n: 5 },
+    { kind: 'node', id: 'unlock-digitcopy' },
+  ]),
+];
+
 export const V1 = patchTree(LEGACY, {
   id: 'v1',
-  drop: ['xgrade', 'power', 'accelcap', 'iterspeed', 'grace'],
-  set: UPGRADES,
+  drop: ['digitcopy', 'fullcopy', 'xgrade', 'power', 'accelcap', 'iterspeed', 'grace'],
+  set: [...ASC_UNLOCKS, ...COPIERS, ...UPGRADES],
 });
 // デジタイザーの読み取りに上限。はじめは世代の範囲の 20%
 export const V1_CAP = patchTree(V1, { id: 'v1-cap', base: { readCap: 0.2 }, set: [READ] });
-// 施設の解放も研究
+// アセンション以外の施設の解放も研究
 export const V1_UNLOCK = patchTree(V1_CAP, {
   id: 'v1-cap-unlock',
   start: ['bigx', 'splitter', 'generator'],
   set: [
     unlock('merge', 30, [{ kind: 'milestone', id: 'hyaku' }]),
     unlock('smallx', 100, [{ kind: 'milestone', id: 'man' }]),
-    unlock('iterator', 600, [{ kind: 'asc', n: 1 }]),
     unlock('accel', 2500, [{ kind: 'milestone', id: 'micrillion' }]),
   ],
 });
-// デジタイザーをグーゴルで先取りできる（上限なしと、上限あり）
-const EARLY: TechNode = {
-  id: 'unlock-burner',
-  name: 'burner',
-  via: 'auto',
-  requires: [{ kind: 'milestone', id: 'googol' }],
-  max: 1,
-  scope: 'permanent',
-  effects: [{ kind: 'unlock', type: 'burner' }],
-};
+// デジタイザーをグーゴル到達で先に研究できる（上限なしと、上限あり）
+const EARLY = unlock('burner', BURNER_COST, [{ kind: 'milestone', id: 'googol' }]);
 export const V1_EARLY = patchTree(V1, { id: 'v1-early', set: [EARLY] });
 export const V1_CAP_EARLY = patchTree(V1_CAP, { id: 'v1-cap-early', set: [EARLY] });
 // 建設費と維持費を世代ごとに ×1.6

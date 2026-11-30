@@ -43,10 +43,21 @@ await page.waitForTimeout(2600);
 await page.screenshot({ path: `${out}/7-ascend-mid.png` });
 await page.waitForTimeout(5000);
 await page.screenshot({ path: `${out}/8-gen2.png` });
+// アセンションだけでは解放されず、研究を待つ
+const locked = await page.evaluate(() => window.game.s.unlocked);
+if (locked.includes('iterator') || locked.includes('bottle')) {
+  console.log('FAIL 研究なしで解放された', locked.join());
+  process.exitCode = 1;
+}
+await page.keyboard.press('t');
+await page.click('[data-tech="queue"][data-id="unlock-iterator"]');
+await page.waitForTimeout(500);
+await page.screenshot({ path: `${out}/8b-research.png` });
 // 第2世代：反復器に瓶を入れて置く
 await page.evaluate(() => {
   const g = window.game;
   const s = g.s;
+  s.unlocked.push('iterator', 'bottle'); // 研究が終わったことにする
   s.obstacles = [];
   const w = s.buildings.find((b) => b.type === 'well');
   w.x = 0;

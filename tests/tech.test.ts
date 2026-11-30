@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { num } from '../src/core/big';
-import { NAMED } from '../src/core/defs';
+import { MAX_GEN, NAMED, UNLOCKS_BY_ASC } from '../src/core/defs';
 import {
+  ascend,
   cancelResearch,
   iterRate,
   newGame,
@@ -20,7 +21,7 @@ import {
   techLevel,
   validateTree,
 } from '../src/core/tech';
-import { TREE_LABELS, TREES, V1, V1_CAP, V2_WARM } from '../src/core/trees';
+import { DEFAULT_TREE, TREE_LABELS, TREES, V1, V1_CAP, V2_WARM } from '../src/core/trees';
 
 const node = (id: string, rest: Partial<TechNode> = {}): TechNode => ({
   id,
@@ -51,6 +52,31 @@ describe('テクノロジーツリー', () => {
     );
     const lost = patchTree(LEGACY, { id: 'y', drop: ['unlock-burner'] });
     expect(validateTree(lost)).toContain('burner is never unlocked');
+  });
+  it('legacy 以外では、施設は自分で研究するまで解放されない', () => {
+    for (const t of TREES)
+      if (t.id !== LEGACY.id)
+        expect(
+          t.nodes.filter((n) => n.via !== 'research').map((n) => n.id),
+          t.id,
+        ).toEqual([]);
+    const s = newGame(1, DEFAULT_TREE);
+    expect(queueResearch(s, 'unlock-iterator')).toBe(false); // アセンション前
+    s.gen = MAX_GEN - 1;
+    ascend(s);
+    expect(s.pendingChoice).toBeNull();
+    for (let i = 0; i < 400; i++) step(s, 0.25);
+    const types = Object.values(UNLOCKS_BY_ASC).flat();
+    for (const type of [...types, 'digitcopy', 'fullcopy'] as const)
+      expect(s.unlocked).not.toContain(type);
+    expect(queueResearch(s, 'unlock-fullcopy')).toBe(false); // 階数的複製器が先
+    for (const type of [...types, 'digitcopy'])
+      expect(queueResearch(s, `unlock-${type}`), type).toBe(true);
+    for (let i = 0; i < 4000; i++) step(s, 0.25);
+    expect(queueResearch(s, 'unlock-fullcopy')).toBe(true);
+    for (let i = 0; i < 4000; i++) step(s, 0.25);
+    for (const type of [...types, 'digitcopy', 'fullcopy'] as const)
+      expect(s.unlocked).toContain(type);
   });
   it('余剰反物質で研究が進み、値段が上がる', () => {
     const s = newGame(1, V1);

@@ -35,7 +35,7 @@ import {
   occupancy,
   readLimit,
 } from './core/sim';
-import { techLevel, techUpkeep, treeOf, upkeepNodes } from './core/tech';
+import { condMet, techLevel, techUpkeep, treeOf, upkeepNodes } from './core/tech';
 import { fmtWait } from './core/wait';
 
 export type Tool =
@@ -540,7 +540,7 @@ export class UI {
     const hasRot = s.unlocked.includes('burner');
     const pipes = `
       <button class="tool ${toolKey === 'pipe-m' ? 'sel' : ''}" data-tool="pipe-m" ${tipDef('物質パイプ', 'MATTER CONDUIT', '物質を運ぶ管。ドラッグで敷く。1本の網に出口1つ・入口1つまで。')}><span class="sw" style="background:var(--amber)"></span><span class="nm">${withIcon('m', '物質パイプ')}</span><span class="key">P</span><span class="cost">1マス 建設 ${withIcon('a', '1')}</span></button>
-      <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" ${tipDef('カウントパイプ', 'COUNT CONDUIT', 'カウント（再帰的リアクター・対角化炉が何回適用するか）を運ぶ管。')}><span class="sw" style="background:var(--cyan)"></span><span class="nm">${withIcon('r', 'カウントパイプ')}</span><span class="key">O</span><span class="cost">${hasRot ? `1マス 建設 ${withIcon('a', '1')}` : '2回目のアセンションで解放'}</span></button>
+      <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" ${tipDef('カウントパイプ', 'COUNT CONDUIT', 'カウント（再帰的リアクター・対角化炉が何回適用するか）を運ぶ管。')}><span class="sw" style="background:var(--cyan)"></span><span class="nm">${withIcon('r', 'カウントパイプ')}</span><span class="key">O</span><span class="cost">${hasRot ? `1マス 建設 ${withIcon('a', '1')}` : '物質デジタイザーの解放後に使える'}</span></button>
       <button class="tool ${toolKey === 'remove' ? 'sel' : ''}" data-tool="remove" ${tipDef('撤去', '', '撤去すると建設費の半分が返ってくる')}><span class="sw" style="background:var(--red)"></span><span class="nm">撤去</span><span class="key">X</span><span class="cost">半額返却</span></button>
       <button class="tool ${toolKey === 'select' ? 'sel' : ''}" data-tool="select"><span class="sw" style="background:#fff"></span><span class="nm">選択</span><span class="key">Esc</span><span class="cost">設備をクリックして詳細</span></button>`;
     const bottles = s.unlocked.includes('bottle')
@@ -551,7 +551,7 @@ export class UI {
             return `<button class="tool bottle ${sel}" data-tool="bottle:${b.id}" ${tipDef(`瓶 #${b.id}`, lawClass(b.law), describeLaw(b.law))}><span class="sw" style="background:#bfe8ff;border-radius:50%"></span><span class="nm">瓶 #${b.id} <small style="color:var(--dim)">${b.sub ? '詰め直し' : `第${b.gen}世代`} ${b.size}×${b.size}</small></span><span class="key"></span><span class="cost">${esc(lawClass(b.law))}：${esc(describeLaw(b.law))}<br>建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', b.upkeep.toFixed(1))}<br>反物質生成 ${withIcon('a', b.power.toFixed(1))}</span></button>`;
           })
           .join('') || '<div style="color:var(--dim);padding:4px">まだ瓶はありません</div>'
-      : '<div style="color:var(--dim);padding:4px 6px;font-size:11px">1回目のアセンションで、この世代の工場が瓶になります</div>';
+      : `<div style="color:var(--dim);padding:4px 6px;font-size:11px">${s.bottles.length ? `「${DEFS.bottle.name}」を研究すると、瓶を単体で置けます` : '1回目のアセンションで、この世代の工場が瓶になります'}</div>`;
     $('palette').innerHTML =
       `<h3>設備</h3>${tools}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`;
   }
@@ -926,13 +926,23 @@ export function helpHtml(): string {
   <div class="btns"><button class="btn primary" data-act="close">閉じる</button></div>`;
 }
 
-// 次のアセンションで得られるもの
+// 次のアセンションで得られる施設（auto）、研究できるようになる施設（research）
+function nextFacilities(s: GameState, via: 'auto' | 'research'): string[] {
+  return treeOf(s)
+    .nodes.filter(
+      (n) =>
+        n.via === via &&
+        !techLevel(s, n.id) &&
+        n.requires.some((c) => c.kind === 'asc' && c.n === s.gen) &&
+        n.requires.every((c) => c.kind === 'asc' || condMet(s, c)),
+    )
+    .flatMap((n) => n.effects.flatMap((e) => (e.kind === 'unlock' ? [DEFS[e.type].name] : [])));
+}
+
 function nextUnlocks(s: GameState): string {
   const tree = treeOf(s);
   const asc = s.gen;
-  const names = tree.nodes
-    .filter((n) => n.via === 'auto' && n.requires.some((c) => c.kind === 'asc' && c.n === asc))
-    .flatMap((n) => n.effects.flatMap((e) => (e.kind === 'unlock' ? [DEFS[e.type].name] : [])));
+  const names = nextFacilities(s, 'auto');
   const pick =
     asc >= tree.choiceFromAsc &&
     tree.nodes.some((n) => n.via === 'choice' && techLevel(s, n.id) < (n.max ?? Infinity));
@@ -947,6 +957,7 @@ export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string 
   const weak = s.unlocked.includes('burner') && s.bottles.length > 0 && lvl <= best;
   const next = sub ? null : s.gen < MAX_GEN ? namedById(GENS[s.gen].target) : null;
   const unlock = sub ? '' : nextUnlocks(s);
+  const research = sub ? '' : nextFacilities(s, 'research').join('・');
   return `<h2>${sub ? '詰め直し' : 'アセンション ― 瓶詰め'}</h2>
   <p>今の岩と工場が、まるごと1つの瓶に圧縮されます。マップは空に戻り、特異点の累計もリセットされます。${sub ? '<br><b>世代は進みません。</b>' : ''}</p>
   <table>
@@ -956,6 +967,7 @@ export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string 
     <tr><th>反物質生成（定格）</th><td class="m">${antimatter(preview.power)}</td></tr>
     ${next ? `<tr><th>次の大目標</th><td>${esc(next.name)}（${esc(next.note)}）</td></tr>` : ''}
     ${unlock ? `<tr><th>ブレークスルー</th><td>${unlock}</td></tr>` : ''}
+    ${research ? `<tr><th>研究できるようになる</th><td>${research}</td></tr>` : ''}
   </table>
   ${weak ? `<div class="alert">⚠ この瓶の増え方は、すでに持っている瓶より上の段ではありません。次の世代の目標に届かない可能性があります。デジタイザーで自分を回す再帰的リアクター（対角化）を工場に入れてから詰めると、増え方が一段上がります。</div>` : ''}
   ${!sub && preview.law.kind === 'shift' ? '<p style="font-size:12px;color:var(--dim)">時間で回る再帰的リアクターの回数は瓶に閉じ込められます。待つほど強い瓶になります。</p>' : ''}

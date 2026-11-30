@@ -1,6 +1,6 @@
 // テクノロジーツリーを bot で比べる。計画（何を建てるか）× 購入方針（何を研究するか）。
 
-import { DEFS } from '../src/core/defs';
+import { type BType, DEFS } from '../src/core/defs';
 import { OMEGA } from '../src/core/law';
 import {
   ascend,
@@ -10,7 +10,15 @@ import {
   newGame,
   startResearch,
 } from '../src/core/sim';
-import { nodeById, setTechStop, stat, type TechTree, techLevel, treeOf } from '../src/core/tech';
+import {
+  available,
+  nodeById,
+  setTechStop,
+  stat,
+  type TechTree,
+  techLevel,
+  treeOf,
+} from '../src/core/tech';
 import { type Block, build, EXTRA_WAIT, fixLayout, hooks, runUntil, STD_PLANS } from './bot';
 
 export const IDLE_LIMIT = 36000; // 放置は 10 時間まで許す
@@ -229,6 +237,19 @@ export function search(tree: TechTree, plan: Block[][], ban: string[] = [], seed
 // 瓶の法則が std と同じ級に届かない配置は、次の世代で行き詰まるので捨てる。
 const LAW_FLOOR = [1, 1, 2, 3, 4, OMEGA];
 
+// もう建てられるか、この世代で研究して建てられる
+function obtainable(s: GameState, type: BType): boolean {
+  return (
+    s.unlocked.includes(type) ||
+    treeOf(s).nodes.some(
+      (n) =>
+        n.via === 'research' &&
+        available(s, n) &&
+        n.effects.some((e) => e.kind === 'unlock' && e.type === type),
+    )
+  );
+}
+
 function layouts(s: GameState, maxLen: number): Block[][] {
   if (s.gen === 1) return [STD_PLANS[0]];
   const last = s.bottles[s.bottles.length - 1].id;
@@ -237,8 +258,8 @@ function layouts(s: GameState, maxLen: number): Block[][] {
     { t: 'dev', type: 'iterator', bottle: last },
     { t: 'dev', type: 'bottle', bottle: last },
   ];
-  if (s.unlocked.includes('burner')) alpha.push({ t: 'diagblk', type: 'iterator', bottle: last });
-  if (s.unlocked.includes('diag')) alpha.push({ t: 'diagblk', type: 'diag', bottle: last });
+  if (obtainable(s, 'burner')) alpha.push({ t: 'diagblk', type: 'iterator', bottle: last });
+  if (obtainable(s, 'diag')) alpha.push({ t: 'diagblk', type: 'diag', bottle: last });
   const out: Block[][] = [];
   let level: Block[][] = [[]];
   for (let i = 0; i < maxLen; i++) {
@@ -296,9 +317,15 @@ export function searchLayouts(
     // 研究なしの最速
     let pool: A[] = [];
     const cutoff = () => (pool.length >= keep ? time(pool[pool.length - 1]) : limit);
-    // 研究しないと届かない世代のため、読み取りの研究を一通り買う方針も試す
+    // 研究しないと届かない世代のため、読み取りの研究を一通り買う方針も試す。
+    // 配置に要る施設の解放は hooks.need が研究する
     const ids = treeOf(s)
-      .nodes.filter((n) => n.via === 'research' && techLevel(s, n.id) < (n.max ?? Infinity))
+      .nodes.filter(
+        (n) =>
+          n.via === 'research' &&
+          techLevel(s, n.id) < (n.max ?? Infinity) &&
+          !n.effects.some((e) => e.kind === 'unlock'),
+      )
       .map((n) => n.id);
     const reads = ['digits', 'tower', 'arrow'].filter((id) => ids.includes(id));
     const seeds: string[][] = [[]];
