@@ -27,7 +27,9 @@ import {
   rotateBuilding,
   step,
 } from './core/sim';
+import { moveStroke, type Stroke } from './core/stroke';
 import { setTechStop, treeOf } from './core/tech';
+import { hasCell } from './core/terrain';
 import { DEFAULT_TREE, TREE_LABELS, TREES } from './core/trees';
 import { cellCenter, GameView } from './render/view';
 import { TechPanel } from './techui';
@@ -58,6 +60,7 @@ let hover: Hex | null = null;
 let dragging = false;
 let dragFrom: Hex | null = null; // ドラッグで最後に通ったマス
 let dragMoved = false;
+let stroke: Stroke | null = null; // パイプのドラッグ
 let lastSave = 0;
 let ended = false;
 
@@ -341,11 +344,32 @@ function applyTool(at: Hex, first: boolean) {
   }
 }
 
+function dragPipe(x: number, y: number) {
+  const p = view.pickPoint(x, y);
+  if (!p || !dragFrom) return;
+  stroke ??= { at: dragFrom, dir: null, point: p };
+  for (const h of moveStroke(stroke, p)) {
+    // マップの外へは出ない。戻ってきたら、出る前のマスから続ける
+    if (!hasCell(s.terrain, h)) {
+      stroke = { at: dragFrom, dir: null, point: p };
+      break;
+    }
+    dragMoved = true;
+    applyTool(h, false);
+    dragFrom = h;
+  }
+}
+
 let mouse = { x: 0, y: 0 };
 canvas.addEventListener('pointermove', (e) => {
   mouse = { x: e.clientX, y: e.clientY };
   hover = view.pick(e.clientX, e.clientY);
-  if (!dragging || !hover || !dragFrom || busy) return;
+  if (!dragging || !dragFrom || busy) return;
+  if (tool.kind === 'pipe') {
+    dragPipe(e.clientX, e.clientY);
+    return;
+  }
+  if (!hover) return;
   // 速く動かしてマスを飛び越えても、間を埋める
   for (const h of hexLine(dragFrom, hover).slice(1)) {
     dragMoved = true;
@@ -369,11 +393,14 @@ canvas.addEventListener('pointerdown', (e) => {
   dragging = tool.kind === 'pipe' || tool.kind === 'remove';
   dragFrom = c;
   dragMoved = false;
+  const point = view.pickPoint(e.clientX, e.clientY);
+  stroke = tool.kind === 'pipe' && point ? { at: c, dir: null, point } : null;
   applyTool(c, true);
 });
 window.addEventListener('pointerup', () => {
   if (dragging && !dragMoved && dragFrom && tool.kind === 'pipe') linkLoose(s, dragFrom);
   dragging = false;
+  stroke = null;
 });
 document.getElementById('compass')!.addEventListener('click', (e) => {
   const r = (e.target as HTMLElement).closest('[data-rot]') as HTMLElement | null;
@@ -464,16 +491,13 @@ function loop(now: number) {
           !canPlace(s, tool.type, hover, placeRot, tool.bottleId),
           tool.bottleId,
         );
-      else if (tool.kind === 'pipe')
-        view.setGhost(
-          s,
-          tool.pipe === 'm' ? 'pipe-m' : 'pipe-r',
-          hover,
-          0,
-          !occupancy(s).has(hexKey(hover)),
-          null,
-        );
-      else if (tool.kind === 'remove') view.setGhost(s, 'remove', hover, 0, true, null);
+      else if (tool.kind === 'pipe') {
+        // ドラッグ中は、ポインタの真下でなく敷いた先端に出す
+        const tip = dragging && dragFrom ? dragFrom : hover;
+        const o = occupancy(s).get(hexKey(tip));
+        const ok = !o || (dragging && o.p?.kind === tool.pipe);
+        view.setGhost(s, tool.pipe === 'm' ? 'pipe-m' : 'pipe-r', tip, 0, ok, null);
+      } else if (tool.kind === 'remove') view.setGhost(s, 'remove', hover, 0, true, null);
       else if (tool.kind === 'move') {
         const mb = s.buildings.find((o) => o.id === (tool as { id: number }).id);
         if (mb) view.setGhost(s, mb.type, hover, gateRot(s, hover), !canMove(s, mb, hover), null);

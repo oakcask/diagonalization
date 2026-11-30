@@ -939,7 +939,8 @@ export class GameView {
     return y;
   }
 
-  pick(clientX: number, clientY: number): Hex | null {
+  // 画面の位置の真下にある、地面の平面座標（hexToXY と同じ）
+  pickPoint(clientX: number, clientY: number): [number, number] | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
       ((clientX - rect.left) / rect.width) * 2 - 1,
@@ -949,7 +950,13 @@ export class GameView {
     ray.setFromCamera(ndc, this.camera);
     const p = new THREE.Vector3();
     if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p)) return null;
-    const h = xyToHex(p.x, p.z);
+    return [p.x, p.z];
+  }
+
+  pick(clientX: number, clientY: number): Hex | null {
+    const p = this.pickPoint(clientX, clientY);
+    if (!p) return null;
+    const h = xyToHex(p[0], p[1]);
     return this.terrain && hasCell(this.terrain, h) ? h : null;
   }
 
