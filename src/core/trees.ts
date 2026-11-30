@@ -1,0 +1,188 @@
+// 検討中のテクノロジーツリー（docs/technology-ideas.md の4節）。新しいゲームは DEFAULT_TREE で始まる。
+import { LEGACY, patchTree, registerTree, type TechNode } from './tech';
+
+type Cost = NonNullable<TechNode['cost']>;
+const GEN = 1.6;
+const lin = (base: number): Cost => ({ base, growth: 'linear', genScale: GEN });
+const exp = (base: number, rho: number): Cost => ({ base, growth: 'exp', rho, genScale: GEN });
+
+function up(
+  id: string,
+  name: string,
+  cost: Cost,
+  effects: TechNode['effects'],
+  requires: TechNode['requires'] = [],
+  max?: number,
+): TechNode {
+  return { id, name, via: 'research', requires, cost, max, scope: 'gen', effects };
+}
+
+const hasIter: TechNode['requires'] = [{ kind: 'node', id: 'unlock-iterator' }];
+const hasBurner: TechNode['requires'] = [{ kind: 'node', id: 'unlock-burner' }];
+
+const UPGRADES: TechNode[] = [
+  up('teeth', '歯車の増歯', lin(30), [{ kind: 'add', stat: 'xfactor', by: 1 }]),
+  up('runup', '助走', lin(40), [{ kind: 'add', stat: 'iterStart', by: 5 }], hasIter),
+  up(
+    'rotation',
+    '回転数の引き上げ',
+    exp(60, 2),
+    [{ kind: 'mul', stat: 'iterRate', by: 1.25 }],
+    hasIter,
+  ),
+  up('core', '炉心の強化', exp(60, 2.5), [{ kind: 'mul', stat: 'ratedGenerator', by: 1.2 }]),
+  up('parallel', '並列建造', exp(50, 1.7), [{ kind: 'mul', stat: 'copyGrowth', by: 0.9 }]),
+  {
+    ...up(
+      'overdrive',
+      '過給',
+      { base: 300, growth: 'linear', genScale: GEN },
+      [
+        { kind: 'mul', stat: 'iterRate', by: 2 },
+        { kind: 'mul', stat: 'iterUpkeep', by: 2 },
+      ],
+      hasIter,
+      1,
+    ),
+    toggle: true,
+  },
+];
+
+const READ: TechNode = up(
+  'readcap',
+  '読み取り桁の拡張',
+  exp(250, 1.4),
+  [{ kind: 'add', stat: 'readCap', by: 0.1 }],
+  hasBurner,
+  8,
+);
+
+function unlock(
+  type: 'merge' | 'smallx' | 'iterator' | 'accel',
+  base: number,
+  req: TechNode['requires'],
+): TechNode {
+  return {
+    id: `unlock-${type}`,
+    name: type,
+    via: 'research',
+    requires: req,
+    cost: { base, growth: 'linear' },
+    max: 1,
+    scope: 'permanent',
+    effects: [{ kind: 'unlock', type }],
+  };
+}
+
+export const V1 = patchTree(LEGACY, {
+  id: 'v1',
+  drop: ['xgrade', 'power', 'accelcap', 'iterspeed', 'grace'],
+  set: UPGRADES,
+});
+// デジタイザーの読み取りに上限。はじめは世代の範囲の 20%
+export const V1_CAP = patchTree(V1, { id: 'v1-cap', base: { readCap: 0.2 }, set: [READ] });
+// 施設の解放も研究
+export const V1_UNLOCK = patchTree(V1_CAP, {
+  id: 'v1-cap-unlock',
+  start: ['bigx', 'splitter', 'generator'],
+  set: [
+    unlock('merge', 30, [{ kind: 'milestone', id: 'hyaku' }]),
+    unlock('smallx', 100, [{ kind: 'milestone', id: 'man' }]),
+    unlock('iterator', 600, [{ kind: 'asc', n: 1 }]),
+    unlock('accel', 2500, [{ kind: 'milestone', id: 'micrillion' }]),
+  ],
+});
+// デジタイザーをグーゴルで先取りできる（上限なしと、上限あり）
+const EARLY: TechNode = {
+  id: 'unlock-burner',
+  name: 'burner',
+  via: 'auto',
+  requires: [{ kind: 'milestone', id: 'googol' }],
+  max: 1,
+  scope: 'permanent',
+  effects: [{ kind: 'unlock', type: 'burner' }],
+};
+export const V1_EARLY = patchTree(V1, { id: 'v1-early', set: [EARLY] });
+export const V1_CAP_EARLY = patchTree(V1_CAP, { id: 'v1-cap-early', set: [EARLY] });
+// 建設費と維持費を世代ごとに ×1.6
+export const V1_CAP_COST = patchTree(V1_CAP, { id: 'v1-cap-cost', base: { costGen: 1.6 } });
+
+// 読み取りを級で制限する。桁（級 1）から始め、級を上げる研究は永続
+function klass(
+  id: string,
+  name: string,
+  base: number,
+  req: TechNode['requires'],
+  upkeep: number,
+): TechNode {
+  return {
+    id,
+    name,
+    via: 'research',
+    requires: req,
+    cost: { base, growth: 'linear' },
+    max: 1,
+    scope: 'permanent',
+    upkeep: upkeep ? { base: upkeep } : undefined,
+    effects: [{ kind: 'add', stat: 'readClass', by: 1 }],
+  };
+}
+function classTree(id: string, opt: { upkeep: number; warmup?: number }) {
+  const digits = up(
+    'digits',
+    '読み取り桁の拡張',
+    exp(250, 2),
+    [{ kind: 'add', stat: 'readDigits', by: 0.5 }],
+    hasBurner,
+  );
+  const tower = klass('tower', '塔の読み取り', 20000, hasBurner, 40 * opt.upkeep);
+  const arrow = klass(
+    'arrow',
+    '矢印の読み取り',
+    60000,
+    [{ kind: 'node', id: 'tower' }],
+    80 * opt.upkeep,
+  );
+  if (opt.upkeep) digits.upkeep = { base: 2 * opt.upkeep, genScale: GEN };
+  for (const n of [digits, tower, arrow]) if (opt.warmup) n.warmup = opt.warmup;
+  return patchTree(V1, {
+    id,
+    base: { readClass: 1, readDigits: 1 },
+    set: [digits, tower, arrow],
+  });
+}
+export const V2 = classTree('v2-class', { upkeep: 0 });
+export const V2_UP = classTree('v2-upkeep', { upkeep: 1 });
+export const V2_WARM = classTree('v2-warmup', { upkeep: 1, warmup: 180 });
+export const V2_WARM_HARD = classTree('v2-warmup-x2', { upkeep: 2, warmup: 180 });
+
+export const DEFAULT_TREE = V2_WARM;
+export const TREES = [
+  LEGACY,
+  V1,
+  V1_CAP,
+  V1_UNLOCK,
+  V1_EARLY,
+  V1_CAP_EARLY,
+  V1_CAP_COST,
+  V2,
+  V2_UP,
+  V2_WARM,
+  V2_WARM_HARD,
+];
+for (const t of TREES) registerTree(t);
+
+// タイトル画面での呼び名
+export const TREE_LABELS: Record<string, string> = {
+  legacy: '研究なし（これまでの挙動）',
+  v1: 'v1：改良のみ',
+  'v1-cap': 'v1：読み取り桁の上限',
+  'v1-cap-unlock': 'v1：桁の上限＋施設の研究',
+  'v1-early': 'v1：デジタイザー先取り',
+  'v1-cap-early': 'v1：桁の上限＋デジタイザー先取り',
+  'v1-cap-cost': 'v1：桁の上限＋建設費の増加',
+  'v2-class': 'v2：読み取りの級（研究コストのみ）',
+  'v2-upkeep': 'v2：読み取りの級＋維持費',
+  'v2-warmup': 'v2：読み取りの級＋維持費＋起動時間',
+  'v2-warmup-x2': 'v2：同上、維持費2倍',
+};

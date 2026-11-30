@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import { num } from '../src/core/big';
+import { NAMED } from '../src/core/defs';
+import {
+  cancelResearch,
+  iterRate,
+  newGame,
+  queueResearch,
+  readLimit,
+  startResearch,
+  step,
+  xfactor,
+} from '../src/core/sim';
+import {
+  LEGACY,
+  patchTree,
+  researchCost,
+  setTechStop,
+  type TechNode,
+  techLevel,
+  validateTree,
+} from '../src/core/tech';
+import { TREE_LABELS, TREES, V1, V1_CAP, V2_WARM } from '../src/core/trees';
+
+const node = (id: string, rest: Partial<TechNode> = {}): TechNode => ({
+  id,
+  name: id,
+  via: 'research',
+  requires: [],
+  cost: { base: 10, growth: 'linear' },
+  scope: 'gen',
+  effects: [],
+  ...rest,
+});
+
+describe('テクノロジーツリー', () => {
+  it('用意したツリーはすべて正しい', () => {
+    for (const t of TREES) expect(validateTree(t), t.id).toEqual([]);
+  });
+  it('循環、存在しない id、必須施設の解放漏れを見つける', () => {
+    const cyc = patchTree(LEGACY, {
+      id: 'x',
+      set: [
+        node('a', { requires: [{ kind: 'node', id: 'b' }] }),
+        node('b', { requires: [{ kind: 'node', id: 'a' }] }),
+        node('c', { requires: [{ kind: 'node', id: 'nope' }] }),
+      ],
+    });
+    expect(validateTree(cyc)).toEqual(
+      expect.arrayContaining(['a is unreachable', 'b is unreachable', 'c requires unknown nope']),
+    );
+    const lost = patchTree(LEGACY, { id: 'y', drop: ['unlock-burner'] });
+    expect(validateTree(lost)).toContain('burner is never unlocked');
+  });
+  it('余剰反物質で研究が進み、値段が上がる', () => {
+    const s = newGame(1, V1);
+    const teeth = V1.nodes.find((n) => n.id === 'teeth') as TechNode;
+    expect(researchCost(s, teeth)).toBe(30);
+    expect(startResearch(s, 'teeth')).toBe(true);
+    expect(startResearch(s, 'teeth')).toBe(false); // 研究中
+    expect(startResearch(s, 'rotation')).toBe(false); // 前提を満たさない
+    for (let i = 0; i < 20; i++) step(s, 0.25); // 10/秒 × 5 秒
+    expect(techLevel(s, 'teeth')).toBe(1);
+    expect(xfactor(s)).toBe(11);
+    expect(researchCost(s, teeth)).toBe(60);
+  });
+  it('tree の情報が無い古いセーブは legacy とみなす', () => {
+    const s = newGame(1);
+    delete s.treeId;
+    delete s.tech;
+    delete s.research;
+    s.breakthroughs = ['iterspeed', 'iterspeed', 'xgrade'];
+    step(s, 0.25);
+    expect(iterRate(s)).toBe(1.5);
+    expect(xfactor(s)).toBe(100);
+    expect(s.unlocked).not.toContain('iterator');
+  });
+  it('読み取り上限は差分で入る', () => {
+    expect(V1.base?.readCap).toBeUndefined();
+    expect(V1_CAP.base?.readCap).toBe(0.2);
+  });
+  it('維持費のあるテクノロジーは、払い続けて起動が終わると効く', () => {
+    const s = newGame(1, V2_WARM);
+    s.gen = 4;
+    s.tech = { ...s.tech, 'unlock-burner': 1, tower: 1 };
+    // 供給 22 では維持費 40 を払えない
+    for (let i = 0; i < 800; i++) step(s, 0.25);
+    expect(s.techOff).toContain('tower');
+    expect(readLimit(s)).toEqual(num(10));
+    expect(s.status).toBe('play');
+    // 供給を足すと 180 秒で効く
+    s.breakthroughs = [];
+    s.milestones = NAMED.slice(0, 25).map((n) => n.id);
+    for (let i = 0; i < 400; i++) step(s, 0.25);
+    expect(s.techOff).not.toContain('tower');
+    expect(readLimit(s)).toEqual(num(10));
+    for (let i = 0; i < 400; i++) step(s, 0.25);
+    expect(readLimit(s)?.k).toBe(2);
+  });
+  it('同じ研究を続けて並べると高くなり、外すと戻る', () => {
+    const s = newGame(1, V1);
+    queueResearch(s, 'teeth');
+    queueResearch(s, 'teeth');
+    queueResearch(s, 'core');
+    expect(s.research?.map((r) => r.cost)).toEqual([30, 60, 60]);
+    cancelResearch(s, 0);
+    expect(s.research?.map((r) => [r.id, r.cost])).toEqual([
+      ['teeth', 30],
+      ['core', 60],
+    ]);
+    const full = newGame(1, V1);
+    full.tech = { ...full.tech, 'unlock-iterator': 1 };
+    expect(queueResearch(full, 'overdrive')).toBe(true);
+    expect(queueResearch(full, 'overdrive')).toBe(false); // 1回まで
+  });
+  it('過給は維持費がなくても手で止められる', () => {
+    const s = newGame(1, V1);
+    s.tech = { ...s.tech, overdrive: 1 };
+    expect(iterRate(s)).toBe(1);
+    setTechStop(s, 'overdrive', true);
+    expect(iterRate(s)).toBe(0.5);
+    setTechStop(s, 'overdrive', false);
+    expect(iterRate(s)).toBe(1);
+  });
+  it('ツリーにはすべて呼び名がある', () => {
+    for (const t of TREES) expect(TREE_LABELS[t.id], t.id).toBeTruthy();
+  });
+  it('legacy には読み取りの上限がない', () => {
+    expect(readLimit(newGame(1))).toBeUndefined();
+  });
+});

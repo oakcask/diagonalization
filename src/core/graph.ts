@@ -1,5 +1,5 @@
 // 回路の評価。工場（マップ）と瓶の中身の両方で使う。
-import { add, type Big, isPlain, log10, mulNum, num, pow10, ZERO } from './big';
+import { add, type Big, cmp, isPlain, log10, mulNum, num, pow10, ZERO } from './big';
 import { type BType, DEFS, type PortDef } from './defs';
 import { applyLaw, applyLifted, type Law } from './law';
 
@@ -31,6 +31,7 @@ export interface Graph {
 export interface EvalCtx {
   laws: Map<number, Law>;
   xfactor: number;
+  readLimit?: Big; // デジタイザーのカウントの上限
   progress?: (v: Big) => number; // cap を測る目盛り
 }
 
@@ -87,6 +88,11 @@ function capped(
 
 function nonneg(a: Big): Big {
   return isPlain(a) && a.h < 0 ? ZERO : a;
+}
+
+function digits(x: Big, limit: Big | undefined): Big {
+  const d = nonneg(log10(x));
+  return limit && cmp(d, limit) > 0 ? limit : d;
 }
 
 export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
@@ -146,11 +152,11 @@ export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
         break;
       }
       case 'burner':
-        o[1] = nonneg(log10(x));
+        o[1] = digits(x, ctx.readLimit);
         break;
       case 'digitcopy':
         o[1] = x;
-        o[2] = nonneg(log10(x));
+        o[2] = digits(x, ctx.readLimit);
         break;
       case 'fullcopy':
         o[1] = x;

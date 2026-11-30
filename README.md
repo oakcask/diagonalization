@@ -1,5 +1,7 @@
 # Diagonalization: Beyond Graham
 
+![A glowing diagonal through a table of digits, leading to a factory on a floating rock sealed in a glass bottle](public/ogp.png)
+
 A browser-based incremental/strategy game about huge numbers and expanding production, with a definite ending.
 
 ## Try it (local)
@@ -30,7 +32,10 @@ pnpm build      # Output static files to dist/
 - `src/core/law.ts`: Detection of a bottle's growth law and closed-form expressions for iteration
 - `src/core/sim.ts`: Map, wiring, antimatter, construction, collapse, and ascension
 - `src/render/`: three.js rendering (floating rocks, wells, chimneys, a sea of clouds, the world below, constellations, and bottle shelves)
+- `src/core/tech.ts`, `src/core/trees.ts`: Technology tree rules and the trees (start with another one via `?tree=<id>`)
 - `src/ui.ts`: HUD and dialogs
+- `src/techui.ts`: Research panel
+- `tools/ogp/`: Source of the social preview banner. `pnpm ogp` renders it to `public/ogp.png` (requires `pnpm exec playwright install chromium`)
 
 ## Code checks and tests
 

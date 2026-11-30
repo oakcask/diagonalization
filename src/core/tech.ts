@@ -1,0 +1,313 @@
+// テクノロジーツリー。ツリーは入れ替えられるデータで、係数・施設の解放・研究の値段をここから引く。
+import { type BType, NAMED, UNLOCKS_BY_ASC } from './defs';
+
+// 係数。既定値は STAT_BASE にあり、ツリーの base とノードの効果で変わる
+export type Stat =
+  | 'xfactor' // 倍積の倍率
+  | 'iterRate' // 時間で回る再帰的リアクターの速さ（/秒）
+  | 'iterStart' // 新しく建てた再帰的リアクターの最初の回転数
+  | 'iterUpkeep' // 再帰的リアクター自体の維持費の倍率
+  | 'accelCap' // 時間圧縮機の上限
+  | 'baseSupply' // 基本供給への上乗せ
+  | 'graceMax' // 崩壊までの猶予
+  | 'ratedGate' // 具現化装置の定格の倍率
+  | 'ratedGenerator' // 対消滅炉の定格の倍率
+  | 'copyGrowth' // 2台目以降の建設費の倍率 = 1 + これ
+  | 'readCap' // カウント口を通した出力の上限（世代の範囲を 1 として）
+  | 'readClass' // デジタイザーが読める級（1: 10^h、2: 10↑↑h、3: 10↑↑↑h …）
+  | 'readDigits' // 級 1 のとき、カウントの上限 10^これ
+  | 'costGen'; // 建設費と維持費に掛ける、世代ごとの倍率
+
+export const STAT_BASE: Record<Stat, number> = {
+  xfactor: 10,
+  iterRate: 0.5,
+  iterStart: 0,
+  iterUpkeep: 1,
+  accelCap: 5,
+  baseSupply: 0,
+  graceMax: 60,
+  ratedGate: 1,
+  ratedGenerator: 1,
+  copyGrowth: 1,
+  readCap: Infinity,
+  readClass: Infinity,
+  readDigits: Infinity,
+  costGen: 1,
+};
+
+export type Cond =
+  | { kind: 'milestone'; id: string }
+  | { kind: 'asc'; n: number } // アセンションの回数
+  | { kind: 'node'; id: string; level?: number };
+
+export type Effect =
+  | { kind: 'unlock'; type: BType }
+  | { kind: 'add' | 'mul'; stat: Stat; by: number }; // 段数ぶん加算・乗算する
+
+export interface TechNode {
+  id: string;
+  name: string;
+  via: 'research' | 'auto' | 'choice';
+  requires: Cond[];
+  // n 段目（0 から）の値段。linear: base·(n+1)、exp: base·rho^n。genScale があれば ×genScale^(世代−1)
+  cost?: { base: number; growth: 'linear' | 'exp'; rho?: number; genScale?: number };
+  max?: number; // 省略時は無限
+  scope: 'gen' | 'permanent';
+  // 効いている間の維持費（1段あたり）。払えなくなると止まり、起動からやり直す
+  upkeep?: { base: number; genScale?: number };
+  warmup?: number; // 維持費を払い続けてこの秒数たつと効きはじめる
+  toggle?: boolean; // 維持費がなくても手で止められる（維持費のあるものは常に止められる）
+  effects: Effect[];
+}
+
+export interface TechTree {
+  id: string;
+  start: BType[]; // 最初から建てられる施設
+  choiceFromAsc: number; // この回数のアセンションから3択が出る
+  base?: Partial<Record<Stat, number>>;
+  nodes: TechNode[];
+}
+
+// 判定に必要な状態だけ（sim.ts の GameState はこれを満たす）。
+// 3択で取ったもの（breakthroughs）も段数に数える
+export interface TechState {
+  gen: number;
+  treeId?: string;
+  tech?: Record<string, number>;
+  techCharge?: Record<string, number>; // 起動の進み（秒）
+  techOff?: string[]; // 反物質不足で止まっているもの
+  techStop?: string[]; // 手で止めているもの
+  breakthroughs: string[];
+  milestones: string[];
+  unlocked: BType[];
+}
+
+const UNLOCK_NODES: TechNode[] = Object.entries(UNLOCKS_BY_ASC).flatMap(([asc, types]) =>
+  types.map((type) => ({
+    id: `unlock-${type}`,
+    name: type,
+    via: 'auto' as const,
+    requires: [{ kind: 'asc' as const, n: Number(asc) }],
+    max: 1,
+    scope: 'permanent' as const,
+    effects: [{ kind: 'unlock' as const, type }],
+  })),
+);
+
+function choice(id: string, name: string, effects: Effect[], rest: Partial<TechNode> = {}) {
+  const node: TechNode = {
+    id,
+    name,
+    via: 'choice',
+    requires: [],
+    scope: 'permanent',
+    effects,
+    ...rest,
+  };
+  return node;
+}
+
+// 今のゲームの挙動。3択の並び順は乱数の引き方に影響するので変えない
+export const LEGACY: TechTree = {
+  id: 'legacy',
+  start: ['merge', 'bigx', 'smallx', 'splitter', 'generator'],
+  choiceFromAsc: 4,
+  nodes: [
+    ...UNLOCK_NODES,
+    choice('digitcopy', '階数的複製器', [{ kind: 'unlock', type: 'digitcopy' }], { max: 1 }),
+    choice('fullcopy', '禁忌複製器', [{ kind: 'unlock', type: 'fullcopy' }], {
+      max: 1,
+      requires: [{ kind: 'node', id: 'digitcopy' }],
+    }),
+    choice('xgrade', '倍積エンジンの等級', [{ kind: 'mul', stat: 'xfactor', by: 10 }]),
+    choice('power', '反物質の泉', [{ kind: 'add', stat: 'baseSupply', by: 12 }]),
+    choice('accelcap', '時間加速の上限', [{ kind: 'add', stat: 'accelCap', by: 3 }]),
+    choice('iterspeed', '速い再帰', [{ kind: 'add', stat: 'iterRate', by: 0.5 }]),
+    choice('grace', '崩壊の猶予', [{ kind: 'add', stat: 'graceMax', by: 30 }]),
+  ],
+};
+
+const registry = new Map<string, TechTree>([[LEGACY.id, LEGACY]]);
+
+// セーブにはツリーの id だけを残すので、使う前に登録する
+export function registerTree(tree: TechTree): TechTree {
+  const errors = validateTree(tree);
+  if (errors.length) throw new Error(`tree ${tree.id}: ${errors.join(', ')}`);
+  registry.set(tree.id, tree);
+  return tree;
+}
+
+export function treeOf(s: { treeId?: string }): TechTree {
+  const id = s.treeId ?? LEGACY.id;
+  const t = registry.get(id);
+  if (!t) throw new Error(`unknown tech tree: ${id}`);
+  return t;
+}
+
+// ツリーの差分：drop で外し、set で置き換え（同じ id があれば）または追加する
+export function patchTree(
+  base: TechTree,
+  p: {
+    id: string;
+    start?: BType[];
+    choiceFromAsc?: number;
+    base?: TechTree['base'];
+    drop?: string[];
+    set?: TechNode[];
+  },
+): TechTree {
+  const set = new Map((p.set ?? []).map((n) => [n.id, n]));
+  const kept = base.nodes
+    .filter((n) => !p.drop?.includes(n.id))
+    .map((n) => {
+      const r = set.get(n.id);
+      set.delete(n.id);
+      return r ?? n;
+    });
+  return {
+    id: p.id,
+    start: p.start ?? base.start,
+    choiceFromAsc: p.choiceFromAsc ?? base.choiceFromAsc,
+    base: { ...base.base, ...p.base },
+    nodes: [...kept, ...set.values()],
+  };
+}
+
+export function validateTree(tree: TechTree): string[] {
+  const errors: string[] = [];
+  const byId = new Map<string, TechNode>();
+  for (const n of tree.nodes) {
+    if (byId.has(n.id)) errors.push(`duplicate id ${n.id}`);
+    byId.set(n.id, n);
+    if (n.via === 'research' && !n.cost) errors.push(`${n.id} has no cost`);
+    if (n.cost?.growth === 'exp' && !(n.cost.rho && n.cost.rho > 1))
+      errors.push(`${n.id} needs rho > 1`);
+    if (n.via === 'auto' && n.max !== 1) errors.push(`${n.id}: auto node needs max 1`);
+  }
+  for (const n of tree.nodes)
+    for (const c of n.requires) {
+      if (c.kind === 'node' && !byId.has(c.id)) errors.push(`${n.id} requires unknown ${c.id}`);
+      if (c.kind === 'node' && (c.level ?? 1) > (byId.get(c.id)?.max ?? Infinity))
+        errors.push(`${n.id} requires ${c.id} beyond its max`);
+      if (c.kind === 'milestone' && !NAMED.some((m) => m.id === c.id && m.id !== 'tree3'))
+        errors.push(`${n.id} requires unknown milestone ${c.id}`);
+    }
+  // 前提をたどって取れないノード（循環など）
+  const ok = new Set<string>();
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const n of tree.nodes) {
+      if (ok.has(n.id) || n.requires.some((c) => c.kind === 'node' && !ok.has(c.id))) continue;
+      ok.add(n.id);
+      changed = true;
+    }
+  }
+  for (const n of tree.nodes) if (!ok.has(n.id)) errors.push(`${n.id} is unreachable`);
+  // クリアに必須の施設
+  const types = new Set(tree.start);
+  for (const n of tree.nodes)
+    if (ok.has(n.id) && n.via !== 'choice')
+      for (const e of n.effects) if (e.kind === 'unlock') types.add(e.type);
+  for (const t of ['bigx', 'iterator', 'bottle', 'burner', 'diag'] as const)
+    if (!types.has(t)) errors.push(`${t} is never unlocked`);
+  return errors;
+}
+
+export function nodeById(s: TechState, id: string): TechNode | undefined {
+  return treeOf(s).nodes.find((n) => n.id === id);
+}
+
+export function techLevel(s: TechState, id: string): number {
+  let n = s.tech?.[id] ?? 0;
+  for (const b of s.breakthroughs) if (b === id) n++;
+  return n;
+}
+
+// 今効いている段数（維持費のあるものは、起動が終わるまで 0）
+export function activeLevel(s: TechState, n: TechNode): number {
+  const lv = techLevel(s, n.id);
+  if (s.techStop?.includes(n.id)) return 0;
+  if (!lv || !n.upkeep) return lv;
+  if (s.techOff?.includes(n.id)) return 0;
+  return (s.techCharge?.[n.id] ?? 0) >= (n.warmup ?? 0) ? lv : 0;
+}
+
+export function techUpkeep(s: TechState, n: TechNode): number {
+  if (!n.upkeep) return 0;
+  return techLevel(s, n.id) * n.upkeep.base * (n.upkeep.genScale ?? 1) ** (s.gen - 1);
+}
+
+// 手で止める・動かす（止めると起動はやり直し）
+export function setTechStop(s: TechState, id: string, stop: boolean) {
+  s.techStop = (s.techStop ?? []).filter((x) => x !== id);
+  s.techOff = (s.techOff ?? []).filter((x) => x !== id);
+  if (!stop) return;
+  s.techStop.push(id);
+  if (s.techCharge) s.techCharge[id] = 0;
+}
+
+// 維持費のかかる、取得済みで手で止めていないノード
+export function upkeepNodes(s: TechState): TechNode[] {
+  return treeOf(s).nodes.filter(
+    (n) => n.upkeep && techLevel(s, n.id) > 0 && !s.techStop?.includes(n.id),
+  );
+}
+
+// level を渡すと、その段数で計算する（表示の見込み用）
+export function stat(s: TechState, st: Stat, level = (n: TechNode) => activeLevel(s, n)): number {
+  const tree = treeOf(s);
+  let add = 0;
+  let mul = 1;
+  for (const n of tree.nodes)
+    for (const e of n.effects) {
+      if (e.kind === 'unlock' || e.stat !== st) continue;
+      const lv = level(n);
+      if (e.kind === 'add') add += e.by * lv;
+      else mul *= e.by ** lv;
+    }
+  return ((tree.base?.[st] ?? STAT_BASE[st]) + add) * mul;
+}
+
+export function condMet(s: TechState, c: Cond): boolean {
+  if (c.kind === 'milestone') return s.milestones.includes(c.id);
+  if (c.kind === 'asc') return s.gen - 1 >= c.n;
+  return techLevel(s, c.id) >= (c.level ?? 1);
+}
+
+export function available(s: TechState, n: TechNode): boolean {
+  return techLevel(s, n.id) < (n.max ?? Infinity) && n.requires.every((c) => condMet(s, c));
+}
+
+// ahead は、この前に列に並んでいる同じ研究の数
+export function researchCost(s: TechState, n: TechNode, ahead = 0): number {
+  if (!n.cost) return 0;
+  const lv = techLevel(s, n.id) + ahead;
+  const { base, growth, rho = 1, genScale = 1 } = n.cost;
+  return base * (growth === 'linear' ? lv + 1 : rho ** lv) * genScale ** (s.gen - 1);
+}
+
+// 効果のうち、その場で起きるもの（施設の解放）
+export function applyUnlocks(s: TechState, n: TechNode) {
+  for (const e of n.effects)
+    if (e.kind === 'unlock' && !s.unlocked.includes(e.type)) s.unlocked.push(e.type);
+}
+
+export function gainTech(s: TechState, n: TechNode) {
+  s.tech ??= {};
+  s.tech[n.id] = (s.tech[n.id] ?? 0) + 1;
+  applyUnlocks(s, n);
+}
+
+// 条件を満たした自動解放
+export function grantAuto(s: TechState): TechNode[] {
+  const got = treeOf(s).nodes.filter((n) => n.via === 'auto' && available(s, n));
+  for (const n of got) gainTech(s, n);
+  return got;
+}
+
+// アセンションで、今の世代だけのテクノロジーを失う
+export function expireGenTech(s: TechState) {
+  for (const n of treeOf(s).nodes) if (n.scope === 'gen' && s.tech) delete s.tech[n.id];
+  s.techCharge = {}; // 起動は世代ごとにやり直し
+  s.techOff = [];
+}

@@ -938,3 +938,147 @@ input.seed {
 #compass .rot.r {
   right: -6px;
 }
+
+/* 研究 */
+#tech {
+  position: absolute;
+  top: 100px;
+  left: 252px;
+  width: 330px;
+  max-height: calc(100% - 110px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  z-index: 4;
+  backdrop-filter: blur(6px);
+}
+.tech-head {
+  text-align: left;
+  border: 0;
+  padding: 7px 12px;
+  cursor: pointer;
+  flex: none;
+  background: linear-gradient(
+    90deg,
+    rgba(154, 124, 255, 0.4) var(--p, 0%),
+    rgba(154, 124, 255, 0.12) var(--p, 0%)
+  );
+}
+.tech-head.idle {
+  color: var(--dim);
+}
+.tech-body {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 10px;
+  scrollbar-width: thin;
+}
+.tech-share {
+  display: block;
+  font-size: 12px;
+}
+.tech-share input {
+  width: 100%;
+}
+.tech-note,
+#tech .dim {
+  color: var(--dim);
+  font-size: 11px;
+}
+#tech h3 {
+  margin: 10px 2px 4px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--dim);
+  display: flex;
+  justify-content: space-between;
+}
+#tech .m {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+#tech button[data-tech] {
+  background: rgba(154, 124, 255, 0.18);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#tech button[data-tech]:hover:enabled {
+  background: rgba(154, 124, 255, 0.4);
+}
+#tech button[data-tech]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.tq {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 2px 8px;
+  align-items: center;
+  font-size: 12px;
+}
+.tq .gauge {
+  grid-column: 1 / -1;
+  height: 4px;
+}
+.tc {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 7px;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+.tc.locked {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  opacity: 0.6;
+}
+.tc .th,
+.tc .tr {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tc .tr {
+  justify-content: space-between;
+  margin-top: 3px;
+}
+.tc .th button {
+  margin-left: auto;
+}
+.tc .th .badge {
+  margin: 0;
+}
+.tc .tag {
+  font-size: 10px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+.tc .tl {
+  font-size: 11px;
+  color: #d4ccf0;
+  margin-top: 2px;
+}
+.tc .good {
+  color: var(--green);
+}
+.tc .bad {
+  color: var(--red);
+}
+.tc .warm {
+  color: var(--amber);
+}
+#tree {
+  background: #1a1230;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px;
+}
