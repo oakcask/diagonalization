@@ -8,6 +8,7 @@ import {
   condMet,
   nodeById,
   researchCost,
+  runState,
   type Stat,
   stat,
   type TechNode,
@@ -15,7 +16,8 @@ import {
   techUpkeep,
   treeOf,
 } from './core/tech';
-import { esc, fmtTime, tipText, withIcon } from './ui';
+import { esc, tipText, withIcon } from './html';
+import { fmtTime } from './ui';
 
 export interface TechHandlers {
   queue(id: string): void;
@@ -72,14 +74,6 @@ function effectLines(s: GameState, n: TechNode): string[] {
     const at = (x: number) => f(stat(s, e.stat, (m) => (m.id === n.id ? x : activeLevel(s, m))));
     return `${label} ${at(lv)}${full ? '' : ` → ${at(lv + 1)}`}`;
   });
-}
-
-// 維持費や切り替えのあるものの状態
-function runState(s: GameState, n: TechNode): 'stop' | 'off' | 'warm' | 'on' {
-  if (s.techStop?.includes(n.id)) return 'stop';
-  if (s.techOff?.includes(n.id)) return 'off';
-  if (n.upkeep && (s.techCharge?.[n.id] ?? 0) < (n.warmup ?? 0)) return 'warm';
-  return 'on';
 }
 
 const RUN_TEXT = {

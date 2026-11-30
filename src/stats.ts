@@ -1,0 +1,484 @@
+// 設備の状態の行と、その値がどう決まったかの内訳。詳細パネルとマップのツールチップが使う
+import { type Big, cmp, fmt, ZERO } from './core/big';
+import { type BType, DEFS, genRange, type PortDef } from './core/defs';
+import { portsOf } from './core/graph';
+import { describeLaw } from './core/law';
+import {
+  BALANCE,
+  type Building,
+  baseSupplyTerms,
+  bottleAtDock,
+  buildTerms,
+  type Derived,
+  type GameState,
+  gateTerms,
+  genEfficiency,
+  generatorTerms,
+  genRatedInput,
+  genUtilization,
+  iterRateTerms,
+  mindex,
+  readLimit,
+  speedTerms,
+  stalledUpstream,
+  upkeepOf,
+  upkeepTerms,
+  utilization,
+  wellRate,
+} from './core/sim';
+import {
+  idleNodes,
+  runState,
+  statTerms,
+  type Stat as TechStat,
+  techUpkeep,
+  upkeepNodes,
+} from './core/tech';
+import { evalTerms, type Term } from './core/terms';
+import { antimatter, esc, fmtPct, ICON, row, sig, withIcon } from './html';
+
+export interface Stat {
+  label: string;
+  value: string;
+  lines: string[]; // 内訳
+  port?: number;
+}
+
+type Tone = 'good' | 'bad' | '';
+
+function line(k: string, v: string, tone: Tone = ''): string {
+  return `<div class="tr sub ${tone}"><span>${k}</span><b>${v}</b></div>`;
+}
+const note = (text: string) => `<div class="tr sub note">${esc(text)}</div>`;
+const bad = (text: string) => `<span class="bad">${text}</span>`;
+
+// 内訳の行。値を変えない項は省く。cost なら大きくするほうを悪い色にする
+export function termLines(terms: Term[], opt: { cost?: boolean; pct?: boolean } = {}): string[] {
+  const num = (t: Term) => (t.pct || (opt.pct && t.op !== 'mul') ? fmtPct(t.value) : sig(t.value));
+  const tone = (up: boolean): Tone => (up === !opt.cost ? 'good' : 'bad');
+  return terms.flatMap((t, i) => {
+    if (t.op === 'base') return [line(esc(t.label), num(t))];
+    if (t.op === 'cap') {
+      const hit = evalTerms(terms.slice(0, i)) > t.value;
+      return [line(esc(t.label), `${num(t)}${hit ? ' で頭打ち' : ''}`, hit ? 'bad' : '')];
+    }
+    if (t.op === 'add') {
+      if (!t.value) return [];
+      return [line(esc(t.label), `${t.value > 0 ? '+' : ''}${num(t)}`, tone(t.value > 0))];
+    }
+    if (t.value === 1) return t.pct ? [line(esc(t.label), `×${num(t)}`)] : [];
+    return [line(esc(t.label), `×${num(t)}`, tone(t.value > 1))];
+  });
+}
+
+// 1行だけの内訳は値と同じなので出さない
+const unlessTrivial = (lines: string[]) => (lines.length > 1 ? lines : []);
+
+// 取得済みなのに効いていないテクノロジー
+function idleLines(s: GameState, st: TechStat): string[] {
+  return idleNodes(s, st).map((n) => {
+    const r = runState(s, n);
+    if (r === 'warm') {
+      const t = Math.floor(s.techCharge?.[n.id] ?? 0);
+      return line(esc(n.name), `起動中 ${t} / ${n.warmup}秒`, 'bad');
+    }
+    return line(esc(n.name), r === 'off' ? '反物質不足で停止中' : '手動で停止中', 'bad');
+  });
+}
+
+// 口の呼び名。向き（入力・出力）ごとに 1, 2 と番号を振り、1つしかなければ番号なし
+export function portLabel(ports: PortDef[], pi: number): string {
+  const p = ports[pi];
+  if (p.kind === 'b') return 'ドック';
+  const same = ports.filter((q) => q.io === p.io && q.kind !== 'b');
+  const io = p.io === 'in' ? '入力' : '出力';
+  return same.length > 1 ? `${io} ${same.indexOf(p) + 1}` : io;
+}
+// マップの三角と同じ形・色の印
+export const portMark = (p: PortDef) => `<span class="pm ${p.io} ${p.kind}"></span>`;
+
+// 対消滅炉の稼働率（定格までの割合）と効率（入力のうち定格に届くまでに使われる割合）
+export function generatorRates(gen: number, v: Big): [string, string][] {
+  const u = genUtilization(gen, v);
+  const e = genEfficiency(gen, v);
+  // 級が足りずに生成が 0 のときは、効率に意味がない
+  return [
+    ['稼働率', fmtPct(u)],
+    ['効率', u <= 0 ? '―' : e < 1e-4 ? '0.01% 未満' : fmtPct(e)],
+  ];
+}
+
+// 素通しになっている理由
+function stopReason(b: Building): string {
+  if (!b.built) return '建設中';
+  if (b.manualStop) return '手動停止';
+  if (b.autoStop) return '反物質不足';
+  return b.type === 'bottle' ? 'リアクターの部品' : 'ドックの瓶が使えない';
+}
+
+// ドックの状態
+function dockText(s: GameState, d: Derived, b: Building): string {
+  const k = d.docks.get(b.id);
+  const bt = k && s.bottles.find((x) => x.id === k.bottle.bottleId);
+  if (bt) {
+    const note = k.live ? '' : !b.built || !k.bottle.built ? '（建設中）' : '（瓶を停止中）';
+    return `瓶 #${bt.id} ${esc(describeLaw(bt.law))}${note}`;
+  }
+  return bad(bottleAtDock(s, b) ? '瓶は別のリアクターが使用中' : '瓶がない（素通し）');
+}
+
+// 瓶を使っているリアクター
+function dockedBy(s: GameState, d: Derived, b: Building): string | null {
+  for (const [id, k] of d.docks)
+    if (k.live && k.bottle.id === b.id) {
+      const r = s.buildings.find((x) => x.id === id);
+      return r ? `${DEFS[r.type].name}の部品（発電なし・素通し）` : null;
+    }
+  return null;
+}
+
+function stateStat(s: GameState, d: Derived, b: Building): Stat {
+  const through = portsOf(b.type, b.size).some((p) => p.io === 'out' && p.kind === 'm');
+  const pass = through ? '・素通し' : '';
+  const st = (value: string, lines: string[] = []) => ({ label: '状態', value, lines });
+  if (!b.built)
+    return st(`建設中 ${withIcon('a', `${b.progress.toFixed(0)} / ${b.cost.toFixed(0)}`)}`);
+  if (b.manualStop) return st(`手動停止${pass}`);
+  if (!b.autoStop) return st('<span class="good">稼働中</span>');
+  return st(bad(`自動停止（反物質不足${pass}）`), [
+    line('今の供給', antimatter(d.supply)),
+    line('再開に要る供給', antimatter((d.demand + upkeepOf(s, b, d.docks)) / 0.98), 'bad'),
+  ]);
+}
+
+// 稼働率の測り方。lo で 0%、hi で 100%
+function scaleLines(label: string, v: Big, lo: Big, hi: Big): string[] {
+  const low = cmp(v, hi) < 0;
+  return [
+    line(label, withIcon('m', esc(fmt(v))), low ? 'bad' : ''),
+    line('0% になる値', withIcon('m', esc(fmt(lo)))),
+    line('100% になる値', withIcon('m', esc(fmt(hi)))),
+    note('間は桁数や塔の高さなどの級で測る'),
+  ];
+}
+
+function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
+  const [lo, hi] = genRange(s.gen);
+  if (b.type === 'gate') {
+    const u = utilization(s.gen, d.gateProbe);
+    const ref = `入力 ${BALANCE.gateRefInput} に対する回路の出力`;
+    return [
+      {
+        label: '反物質生成',
+        value: antimatter(d.breakdown.gate),
+        lines: termLines(gateTerms(s, u)),
+      },
+      {
+        label: '稼働率',
+        value: fmtPct(u),
+        lines: [
+          ...(d.linked ? [] : [line('特異点との配線', 'つながっていない', 'bad')]),
+          ...scaleLines(ref, d.gateProbe, lo, hi),
+        ],
+      },
+    ];
+  }
+  const gp = d.genPower.get(b.id);
+  if (gp == null) return [];
+  const out: Stat = { label: '反物質生成', value: antimatter(gp), lines: [] };
+  if (b.type === 'generator') {
+    const v = d.values.ins[ni][0];
+    const rated = genRatedInput(s.gen);
+    out.lines = termLines(generatorTerms(s, genUtilization(s.gen, v)));
+    const [util, eff] = generatorRates(s.gen, v);
+    const over = cmp(v, rated) > 0;
+    return [
+      out,
+      { label: util[0], value: util[1], lines: scaleLines('入力', v, lo, rated) },
+      {
+        label: eff[0],
+        value: eff[1],
+        lines: over ? [line('定格を超えた入力は捨てられる', '', 'bad')] : [],
+      },
+    ];
+  }
+  // 瓶の生成は、詰めたときの工場で決まる
+  out.lines = termLines([
+    { label: '詰めたときの工場の生成', op: 'base', value: gp / BALANCE.bottlePower },
+    { label: '瓶', op: 'mul', value: BALANCE.bottlePower, pct: true },
+  ]);
+  return [out];
+}
+
+function upkeepStat(s: GameState, d: Derived, b: Building): Stat {
+  const terms = upkeepTerms(s, b, d.docks);
+  const lines =
+    b.type === 'bottle'
+      ? termLines(
+          [
+            {
+              label: '詰めたときの工場の維持費',
+              op: 'base',
+              value: b.upkeep / BALANCE.bottleUpkeep,
+            },
+            { label: '瓶', op: 'mul', value: BALANCE.bottleUpkeep, pct: true },
+            ...terms.slice(1),
+          ],
+          { cost: true },
+        )
+      : termLines(terms, { cost: true });
+  return { label: '維持費', value: antimatter(evalTerms(terms)), lines: unlessTrivial(lines) };
+}
+
+function readLimitStat(s: GameState, out: Big): Stat | null {
+  const limit = readLimit(s);
+  if (!limit) return null;
+  const klass = statTerms(s, 'readClass');
+  const tower = evalTerms(klass) >= 2;
+  const full = cmp(out, limit) >= 0;
+  return {
+    label: '読み取りの上限',
+    value: `${withIcon('r', esc(fmt(limit)))}${full ? ` ${bad('達している')}` : ''}`,
+    lines: [
+      line('読める級', sig(evalTerms(klass))),
+      ...unlessTrivial(termLines(klass)),
+      ...idleLines(s, 'readClass'),
+      ...(tower
+        ? []
+        : [
+            note('級 1 の上限は 10 の「桁」乗'),
+            line('桁', sig(evalTerms(statTerms(s, 'readDigits')))),
+            ...unlessTrivial(termLines(statTerms(s, 'readDigits'))),
+            ...idleLines(s, 'readDigits'),
+          ]),
+    ],
+  };
+}
+
+// 設備ごとの働き（倍率・回数など）
+function workStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
+  const stats: Stat[] = [];
+  const add = (label: string, value: string, lines: string[] = []) =>
+    stats.push({ label, value, lines });
+  const nd = d.graph.nodes[ni];
+  const ins = d.values.ins[ni];
+  const outs = d.values.outs[ni];
+  const bt = nd.bottleId != null ? s.bottles.find((q) => q.id === nd.bottleId) : null;
+  if (b.type === 'well')
+    add('湧き出し', withIcon('m', `+${d.linked ? wellRate(s) : 0} /秒`), [
+      line(`第${s.gen}世代`, String(wellRate(s))),
+      ...(d.linked ? [] : [line('具現化装置まで配線が途切れている', '×0', 'bad')]),
+    ]);
+  if (b.type === 'bigx' || b.type === 'smallx') {
+    const terms = statTerms(s, 'xfactor');
+    add(
+      '倍率',
+      nd.active ? `×${sig(evalTerms(terms))}` : bad('×1'),
+      nd.active ? unlessTrivial(termLines(terms)) : [line('停止中', '素通し', 'bad')],
+    );
+  }
+  if (bt && b.type === 'bottle') add('増え方', esc(describeLaw(bt.law)));
+  const user = dockedBy(s, d, b);
+  if (user) add('ドック', user);
+  if (b.type === 'splitter' && !nd.active) add('分配比', bad('出力 1 へ 100%（素通し）'));
+  else if (b.type === 'splitter')
+    add(
+      '分配比',
+      `出力 1 ${Math.round(b.ratio * 100)}% / 出力 2 ${Math.round((1 - b.ratio) * 100)}%`,
+    );
+  if (b.type === 'iterator' && nd.rotWired)
+    add('回数', `入力 2 ${withIcon('r', esc(fmt(ins[2])))}`);
+  else if (b.type === 'iterator') {
+    add('回数（時間）', withIcon('r', b.count.toFixed(1)));
+    const rate = iterRateTerms(s, d.speed);
+    const turning = nd.active && nd.bottleId != null;
+    add('回る速さ', withIcon('r', `+${turning ? sig(evalTerms(rate)) : 0} /秒`), [
+      ...unlessTrivial(termLines(rate)),
+      ...idleLines(s, 'iterRate'),
+      ...(turning ? [] : [line(stopReason(b), '×0', 'bad')]),
+    ]);
+  }
+  if (b.type === 'diag')
+    add('段上げ m', nd.rotWired ? withIcon('r', esc(fmt(ins[2]))) : '未接続（瓶を1回だけ適用）');
+  if (nd.cap != null && nd.active && bt) {
+    const hit = mindex(outs[1]) >= nd.cap - 1e-6;
+    const [lo, hi] = genRange(s.gen);
+    add('出力の上限', hit ? bad('達している') : '余裕あり', [
+      ...termLines(statTerms(s, 'readCap'), { pct: true }),
+      line('0% の値', withIcon('m', esc(fmt(lo)))),
+      line('100% の値', withIcon('m', esc(fmt(hi)))),
+      note('カウントで回した出力は、世代の範囲のこの割合まで'),
+    ]);
+  }
+  if (b.type === 'burner' || b.type === 'digitcopy') {
+    const st = readLimitStat(s, outs[b.type === 'burner' ? 1 : 2]);
+    if (st) stats.push(st);
+  }
+  if (b.type === 'accel') {
+    const mine = d.accelAdd.get(b.id) ?? 0;
+    add('速さへの上乗せ', nd.active ? `+${sig(mine)}` : bad('+0'), [
+      line('カウント', withIcon('r', esc(fmt(ins[0])))),
+      note('log₁₀(1 + カウント)'),
+    ]);
+    const terms = speedTerms(s, d.accelAdd);
+    const caps = statTerms(s, 'accelCap');
+    add('時間の速さ', `×${sig(d.speed)}`, [
+      ...termLines(terms),
+      ...(caps.length > 1 ? [line('上限の内訳', ''), ...termLines(caps)] : []),
+    ]);
+  }
+  return stats;
+}
+
+// 出力の計算式
+function outputLines(s: GameState, d: Derived, b: Building, ni: number, pi: number): string[] {
+  const nd = d.graph.nodes[ni];
+  const ins = d.values.ins[ni];
+  const m = (v: Big) => withIcon('m', esc(fmt(v)));
+  const r = (v: Big) => withIcon('r', esc(fmt(v)));
+  if (b.type === 'well') {
+    const used = d.graph.edges.filter((e) => e.from === ni).length;
+    return used > 1
+      ? [line('累計', m({ ...ZERO, h: s.wellCount })), line('口で等分', `÷${used}`)]
+      : [];
+  }
+  if (d.graph.cyclic[ni]) return [line('閉路の中にあるため流れない', '', 'bad')];
+  if (!nd.active) return pi === 1 ? [line('素通し', m(ins[0]), 'bad')] : [];
+  const law = s.bottles.find((q) => q.id === nd.bottleId)?.law;
+  switch (b.type) {
+    case 'merge':
+      return [line('入力 1', m(ins[0])), line('入力 2', `+ ${m(ins[1])}`)];
+    case 'bigx':
+    case 'smallx':
+      return [
+        line('入力', m(ins[0])),
+        line('倍率', `×${sig(evalTerms(statTerms(s, 'xfactor')))}`, 'good'),
+      ];
+    case 'splitter':
+      return [
+        line('入力', m(ins[0])),
+        line('分配比', `×${Math.round((pi === 1 ? b.ratio : 1 - b.ratio) * 100)}%`, 'bad'),
+      ];
+    case 'iterator':
+    case 'diag':
+    case 'bottle': {
+      if (!law) return [line('瓶がない', '素通し', 'bad')];
+      const lines = [line('入力 x', m(ins[0])), line('f = 瓶の増え方', esc(describeLaw(law)))];
+      if (b.type === 'iterator') {
+        const n = nd.rotWired ? r(ins[2]) : withIcon('r', nd.count.toFixed(1));
+        lines.push(line('fⁿ(x) の n', n));
+      } else if (b.type === 'diag' && nd.rotWired) lines.push(line('f を段上げする m', r(ins[2])));
+      else lines.push(line('f(x)', '1回適用'));
+      return lines;
+    }
+    case 'burner':
+    case 'digitcopy': {
+      if (portsOf(b.type, b.size)[pi].kind === 'm') return [line('入力のまま', m(ins[0]))];
+      const limit = readLimit(s);
+      const hit = limit && cmp(d.values.outs[ni][pi], limit) >= 0;
+      return [
+        line('log₁₀ 入力', m(ins[0])),
+        ...(hit ? [line('読み取りの上限', `${r(limit)} で頭打ち`, 'bad')] : []),
+      ];
+    }
+    default:
+      return [];
+  }
+}
+
+export function facilityStats(s: GameState, d: Derived, b: Building): Stat[] {
+  const ni = d.nodeIds.indexOf(b.id);
+  const stats = [stateStat(s, d, b)];
+  if (!DEFS[b.type].fixed) stats.push(upkeepStat(s, d, b));
+  if (ni < 0) return stats;
+  stats.push(...powerStats(s, d, b, ni), ...workStats(s, d, b, ni));
+  const stalled = stalledUpstream(s, d, b.id);
+  if (stalled.length)
+    stats.push({
+      label: '上流の素通し',
+      value: bad(`${stalled.length}台`),
+      lines: [...new Set(stalled.map((x) => `${x.type}:${stopReason(x)}`))].map((k) => {
+        const same = stalled.filter((x) => `${x.type}:${stopReason(x)}` === k);
+        const x = same[0];
+        return line(`${DEFS[x.type].name} ${same.length}台`, stopReason(x), 'bad');
+      }),
+    });
+  const ports = portsOf(b.type, b.size);
+  ports.forEach((p, pi) => {
+    if (p.kind === 'b') {
+      const value = dockText(s, d, b);
+      stats.push({ label: `${portMark(p)}${portLabel(ports, pi)}`, value, lines: [], port: pi });
+      return;
+    }
+    const v = p.io === 'in' ? d.values.ins[ni][pi] : d.values.outs[ni][pi];
+    const conn = d.connected.get(`${b.id}:${pi}`);
+    stats.push({
+      label: `${portMark(p)}${portLabel(ports, pi)}（${p.kind === 'm' ? '物質' : 'カウント'}）`,
+      value: conn ? withIcon(p.kind, esc(fmt(v))) : '<span class="dim">未接続</span>',
+      lines: p.io === 'out' && conn ? outputLines(s, d, b, ni, pi) : [],
+      port: pi,
+    });
+  });
+  return stats;
+}
+
+// 内訳つきのツールチップ（詳細パネルの行に付ける）
+export function statTip(st: Stat): string {
+  return `<div class="tn">${st.label}</div>${row('今の値', st.value)}${st.lines.join('')}`;
+}
+
+// 建設パレット：次の1台の建設費の内訳
+export function buildCostLines(s: GameState, type: BType, bottleId: number | null): string {
+  const terms = buildTerms(s, type, bottleId);
+  const lines = unlessTrivial([
+    ...termLines(terms, { cost: true }),
+    ...(terms[terms.length - 1].value === 1
+      ? []
+      : statTerms(s, 'copyGrowth')
+          .slice(1)
+          .map((t) => line(`（${esc(t.label)}）`, '値上がりを抑えている', 'good'))),
+  ]);
+  return lines.length
+    ? row('建設費', withIcon('a', evalTerms(terms).toFixed(1))) + lines.join('')
+    : '';
+}
+
+// 上部バー：供給と維持費の内訳
+export function powerTip(s: GameState, d: Derived): string {
+  const bd = d.breakdown;
+  const u = utilization(s.gen, d.gateProbe);
+  const gens = [...d.genPower.keys()].filter(
+    (id) => s.buildings.find((b) => b.id === id)?.type === 'generator',
+  );
+  const genFull = evalTerms(generatorTerms(s, 1)) * gens.length;
+  const bottles = d.genPower.size - gens.length;
+  const supply = [
+    row('基本供給', bd.base.toFixed(1)),
+    ...unlessTrivial(termLines(baseSupplyTerms(s))),
+    row(`マイルストーン ${s.milestones.length}個`, `+${bd.milestones.toFixed(1)}`),
+    row('具現化装置', `+${bd.gate.toFixed(1)}`),
+    ...termLines(gateTerms(s, u)),
+  ];
+  if (gens.length)
+    supply.push(
+      row(`対消滅炉 ${gens.length}台`, `+${bd.generators.toFixed(1)}`),
+      line('平均の稼働率', fmtPct(bd.generators / genFull), bd.generators < genFull ? 'bad' : ''),
+    );
+  if (bottles) supply.push(row(`封印宇宙 ${bottles}台`, `+${bd.bottles.toFixed(1)}`));
+  const demand: string[] = [];
+  let stopped = 0;
+  const byType = new Map<BType, { n: number; u: number }>();
+  for (const b of s.buildings) {
+    if (b.autoStop) stopped++;
+    if (!b.built || b.manualStop || b.autoStop || DEFS[b.type].fixed) continue;
+    const e = byType.get(b.type) ?? { n: 0, u: 0 };
+    byType.set(b.type, { n: e.n + 1, u: e.u + upkeepOf(s, b, d.docks) });
+  }
+  for (const [t, e] of byType) demand.push(row(`${DEFS[t].name} ${e.n}台`, e.u.toFixed(1)));
+  for (const n of upkeepNodes(s))
+    if (!s.techOff?.includes(n.id)) demand.push(row(esc(n.name), techUpkeep(s, n).toFixed(1)));
+  const off = upkeepNodes(s).filter((n) => s.techOff?.includes(n.id));
+  for (const n of off) demand.push(line(esc(n.name), '反物質不足で停止中', 'bad'));
+  if (stopped) demand.push(line(`設備 ${stopped}台`, '反物質不足で停止中', 'bad'));
+  return `<div class="tn">${ICON.a} 供給 ${d.supply.toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.demand.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}`;
+}

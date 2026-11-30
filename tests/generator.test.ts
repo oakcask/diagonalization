@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mulNum, num, ZERO } from '../src/core/big';
 import { GENS, namedById } from '../src/core/defs';
 import { genEfficiency, genRatedInput, genUtilization } from '../src/core/sim';
-import { generatorRates } from '../src/ui';
+import { generatorRates } from '../src/stats';
 
 describe('対消滅炉の稼働率と効率', () => {
   it('genRatedInput でちょうど定格に達する', () => {

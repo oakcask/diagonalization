@@ -52,12 +52,15 @@ import {
   nodeById,
   researchCost,
   stat,
+  statFactors,
+  statTerms,
   type TechTree,
   techLevel,
   techUpkeep,
   treeOf,
   upkeepNodes,
 } from './tech';
+import { evalTerms, type Term } from './terms';
 
 export interface Building extends BuildingLike {
   id: number;
@@ -164,6 +167,8 @@ export interface Derived {
   netOf: Map<string, number>;
   connected: Map<string, boolean>; // "bid:port" -> つながっているか
   genPower: Map<number, number>;
+  gateProbe: Big; // 回路に基準の値を入れたときの出力（具現化装置の稼働率を決める）
+  accelAdd: Map<number, number>; // 時間圧縮機ごとの、時間の速さへの上乗せ
   pipeEnds: Map<string, HexDir[]>;
   routes: Map<string, Hex[]>;
   docks: Map<number, Dock>; // リアクターの id -> ドックの瓶
@@ -198,16 +203,52 @@ export function readLimit(s: GameState): Big | undefined {
   return Number.isFinite(digits) ? pow10(num(digits)) : pow10(num(10));
 }
 
-export function baseSupply(s: GameState): number {
-  return 10 + 4 * (s.gen - 1) + stat(s, 'baseSupply');
+export function baseSupplyTerms(s: GameState): Term[] {
+  return [
+    { label: '基本', op: 'base', value: 10 },
+    { label: `第${s.gen}世代`, op: 'add', value: 4 * (s.gen - 1) },
+    ...statFactors(s, 'baseSupply', 'add'),
+  ];
 }
 
-export function ratedGate(s: GameState): number {
-  return 6 * 1.6 ** (s.gen - 1) * stat(s, 'ratedGate');
+function ratedTerms(s: GameState, base: number, st: 'ratedGate' | 'ratedGenerator'): Term[] {
+  return [
+    { label: '基本の定格', op: 'base', value: base },
+    { label: `第${s.gen}世代`, op: 'mul', value: 1.6 ** (s.gen - 1) },
+    ...statFactors(s, st, 'mul'),
+  ];
 }
 
-export function ratedGenerator(s: GameState): number {
-  return 9 * 1.6 ** (s.gen - 1) * stat(s, 'ratedGenerator');
+// 稼働率 u のときの生成
+export function gateTerms(s: GameState, u: number): Term[] {
+  return [...ratedTerms(s, 6, 'ratedGate'), { label: '稼働率', op: 'mul', value: u, pct: true }];
+}
+
+export function generatorTerms(s: GameState, u: number): Term[] {
+  return [
+    ...ratedTerms(s, 9, 'ratedGenerator'),
+    { label: '稼働率', op: 'mul', value: u, pct: true },
+  ];
+}
+
+// 時間圧縮機による時間の速さ
+export function speedTerms(s: GameState, accelAdd: Map<number, number>): Term[] {
+  return [
+    { label: '基本', op: 'base', value: 1 },
+    ...[...accelAdd.values()].map(
+      (value, i, all): Term => ({
+        label: all.length > 1 ? `${DEFS.accel.name} ${i + 1}台目` : DEFS.accel.name,
+        op: 'add',
+        value,
+      }),
+    ),
+    { label: '上限', op: 'cap', value: accelCap(s) },
+  ];
+}
+
+// 時間で回る再帰的リアクターの、毎秒の回数
+export function iterRateTerms(s: GameState, speed: number): Term[] {
+  return [...statTerms(s, 'iterRate'), { label: '時間の速さ', op: 'mul', value: speed }];
 }
 
 // 名前のある数の並びを目盛りにした尺度。i 番目の数で i になる。
@@ -436,20 +477,26 @@ export function costOf(
   type: BType,
   bottleId: number | null,
 ): { build: number; upkeep: number } {
-  let build = DEFS[type].build;
   let upkeep = DEFS[type].upkeep;
-  if (type === 'bottle') {
-    const bt = s.bottles.find((b) => b.id === bottleId);
-    build = bt?.build ?? 0;
-    upkeep = bt?.upkeep ?? 0;
-  }
+  if (type === 'bottle') upkeep = s.bottles.find((b) => b.id === bottleId)?.upkeep ?? 0;
+  else upkeep *= stat(s, 'costGen') ** (s.gen - 1);
+  return { build: evalTerms(buildTerms(s, type, bottleId)), upkeep };
+}
+
+// 次の1台の建設費
+export function buildTerms(s: GameState, type: BType, bottleId: number | null): Term[] {
+  const bottleBuild = s.bottles.find((b) => b.id === bottleId)?.build ?? 0;
+  const base = type === 'bottle' ? bottleBuild : DEFS[type].build;
+  const terms: Term[] = [{ label: '基本の建設費', op: 'base', value: base }];
+  if (type !== 'bottle')
+    terms.push({
+      label: `第${s.gen}世代`,
+      op: 'mul',
+      value: stat(s, 'costGen') ** (s.gen - 1),
+    });
   const n = countOf(s, type);
-  if (type !== 'bottle') {
-    const k = stat(s, 'costGen') ** (s.gen - 1);
-    build *= k;
-    upkeep *= k;
-  }
-  return { build: build * (1 + stat(s, 'copyGrowth')) ** n, upkeep };
+  terms.push({ label: `設置済み ${n}台`, op: 'mul', value: (1 + stat(s, 'copyGrowth')) ** n });
+  return terms;
 }
 
 export interface Dock {
@@ -485,13 +532,31 @@ function liveBottles(docks: Map<number, Dock>): Set<number> {
   return new Set([...docks.values()].filter((k) => k.live).map((k) => k.bottle.id));
 }
 
-// 挿した瓶の維持費は、瓶ではなくリアクターが払う
 export function upkeepOf(s: GameState, b: Building, docks = docksOf(s)): number {
-  if (b.type === 'bottle' && liveBottles(docks).has(b.id)) return 0;
-  let u = b.upkeep;
-  if (b.type === 'iterator') u *= stat(s, 'iterUpkeep');
+  return evalTerms(upkeepTerms(s, b, docks));
+}
+
+// 挿した瓶の維持費は、瓶ではなくリアクターが払う
+export function upkeepTerms(s: GameState, b: Building, docks = docksOf(s)): Term[] {
+  const terms: Term[] = [{ label: '基本の維持費', op: 'base', value: b.upkeep }];
+  if (b.type === 'bottle' && liveBottles(docks).has(b.id))
+    terms.push({ label: 'リアクターが払う', op: 'mul', value: 0 });
+  if (b.type === 'iterator') terms.push(...statFactors(s, 'iterUpkeep', 'mul'));
   const k = docks.get(b.id);
-  return k?.live ? u + k.bottle.upkeep : u;
+  if (k?.live) terms.push({ label: `瓶 #${k.bottle.bottleId}`, op: 'add', value: k.bottle.upkeep });
+  return terms;
+}
+
+// 上流（出力がここに流れ込む設備）のうち、素通しになっているもの（停止中、ドックの部品、瓶のないリアクター）
+export function stalledUpstream(s: GameState, d: Derived, id: number): Building[] {
+  const seen = new Set([d.nodeIds.indexOf(id)]);
+  for (const v of seen) for (const e of d.graph.edges) if (e.to === v) seen.add(e.from);
+  return s.buildings.filter((b) => {
+    const i = d.nodeIds.indexOf(b.id);
+    if (b.id === id || DEFS[b.type].fixed || !seen.has(i)) return false;
+    const nd = d.graph.nodes[i];
+    return !nd.active || ((b.type === 'iterator' || b.type === 'diag') && nd.bottleId == null);
+  });
 }
 
 export function canPlace(
@@ -883,13 +948,13 @@ export function derive(s: GameState): Derived {
   const byId = new Map(s.buildings.map((b) => [b.id, b]));
   let genP = 0;
   let bottleP = 0;
-  let accelSum = 0;
+  const accelAdd = new Map<number, number>();
   const genPower = new Map<number, number>();
   const docked = liveBottles(topo.docks);
   topo.graph.nodes.forEach((nd, i) => {
     const b = byId.get(topo.nodeIds[i])!;
     if (nd.type === 'generator' && b.built && !b.manualStop) {
-      const p = ratedGenerator(s) * genUtilization(s.gen, values.ins[i][0]);
+      const p = evalTerms(generatorTerms(s, genUtilization(s.gen, values.ins[i][0])));
       genPower.set(b.id, p);
       genP += p;
     }
@@ -902,13 +967,13 @@ export function derive(s: GameState): Derived {
     }
     if (nd.type === 'accel' && nd.active) {
       const r = values.ins[i][0];
-      accelSum += isPlain(r) ? Math.log10(1 + Math.max(0, r.h)) : 1e9;
+      accelAdd.set(b.id, isPlain(r) ? Math.log10(1 + Math.max(0, r.h)) : 1e9);
     }
   });
   // 具現化装置の生成は、回路を基準の入力で評価した出力で決まる（特異点の累計には左右されない）
-  const gateP =
-    ratedGate(s) * utilization(s.gen, evalGraph(topo.graph, num(BALANCE.gateRefInput), ctx).gate);
-  const base = baseSupply(s);
+  const gateProbe = evalGraph(topo.graph, num(BALANCE.gateRefInput), ctx).gate;
+  const gateP = evalTerms(gateTerms(s, utilization(s.gen, gateProbe)));
+  const base = evalTerms(baseSupplyTerms(s));
   const ms = s.milestones.length * BALANCE.milestoneSupply;
   const supply = base + ms + gateP + genP + bottleP;
   let demand = 0;
@@ -942,11 +1007,13 @@ export function derive(s: GameState): Derived {
     deficit,
     warnProjected: projected > supply + 1e-9 && projected > demand,
     projectedDemand: projected,
-    speed: Math.min(accelCap(s), 1 + accelSum),
+    speed: evalTerms(speedTerms(s, accelAdd)),
     badNets: topo.badNets,
     netOf: topo.netOf,
     connected: topo.connected,
     genPower,
+    gateProbe,
+    accelAdd,
     pipeEnds: topo.pipeEnds,
     routes: topo.routes,
     docks: topo.docks,
@@ -965,7 +1032,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     d.graph.nodes.forEach((nd, i) => {
       if (nd.type === 'iterator' && nd.active && nd.bottleId != null && !nd.rotWired) {
         const b = s.buildings.find((x) => x.id === d.nodeIds[i])!;
-        b.count += iterRate(s) * d.speed * dt;
+        b.count += evalTerms(iterRateTerms(s, d.speed)) * dt;
       }
     });
   // 反物質：不足なら新しいものから自動停止、余裕ができたら古いものから再開

@@ -816,7 +816,7 @@ input.seed {
   z-index: 8;
   pointer-events: none;
   min-width: 170px;
-  max-width: 300px;
+  max-width: 330px;
   background: rgba(14, 10, 26, 0.94);
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -869,6 +869,45 @@ input.seed {
   font-weight: 400;
   text-align: right;
   word-break: break-all;
+}
+
+/* 値の内訳 */
+#tooltip .tr.sub {
+  padding: 0 0 0 10px;
+  font-size: 11px;
+}
+#tooltip .tr.sub span {
+  white-space: normal;
+}
+#tooltip .tr.sub.good b {
+  color: var(--green);
+}
+#tooltip .tr.sub.bad b,
+#tooltip .tr.sub.bad span:has(+ b:empty) {
+  color: var(--red);
+}
+#tooltip .tr.note {
+  color: var(--dim);
+  font-size: 10px;
+}
+#tooltip .tr b .good,
+#inspector .good {
+  color: var(--green);
+}
+#tooltip .tr b .bad,
+#inspector .bad {
+  color: var(--red);
+}
+#tooltip .tr b .dim,
+#inspector .dim {
+  color: var(--dim);
+}
+#inspector .row.has-tip {
+  cursor: help;
+}
+#inspector .row.has-tip .v {
+  text-decoration: underline dotted var(--dim);
+  text-underline-offset: 3px;
 }
 
 /* コンパス：カメラの向きに合わせて回る */
