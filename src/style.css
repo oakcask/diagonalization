@@ -91,8 +91,7 @@ button {
   width: 300px;
 }
 .tb.matter {
-  flex: 1;
-  min-width: 220px;
+  flex: 1 1 200px;
 }
 .tb.matter .val {
   font-size: 17px;
@@ -100,7 +99,8 @@ button {
   text-shadow: 0 0 10px rgba(255, 179, 71, 0.5);
 }
 .tb.goal {
-  width: 330px;
+  flex: 3 1 370px;
+  max-width: 560px;
 }
 .tb .goal-head {
   display: flex;
@@ -137,7 +137,8 @@ button {
 #milestones {
   position: fixed;
   z-index: 7;
-  width: 400px;
+  width: 560px;
+  max-width: calc(100% - 20px);
   max-height: calc(100% - 120px);
   display: flex;
   flex-direction: column;
@@ -194,7 +195,7 @@ button {
   font-size: 11px;
   color: var(--text);
   text-align: right;
-  max-width: 170px;
+  max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -216,7 +217,16 @@ button {
   color: #fff;
 }
 .tb .prog-num {
+  display: flex;
+  gap: 4px;
+  letter-spacing: 0.04em;
   white-space: nowrap;
+}
+.tb .prog-num .now {
+  flex: none;
+}
+.tb .prog-num .wait {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
