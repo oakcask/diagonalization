@@ -49,8 +49,14 @@ export interface TechNode {
   name: string;
   via: 'research' | 'auto' | 'choice';
   requires: Cond[];
-  // n 段目（0 から）の値段。linear: base·(n+1)、exp: base·rho^n。genScale があれば ×genScale^(世代−1)
-  cost?: { base: number; growth: 'linear' | 'exp'; rho?: number; genScale?: number };
+  // n 段目（0 から）の値段。linear: base·(n+1)、exp: base·rho^n。genScale があれば ×genScale^(世代−genFrom)、genFrom は省略時 1
+  cost?: {
+    base: number;
+    growth: 'linear' | 'exp';
+    rho?: number;
+    genScale?: number;
+    genFrom?: number;
+  };
   max?: number; // 省略時は無限
   scope: 'gen' | 'permanent';
   // 効いている間の維持費（1段あたり）。払えなくなると止まり、起動からやり直す
@@ -278,12 +284,25 @@ export function available(s: TechState, n: TechNode): boolean {
   return techLevel(s, n.id) < (n.max ?? Infinity) && n.requires.every((c) => condMet(s, c));
 }
 
+// もう建てられるか、この世代で研究すれば建てられる
+export function obtainable(s: TechState, type: BType): boolean {
+  return (
+    s.unlocked.includes(type) ||
+    treeOf(s).nodes.some(
+      (n) =>
+        n.via === 'research' &&
+        available(s, n) &&
+        n.effects.some((e) => e.kind === 'unlock' && e.type === type),
+    )
+  );
+}
+
 // ahead は、この前に列に並んでいる同じ研究の数
 export function researchCost(s: TechState, n: TechNode, ahead = 0): number {
   if (!n.cost) return 0;
   const lv = techLevel(s, n.id) + ahead;
-  const { base, growth, rho = 1, genScale = 1 } = n.cost;
-  return base * (growth === 'linear' ? lv + 1 : rho ** lv) * genScale ** (s.gen - 1);
+  const { base, growth, rho = 1, genScale = 1, genFrom = 1 } = n.cost;
+  return base * (growth === 'linear' ? lv + 1 : rho ** lv) * genScale ** (s.gen - genFrom);
 }
 
 // 効果のうち、その場で起きるもの（施設の解放）
@@ -305,9 +324,12 @@ export function grantAuto(s: TechState): TechNode[] {
   return got;
 }
 
-// アセンションで、今の世代だけのテクノロジーを失う
+// アセンションで、今の世代だけのテクノロジーと、それで建てられた施設を失う
 export function expireGenTech(s: TechState) {
-  for (const n of treeOf(s).nodes) if (n.scope === 'gen' && s.tech) delete s.tech[n.id];
+  const tree = treeOf(s);
+  for (const n of tree.nodes) if (n.scope === 'gen' && s.tech) delete s.tech[n.id];
+  s.unlocked = [...tree.start];
+  for (const n of tree.nodes) if (techLevel(s, n.id)) applyUnlocks(s, n);
   s.techCharge = {}; // 起動は世代ごとにやり直し
   s.techOff = [];
 }

@@ -1,7 +1,8 @@
 import { chromium } from 'playwright';
 
 // HUD のツールチップ（data-tip）の表示を確かめる
-const [url = 'http://localhost:5179/?seed=3&autostart=1', out = '.'] = process.argv.slice(2);
+const [url = 'http://localhost:5179/?seed=3&autostart=1&tree=legacy', out = '.'] =
+  process.argv.slice(2);
 const browser = await chromium.launch({
   args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });

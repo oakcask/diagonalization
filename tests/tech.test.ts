@@ -57,11 +57,18 @@ describe('テクノロジーツリー', () => {
     for (const t of TREES)
       if (t.id !== LEGACY.id)
         expect(
-          t.nodes.filter((n) => n.via !== 'research').map((n) => n.id),
+          [...t.start, ...t.nodes.filter((n) => n.via !== 'research').map((n) => n.id)],
           t.id,
         ).toEqual([]);
     const s = newGame(1, DEFAULT_TREE);
+    expect(s.unlocked).toEqual([]);
     expect(queueResearch(s, 'unlock-iterator')).toBe(false); // アセンション前
+    // 基本の施設は、何も建てなくても基本供給だけで研究できる
+    for (const t of ['bigx', 'splitter', 'generator', 'merge', 'smallx'] as const) {
+      expect(queueResearch(s, `unlock-${t}`), t).toBe(true);
+      for (let i = 0; i < 60; i++) step(s, 0.25);
+      expect(s.unlocked).toContain(t);
+    }
     s.gen = MAX_GEN - 1;
     ascend(s);
     expect(s.pendingChoice).toBeNull();
@@ -72,15 +79,42 @@ describe('テクノロジーツリー', () => {
     expect(queueResearch(s, 'unlock-fullcopy')).toBe(false); // 階数的複製器が先
     for (const type of [...types, 'digitcopy'])
       expect(queueResearch(s, `unlock-${type}`), type).toBe(true);
-    for (let i = 0; i < 4000; i++) step(s, 0.25);
+    for (let i = 0; i < 8000; i++) step(s, 0.25); // 供給 34/秒で待つ
     expect(queueResearch(s, 'unlock-fullcopy')).toBe(true);
     for (let i = 0; i < 4000; i++) step(s, 0.25);
     for (const type of [...types, 'digitcopy', 'fullcopy'] as const)
       expect(s.unlocked).toContain(type);
   });
+  it('施設はアセンションで失い、研究し直す。詰め直しでは失わない', () => {
+    const s = newGame(1, DEFAULT_TREE);
+    s.gen = 2;
+    for (const t of ['bigx', 'iterator']) {
+      queueResearch(s, `unlock-${t}`);
+      for (let i = 0; i < 400; i++) step(s, 0.25);
+    }
+    expect(s.unlocked).toEqual(['bigx', 'iterator']);
+    ascend(s, true);
+    expect(s.unlocked).toEqual(['bigx', 'iterator']);
+    s.tech = { ...s.tech, tower: 1 };
+    ascend(s);
+    expect(s.unlocked).toEqual([]);
+    expect(s.tech).toEqual({ tower: 1 }); // 永続は残る
+    const iter = DEFAULT_TREE.nodes.find((n) => n.id === 'unlock-iterator') as TechNode;
+    expect(researchCost(s, iter)).toBeCloseTo(600 * 1.6);
+    expect(queueResearch(s, 'unlock-iterator')).toBe(true);
+    // legacy は失わない
+    const l = newGame(1);
+    l.gen = 2;
+    step(l, 0.25);
+    const had = [...l.unlocked];
+    ascend(l);
+    expect(l.unlocked).toEqual(expect.arrayContaining(had));
+  });
   it('余剰反物質で研究が進み、値段が上がる', () => {
     const s = newGame(1, V1);
     const teeth = V1.nodes.find((n) => n.id === 'teeth') as TechNode;
+    expect(startResearch(s, 'teeth')).toBe(false); // 倍積エンジンが先
+    s.tech = { 'unlock-bigx': 1 };
     expect(researchCost(s, teeth)).toBe(30);
     expect(startResearch(s, 'teeth')).toBe(true);
     expect(startResearch(s, 'teeth')).toBe(false); // 研究中
@@ -125,6 +159,7 @@ describe('テクノロジーツリー', () => {
   });
   it('同じ研究を続けて並べると高くなり、外すと戻る', () => {
     const s = newGame(1, V1);
+    s.tech = { 'unlock-bigx': 1, 'unlock-generator': 1 };
     queueResearch(s, 'teeth');
     queueResearch(s, 'teeth');
     queueResearch(s, 'core');

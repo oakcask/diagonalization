@@ -1,6 +1,6 @@
 // テクノロジーツリーを bot で比べる。計画（何を建てるか）× 購入方針（何を研究するか）。
 
-import { type BType, DEFS } from '../src/core/defs';
+import { DEFS } from '../src/core/defs';
 import { OMEGA } from '../src/core/law';
 import {
   ascend,
@@ -11,8 +11,8 @@ import {
   startResearch,
 } from '../src/core/sim';
 import {
-  available,
   nodeById,
+  obtainable,
   setTechStop,
   stat,
   type TechTree,
@@ -207,7 +207,13 @@ export function search(tree: TechTree, plan: Block[][], ban: string[] = [], seed
     let best = attempt({ list: [], share: 0.5 });
     const time = (a: typeof best) => (a.r.ok ? a.r.ready : Infinity);
     const ids = treeOf(s)
-      .nodes.filter((n) => n.via === 'research' && n.scope === 'gen' && !ban.includes(n.id))
+      .nodes.filter(
+        (n) =>
+          n.via === 'research' &&
+          n.scope === 'gen' &&
+          !ban.includes(n.id) &&
+          !n.effects.some((e) => e.kind === 'unlock'),
+      )
       .map((n) => n.id);
     const starts = !best.r.ok && ids.includes('readcap') ? [repeat('readcap', 8)] : [];
     for (const l of starts) {
@@ -236,19 +242,6 @@ export function search(tree: TechTree, plan: Block[][], ban: string[] = [], seed
 // 配置も探す。長さ maxLen までの並びを総当たりし、速い順の数個で購入順を探す。
 // 瓶の法則が std と同じ級に届かない配置は、次の世代で行き詰まるので捨てる。
 const LAW_FLOOR = [1, 1, 2, 3, 4, OMEGA];
-
-// もう建てられるか、この世代で研究して建てられる
-function obtainable(s: GameState, type: BType): boolean {
-  return (
-    s.unlocked.includes(type) ||
-    treeOf(s).nodes.some(
-      (n) =>
-        n.via === 'research' &&
-        available(s, n) &&
-        n.effects.some((e) => e.kind === 'unlock' && e.type === type),
-    )
-  );
-}
 
 function layouts(s: GameState, maxLen: number): Block[][] {
   if (s.gen === 1) return [STD_PLANS[0]];

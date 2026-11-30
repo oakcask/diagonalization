@@ -19,10 +19,12 @@ function up(
 }
 
 const hasIter: TechNode['requires'] = [{ kind: 'node', id: 'unlock-iterator' }];
+const hasBigx: TechNode['requires'] = [{ kind: 'node', id: 'unlock-bigx' }];
+const hasGenerator: TechNode['requires'] = [{ kind: 'node', id: 'unlock-generator' }];
 const hasBurner: TechNode['requires'] = [{ kind: 'node', id: 'unlock-burner' }];
 
 const UPGRADES: TechNode[] = [
-  up('teeth', '歯車の増歯', lin(30), [{ kind: 'add', stat: 'xfactor', by: 1 }]),
+  up('teeth', '歯車の増歯', lin(30), [{ kind: 'add', stat: 'xfactor', by: 1 }], hasBigx),
   up('runup', '助走', lin(40), [{ kind: 'add', stat: 'iterStart', by: 5 }], hasIter),
   up(
     'rotation',
@@ -31,7 +33,13 @@ const UPGRADES: TechNode[] = [
     [{ kind: 'mul', stat: 'iterRate', by: 1.25 }],
     hasIter,
   ),
-  up('core', '炉心の強化', exp(60, 2.5), [{ kind: 'mul', stat: 'ratedGenerator', by: 1.2 }]),
+  up(
+    'core',
+    '炉心の強化',
+    exp(60, 2.5),
+    [{ kind: 'mul', stat: 'ratedGenerator', by: 1.2 }],
+    hasGenerator,
+  ),
   up('parallel', '並列建造', exp(50, 1.7), [{ kind: 'mul', stat: 'copyGrowth', by: 0.9 }]),
   {
     ...up(
@@ -58,19 +66,32 @@ const READ: TechNode = up(
   8,
 );
 
-// 施設の解放。永続なので、値段は世代で変わらない
+// 施設の解放。この世代だけ。値段は、はじめて研究できる世代での値から、世代ごとに上がる
+const FIRST_GEN = new Map<BType, number>(
+  Object.entries(UNLOCKS_BY_ASC).flatMap(([asc, ts]) => ts.map((t) => [t, Number(asc) + 1])),
+);
+FIRST_GEN.set('digitcopy', 5).set('fullcopy', 6);
 function unlock(type: BType, base: number, req: TechNode['requires']): TechNode {
   return {
     id: `unlock-${type}`,
     name: DEFS[type].name,
     via: 'research',
     requires: req,
-    cost: { base, growth: 'linear' },
+    cost: { base, growth: 'linear', genScale: GEN, genFrom: FIRST_GEN.get(type) },
     max: 1,
-    scope: 'permanent',
+    scope: 'gen',
     effects: [{ kind: 'unlock', type }],
   };
 }
+
+// 最初の世代から研究できる施設。パイプだけは研究なしで敷ける
+const BASIC_UNLOCKS: TechNode[] = [
+  unlock('bigx', 50, []),
+  unlock('splitter', 30, []),
+  unlock('generator', 60, []),
+  unlock('merge', 30, [{ kind: 'node', id: 'unlock-splitter' }]),
+  unlock('smallx', 100, hasBigx),
+];
 
 // アセンションで研究できるようになる施設。アセンションだけでは解放されない
 const BURNER_COST = 1500;
@@ -100,15 +121,15 @@ const COPIERS: TechNode[] = [
 
 export const V1 = patchTree(LEGACY, {
   id: 'v1',
+  start: [],
   drop: ['digitcopy', 'fullcopy', 'xgrade', 'power', 'accelcap', 'iterspeed', 'grace'],
-  set: [...ASC_UNLOCKS, ...COPIERS, ...UPGRADES],
+  set: [...BASIC_UNLOCKS, ...ASC_UNLOCKS, ...COPIERS, ...UPGRADES],
 });
 // デジタイザーの読み取りに上限。はじめは世代の範囲の 20%
 export const V1_CAP = patchTree(V1, { id: 'v1-cap', base: { readCap: 0.2 }, set: [READ] });
-// アセンション以外の施設の解放も研究
+// 施設の研究にマイルストンの条件も付ける
 export const V1_UNLOCK = patchTree(V1_CAP, {
   id: 'v1-cap-unlock',
-  start: ['bigx', 'splitter', 'generator'],
   set: [
     unlock('merge', 30, [{ kind: 'milestone', id: 'hyaku' }]),
     unlock('smallx', 100, [{ kind: 'milestone', id: 'man' }]),
@@ -190,9 +211,9 @@ for (const t of TREES) registerTree(t);
 // タイトル画面での呼び名
 export const TREE_LABELS: Record<string, string> = {
   legacy: '研究なし（これまでの挙動）',
-  v1: 'v1：改良のみ',
+  v1: 'v1：改良と施設の研究',
   'v1-cap': 'v1：読み取り桁の上限',
-  'v1-cap-unlock': 'v1：桁の上限＋施設の研究',
+  'v1-cap-unlock': 'v1：桁の上限＋施設にマイルストン条件',
   'v1-early': 'v1：デジタイザー先取り',
   'v1-cap-early': 'v1：桁の上限＋デジタイザー先取り',
   'v1-cap-cost': 'v1：桁の上限＋建設費の増加',

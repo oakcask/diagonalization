@@ -99,6 +99,7 @@ export function build(s: GameState, blocks: Block[], say: (...a: unknown[]) => v
           : [bl.type],
     );
     elapsed += s.time - before;
+    if (s.status !== 'play') break; // 研究を待つ間にクリアした（または崩壊した）
     const w =
       (bl.t === 'gen' ? (genCount > 0 ? 2 : 1) : bl.t === 'diagblk' ? 3 : DEFS[bl.type].size) + 0;
     // 電力の見込み

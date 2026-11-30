@@ -96,6 +96,8 @@ export class TechPanel {
   head: HTMLElement;
   body: HTMLElement;
   list: HTMLElement;
+  queue: HTMLElement;
+  pressed = false;
   share: HTMLInputElement;
   shareV: HTMLElement;
 
@@ -105,11 +107,13 @@ export class TechPanel {
         <label class="tech-share">余剰のうち研究に回す <b></b><input type="range" min="0" max="100" step="10"></label>
         <div class="tech-note">建設待ちがなければ、余剰はすべて研究に回ります</div>
         <div class="tech-list"></div>
-      </div>`;
+      </div>
+      <div class="tech-queue"></div>`;
     const q = (sel: string) => this.root.querySelector(sel) as HTMLElement;
     this.head = q('.tech-head');
     this.body = q('.tech-body');
     this.list = q('.tech-list');
+    this.queue = q('.tech-queue');
     this.share = q('input') as HTMLInputElement;
     this.shareV = q('.tech-share b');
     this.head.addEventListener('click', () => {
@@ -118,7 +122,14 @@ export class TechPanel {
     });
     this.share.addEventListener('input', () => h.setShare(Number(this.share.value) / 100));
     this.share.addEventListener('change', () => this.share.blur()); // キー操作を奪わない
-    this.list.addEventListener('click', (e) => {
+    this.root.addEventListener('pointerdown', () => {
+      this.pressed = true;
+    });
+    for (const t of ['pointerup', 'pointercancel'])
+      window.addEventListener(t, () => {
+        this.pressed = false;
+      });
+    this.root.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-tech]');
       if (!el) return;
       el.blur();
@@ -138,6 +149,7 @@ export class TechPanel {
     this.root.classList.toggle('hidden', !nodes.length);
     if (!nodes.length) return;
     this.body.classList.toggle('hidden', !this.open);
+    this.queue.classList.toggle('hidden', !this.open);
     const q = s.research ?? [];
     const cur = q[0];
     const pct = cur ? Math.floor((cur.progress / cur.cost) * 100) : 0;
@@ -157,7 +169,7 @@ export class TechPanel {
     this.live(s, d);
   }
 
-  // ボタンを押している間に要素が入れ替わらないよう、内容が変わったときだけ描き直す
+  // 内容が変わったときだけ描き直す。押している間に要素が入れ替わるとクリックが抜けるので、離すまで待つ
   render(s: GameState, nodes: TechNode[]) {
     const sig = JSON.stringify([
       s.treeId,
@@ -168,9 +180,9 @@ export class TechPanel {
       s.research?.map((r) => [r.id, r.cost]),
       nodes.map((n) => runState(s, n)),
     ]);
-    if (sig === this.sig) return;
+    if (sig === this.sig || this.pressed) return;
     this.sig = sig;
-    const queue = (s.research ?? [])
+    const rows = (s.research ?? [])
       .map(
         (r, i) =>
           `<div class="tq"><span>${esc(nodeById(s, r.id)?.name ?? r.id)}</span><span class="m" data-prog="${i}"></span><button type="button" data-tech="cancel" data-id="${i}" ${tipText('列から外す（進みは失われる）')}>×</button><div class="gauge"><div class="prog" data-bar="${i}"></div></div></div>`,
@@ -179,7 +191,15 @@ export class TechPanel {
     const shown = (n: TechNode) => techLevel(s, n.id) > 0 || available(s, n);
     const auto = treeOf(s).nodes.filter((n) => n.via === 'auto' && !techLevel(s, n.id));
     const locked = [...nodes.filter((n) => !shown(n)), ...auto];
-    this.list.innerHTML = `${queue ? `<h3>研究の列<span data-eta></span></h3>${queue}` : ''}
+    // 列の長さで一覧が動かないよう、列は高さを固定した別の欄に出す
+    const rowsTop = this.queue.querySelector('.tq-rows')?.scrollTop ?? 0;
+    this.queue.innerHTML = `<h3>研究の列<span data-eta></span></h3><div class="tq-rows">${rows || '<span class="dim">研究を選ぶと、ここに並びます</span>'}</div>`;
+    this.queue.querySelector('.tq-rows')!.scrollTop = rowsTop;
+    // カードが増減しても、ポインタの下のカードは動かさない
+    const card = (id: string) => this.list.querySelector(`[data-card="${id}"]`);
+    const hover = this.list.querySelector<HTMLElement>('[data-card]:hover')?.dataset.card;
+    const before = hover ? card(hover)?.getBoundingClientRect().top : undefined;
+    this.list.innerHTML = `
       <h3>テクノロジー</h3>${nodes
         .filter(shown)
         .map((n) => this.card(s, n))
@@ -197,6 +217,8 @@ export class TechPanel {
               .join('')}`
           : ''
       }`;
+    const after = hover ? card(hover)?.getBoundingClientRect().top : undefined;
+    if (before != null && after != null) this.body.scrollTop += after - before;
   }
 
   card(s: GameState, n: TechNode): string {
@@ -209,7 +231,7 @@ export class TechPanel {
     const cost = n.upkeep
       ? `<div class="tl">維持費 ${withIcon('a', `${techUpkeep(s, n).toFixed(1)} /秒`)}${full ? '' : ` <span class="dim">（1段 +${unit.toFixed(1)}）</span>`}${n.warmup ? ` ・ 起動 ${n.warmup}秒` : ''}</div>`
       : '';
-    return `<div class="tc">
+    return `<div class="tc" data-card="${n.id}">
       <div class="th"><b>${esc(nodeName(n))}</b>${n.max === 1 ? '' : `<span class="badge">Lv${lv}${n.max ? `/${n.max}` : ''}</span>`}<span class="tag">${n.scope === 'permanent' ? '永続' : 'この世代'}</span>
         <button type="button" data-tech="queue" data-id="${n.id}" ${canQueueResearch(s, n.id) ? '' : 'disabled'}>${full ? (ahead ? '研究中' : '取得済み') : `研究 ${withIcon('a', short(Math.ceil(researchCost(s, n, ahead))))}`}</button></div>
       ${effectLines(s, n)
@@ -222,7 +244,7 @@ export class TechPanel {
   live(s: GameState, d: Derived) {
     const q = s.research ?? [];
     const each = (sel: string, f: (el: HTMLElement) => void) => {
-      for (const el of this.list.querySelectorAll<HTMLElement>(sel)) f(el);
+      for (const el of this.root.querySelectorAll<HTMLElement>(sel)) f(el);
     };
     each('[data-prog]', (el) => {
       const r = q[Number(el.dataset.prog)];
@@ -237,7 +259,11 @@ export class TechPanel {
         s.buildings.some((b) => !b.built) || Object.values(s.pipes).some((p) => !p.built);
       const rate = d.surplus * (building ? (s.researchShare ?? 0.5) : 1);
       const rest = q.reduce((a, r) => a + r.cost - r.progress, 0);
-      el.textContent = rate > 0 ? `すべて終わるまで約 ${fmtTime(rest / rate)}` : '余剰がない';
+      el.textContent = !q.length
+        ? ''
+        : rate > 0
+          ? `すべて終わるまで約 ${fmtTime(rest / rate)}`
+          : '余剰がない';
     });
     each('[data-charge]', (el) => {
       const n = nodeById(s, el.dataset.charge!);

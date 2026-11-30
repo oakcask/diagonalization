@@ -35,7 +35,15 @@ import {
   occupancy,
   readLimit,
 } from './core/sim';
-import { condMet, techLevel, techUpkeep, treeOf, upkeepNodes } from './core/tech';
+import {
+  available,
+  expireGenTech,
+  obtainable,
+  techLevel,
+  techUpkeep,
+  treeOf,
+  upkeepNodes,
+} from './core/tech';
 import { fmtWait } from './core/wait';
 
 export type Tool =
@@ -553,7 +561,7 @@ export class UI {
           .join('') || '<div style="color:var(--dim);padding:4px">まだ瓶はありません</div>'
       : `<div style="color:var(--dim);padding:4px 6px;font-size:11px">${s.bottles.length ? `「${DEFS.bottle.name}」を研究すると、瓶を単体で置けます` : '1回目のアセンションで、この世代の工場が瓶になります'}</div>`;
     $('palette').innerHTML =
-      `<h3>設備</h3>${tools}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`;
+      `<h3>設備</h3>${tools || '<div style="color:var(--dim);padding:4px 6px;font-size:11px">研究パネル（T）で研究すると、建てられるようになります</div>'}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`;
   }
 
   // 画面のコンパス。heading は北が画面の上から時計回りに何ラジアン回っているか
@@ -905,7 +913,7 @@ export function helpHtml(): string {
     <span>コピー禁止</span><span>物質は複製できない。分けたいときは発散プリズム（量が分かれるだけ）。</span>
     <span>瓶</span><span>アセンションで工場全体が1つの関数（瓶）になる。再帰的リアクターに入れて何度も適用できる。時間で回った回数は瓶に閉じ込められる。待つほど強い瓶になる。</span>
     <span>対角化</span><span>物質デジタイザーで物質の桁数をカウントに変え、再帰的リアクターのカウント口に入れる。自分の大きさで自分を回すと、増え方が一段上がる。その仕組みを瓶に詰めることが次の世代への鍵。</span>
-    <span>研究</span><span>余った反物質の一部を研究に回す（割合は研究パネルで変える）。改良は今の世代だけ効き、「永続」は次の世代にも残る。デジタイザーが読めるカウントには上限があり、研究で桁、塔、矢印と広げる。瓶の中には上限がない。維持費のある研究は、払い続けて起動が終わると効く。不足すると施設より先に止まり、起動はやり直しになる。</span>
+    <span>研究</span><span>余った反物質の一部を研究に回す（割合は研究パネルで変える）。施設も改良も今の世代だけのもので、「永続」だけが次の世代に残る。デジタイザーが読めるカウントには上限があり、研究で桁、塔、矢印と広げる。瓶の中には上限がない。維持費のある研究は、払い続けて起動が終わると効く。不足すると施設より先に止まり、起動はやり直しになる。</span>
     <span>詰め直し</span><span>行き詰まったら、世代を進めずに今の工場を瓶に詰め直せる（マップはリセット）。</span>
   </div>
   <h2 style="margin-top:14px">操作</h2>
@@ -928,13 +936,14 @@ export function helpHtml(): string {
 
 // 次のアセンションで得られる施設（auto）、研究できるようになる施設（research）
 function nextFacilities(s: GameState, via: 'auto' | 'research'): string[] {
+  const next = { ...s, gen: s.gen + 1, tech: { ...s.tech } };
+  expireGenTech(next);
   return treeOf(s)
     .nodes.filter(
       (n) =>
         n.via === via &&
-        !techLevel(s, n.id) &&
-        n.requires.some((c) => c.kind === 'asc' && c.n === s.gen) &&
-        n.requires.every((c) => c.kind === 'asc' || condMet(s, c)),
+        available(next, n) &&
+        n.requires.some((c) => c.kind === 'asc' && c.n === s.gen),
     )
     .flatMap((n) => n.effects.flatMap((e) => (e.kind === 'unlock' ? [DEFS[e.type].name] : [])));
 }
@@ -954,12 +963,13 @@ export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string 
   const best = bestBottleLevel(s);
   const lvl = preview.law.kind === 'shift' ? preview.law.j : -1;
   // デジタイザーが無いうちは再帰的リアクターに自分の大きさを入れられず段を上げる手段が無いので警告しない
-  const weak = s.unlocked.includes('burner') && s.bottles.length > 0 && lvl <= best;
+  const weak = obtainable(s, 'burner') && s.bottles.length > 0 && lvl <= best;
   const next = sub ? null : s.gen < MAX_GEN ? namedById(GENS[s.gen].target) : null;
   const unlock = sub ? '' : nextUnlocks(s);
   const research = sub ? '' : nextFacilities(s, 'research').join('・');
   return `<h2>${sub ? '詰め直し' : 'アセンション ― 瓶詰め'}</h2>
   <p>今の岩と工場が、まるごと1つの瓶に圧縮されます。マップは空に戻り、特異点の累計もリセットされます。${sub ? '<br><b>世代は進みません。</b>' : ''}</p>
+  ${!sub && treeOf(s).nodes.some((n) => n.via === 'research' && n.scope === 'gen') ? '<p>「永続」でない研究は失われます。<b>施設は次の世代で研究し直します。</b></p>' : ''}
   <table>
     <tr><th>この瓶の増え方</th><td class="m">${esc(lawClass(preview.law))}：${esc(describeLaw(preview.law))}</td></tr>
     <tr><th>大きさ</th><td class="m">${preview.size}×${preview.size}（中の面積 ${preview.area} マス）</td></tr>

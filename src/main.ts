@@ -191,6 +191,7 @@ function start(state: GameState) {
   busy = false;
   ui.closeModal();
   setPaused(false);
+  if (!s.unlocked.length) techPanel.open = true; // まず施設を研究する
   if (s.pendingChoice) showChoice();
 }
 
@@ -271,6 +272,7 @@ function openBottleDialog(sub: boolean) {
         if (s.pendingChoice) showChoice();
       });
       ascend(s, sub, events);
+      if (!s.unlocked.length) techPanel.open = true;
       d = derive(s);
       handleEvents(events);
       save();

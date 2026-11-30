@@ -976,6 +976,25 @@ input.seed {
   padding: 8px 10px;
   scrollbar-width: thin;
 }
+.tech-queue {
+  flex: none;
+  height: 126px;
+  display: flex;
+  flex-direction: column;
+  padding: 0 10px 8px;
+  border-top: 1px solid var(--line);
+}
+.tech-queue.hidden {
+  display: none;
+}
+#tech .tech-queue h3 {
+  margin-top: 6px;
+}
+.tq-rows {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
 .tech-share {
   display: block;
   font-size: 12px;

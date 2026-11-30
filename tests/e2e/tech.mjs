@@ -19,9 +19,48 @@ check('既定は v2-warmup', (await page.inputValue('#tree')) === 'v2-warmup');
 await page.screenshot({ path: `${out}/tech-0-title.png` });
 await page.click('[data-act="new"]');
 check('ツリー', (await page.evaluate(() => window.game.s.treeId)) === 'v2-warmup');
-await page.keyboard.press('t');
-await page.click('[data-tech="queue"][data-id="teeth"]');
-await page.click('[data-tech="queue"][data-id="teeth"]');
+check('最初は何も建てられない', (await page.evaluate(() => window.game.s.unlocked.length)) === 0);
+await page.waitForTimeout(500);
+check('研究パネルが開いている', await page.isVisible('[data-id="unlock-bigx"]'));
+await page.waitForTimeout(500);
+await page.screenshot({ path: `${out}/tech-0b-start.png` });
+await page.click('[data-tech="queue"][data-id="unlock-bigx"]');
+await page.click('[data-tech="queue"][data-id="unlock-generator"]');
+await page.click('[data-act="speed4"]');
+await page.waitForFunction(() => window.game.s.unlocked.includes('generator'));
+await page.click('[data-act="speed1"]');
+await page.waitForTimeout(500);
+// 同じ場所を連打しても、ボタンが動かず全部並ぶ
+const teeth = page.locator('[data-tech="queue"][data-id="teeth"]');
+const at = await teeth.boundingBox();
+for (let i = 0; i < 6; i++) {
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await page.waitForTimeout(60);
+}
+const now = await teeth.boundingBox();
+check('連打で6つ並ぶ', (await page.evaluate(() => window.game.s.research.length)) === 6);
+check('ボタンが動かない', now.y === at.y);
+await page.screenshot({ path: `${out}/tech-0c-rapid.png` });
+// ポインタの下のカードは、上にカードが増えても動かない
+await page.evaluate(() => {
+  const s = window.game.s;
+  s.research.length = 2;
+  s.gen = 2; // 再帰的リアクターなどが上に増える
+});
+await page.waitForTimeout(500);
+const shifted = await teeth.boundingBox();
+check('カードが増えても動かない', Math.abs(shifted.y - at.y) < 1.5);
+check(
+  'カードが増えている',
+  await page.evaluate(() => !!document.querySelector('[data-card="unlock-iterator"]')),
+);
+await page.evaluate(() => {
+  window.game.s.gen = 1;
+  window.game.s.research = [];
+});
+await page.waitForTimeout(500);
+await teeth.click();
+await teeth.click();
 await page.click('[data-tech="queue"][data-id="core"]');
 check('3つ並ぶ', (await page.evaluate(() => window.game.s.research.length)) === 3);
 await page.click('[data-tech="cancel"][data-id="2"]');

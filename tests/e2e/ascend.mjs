@@ -23,6 +23,7 @@ await page.evaluate(() => {
   const gt = s.buildings.find((b) => b.type === 'gate');
   gt.x = 15;
   gt.y = 6;
+  s.unlocked.push('bigx', 'smallx');
   g.place('bigx', 1, 6);
   g.place('bigx', 3, 6);
   g.place('smallx', 5, 6);
@@ -45,11 +46,10 @@ await page.waitForTimeout(5000);
 await page.screenshot({ path: `${out}/8-gen2.png` });
 // アセンションだけでは解放されず、研究を待つ
 const locked = await page.evaluate(() => window.game.s.unlocked);
-if (locked.includes('iterator') || locked.includes('bottle')) {
-  console.log('FAIL 研究なしで解放された', locked.join());
+if (locked.length) {
+  console.log('FAIL 研究なしで建てられる', locked.join());
   process.exitCode = 1;
 }
-await page.keyboard.press('t');
 await page.click('[data-tech="queue"][data-id="unlock-iterator"]');
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${out}/8b-research.png` });
