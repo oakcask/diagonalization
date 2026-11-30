@@ -16,7 +16,6 @@ await page.waitForTimeout(2000);
 for (const p of [0.5, 1.5, 2.5, 3.5, 4.6, 5.6, 6.6, 7.6, 8.4, 9.2, 10.2, 11.4]) {
   await page.evaluate((p) => {
     window.game.view.worldOverride = p;
-    window.game.view.world.p = p;
   }, p);
   await page.waitForTimeout(700);
   await page.screenshot({
