@@ -24,7 +24,6 @@ import {
   MAX_GEN,
   NAMED,
   namedById,
-  PIPE_BUILD,
   type PipeKind,
   type Size,
   TREE3,
@@ -701,7 +700,7 @@ export function place(
 ): Building | null {
   if (canPlace(s, type, at, rot, bottleId)) return null;
   const size = sizeFor(s, type, bottleId);
-  // 下にあるパイプは撤去して置き換える（撤去と同じく半額返却）
+  // 下にあるパイプは撤去して置き換える
   for (const h of cellsOf({ ...at, size, rot })) if (s.pipes[hexKey(h)]) remove(s, h);
   const { build, upkeep } = costOf(s, type, bottleId);
   const b: Building = {
@@ -726,22 +725,13 @@ export function place(
   return b;
 }
 
-// 1マス分のパイプを置く。すでに同じ種類のパイプがあれば、そのまま使う
+// 1マス分のパイプを置く。無料で、置いた瞬間に完成する
 export function placePipe(s: GameState, at: Hex, kind: PipeKind): boolean {
   if (s.status !== 'play') return false;
   if (!hasCell(s.terrain, at)) return false;
   if (kind === 'r' && !s.unlocked.includes('burner')) return false;
   if (occupancy(s).has(hexKey(at))) return false;
-  s.pipes[hexKey(at)] = {
-    q: at.q,
-    r: at.r,
-    kind,
-    ends: [],
-    built: false,
-    progress: 0,
-    cost: PIPE_BUILD,
-    order: s.orderCounter++,
-  };
+  s.pipes[hexKey(at)] = { q: at.q, r: at.r, kind, ends: [] };
   return true;
 }
 
@@ -781,7 +771,6 @@ export function remove(s: GameState, at: Hex): boolean {
   const occ = occupancy(s).get(hexKey(at));
   if (!occ) return false;
   if (occ.p) {
-    s.refundPool += occ.p.built ? occ.p.cost * 0.5 : occ.p.progress * 0.5;
     delete s.pipes[hexKey(at)];
     for (const d of occ.p.ends) {
       const n = s.pipes[hexKey(neighbor(at, d))];
@@ -884,12 +873,11 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
     }
     const out = net.ports.find((p) => p.io === 'out');
     const into = net.ports.find((p) => p.io === 'in');
-    if (out && into && out.b !== into.b && net.built) {
+    if (out && into && out.b !== into.b) {
       const first = hexKey(portFront(out)) === hexKey(net.cells[0]);
       connect(out, into, first ? net.cells : [...net.cells].reverse());
     } else if (net.ports.length < 2)
-      for (const p of net.ports)
-        if (s.pipes[hexKey(portFront(p))].built) connected.set(`${p.b.id}:${p.pi}`, true);
+      for (const p of net.ports) connected.set(`${p.b.id}:${p.pi}`, true);
   }
   const netOf = wiring.netOf;
   // 入口に2本入るのを防ぐ（直結とパイプの両方）
@@ -1217,10 +1205,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   forResearch = advanceResearch(s, forResearch, events);
   budget += forResearch;
   // 建設：余剰反物質と返却分を、置いた順に流し込む
-  const queue: (Building | Pipe)[] = [
-    ...s.buildings.filter((b) => !b.built),
-    ...Object.values(s.pipes).filter((p) => !p.built),
-  ].sort((a, b) => a.order - b.order);
+  const queue = s.buildings.filter((b) => !b.built).sort((a, b) => a.order - b.order);
   for (const item of queue) {
     const need = item.cost - item.progress;
     const fromRefund = Math.min(need, s.refundPool);
@@ -1304,10 +1289,9 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
     build += b.cost;
     if (!b.manualStop) upkeep += upkeepOf(s, b, d.docks);
   }
-  for (const k in s.pipes) if (s.pipes[k].built) build += s.pipes[k].cost;
   const area =
     s.buildings.filter((b) => b.built).reduce((a, b) => a + b.size, 0) +
-    Object.values(s.pipes).filter((p) => p.built).length;
+    Object.keys(s.pipes).length;
   const power = Math.min(
     BALANCE.bottlePower * (d.breakdown.gate + d.breakdown.generators + d.breakdown.bottles),
     BALANCE.bottlePowerCap * upkeep * BALANCE.bottleUpkeep,
@@ -1327,9 +1311,12 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
     mini: s.buildings
       .filter((b) => b.built)
       .map((b) => ({ type: b.type, q: b.q, r: b.r, rot: b.rot, size: b.size })),
-    pipes: Object.values(s.pipes)
-      .filter((p) => p.built)
-      .map((p) => ({ q: p.q, r: p.r, kind: p.kind, ends: t.pipeEnds.get(hexKey(p)) ?? [] })),
+    pipes: Object.values(s.pipes).map((p) => ({
+      q: p.q,
+      r: p.r,
+      kind: p.kind,
+      ends: t.pipeEnds.get(hexKey(p)) ?? [],
+    })),
     graph,
   };
 }

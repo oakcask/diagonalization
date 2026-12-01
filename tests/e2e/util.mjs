@@ -19,5 +19,4 @@ export function finish() {
     b.built = true;
     b.progress = b.cost;
   }
-  for (const p of Object.values(s.pipes)) p.built = true;
 }

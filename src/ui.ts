@@ -267,9 +267,7 @@ export class UI {
     const p = this.pointer;
     const onMatter = p && document.elementFromPoint(p.x, p.y)?.closest('.tb.matter');
     const matter = onMatter ? matterTip(s, d, growth, this.rate?.j ?? null) : '';
-    const queue =
-      s.buildings.filter((b) => !b.built).length +
-      Object.values(s.pipes).filter((p) => !p.built).length;
+    const queue = s.buildings.filter((b) => !b.built).length;
     const html = `
       <div class="tb power" ${tipAttr(tip)}>
         <div class="lab">${ICON.a} 反物質 供給 / 維持 / 余剰</div>
@@ -472,9 +470,9 @@ export class UI {
       .join('');
     const hasRot = s.unlocked.includes('burner');
     const pipes = `
-      <button class="tool ${toolKey === 'pipe-m' ? 'sel' : ''}" data-tool="pipe-m" ${tipDef('物質パイプ', 'MATTER CONDUIT', '物質を運ぶ管。ドラッグした順につながり、隣に並べただけではつながらない。枝分かれはしない。')}><span class="sw" style="background:var(--amber)"></span><span class="nm">${withIcon('m', '物質パイプ')}</span><span class="key">P</span><span class="cost">1マス 建設 ${withIcon('a', '1')}</span></button>
-      <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" ${tipDef('カウントパイプ', 'COUNT CONDUIT', 'カウント（再帰的リアクター・対角化炉が何回適用するか）を運ぶ管。')}><span class="sw" style="background:var(--cyan)"></span><span class="nm">${withIcon('r', 'カウントパイプ')}</span><span class="key">O</span><span class="cost">${hasRot ? `1マス 建設 ${withIcon('a', '1')}` : '物質デジタイザーの解放後に使える'}</span></button>
-      <button class="tool ${toolKey === 'remove' ? 'sel' : ''}" data-tool="remove" ${tipDef('撤去', '', '撤去すると建設費の半分が返ってくる')}><span class="sw" style="background:var(--red)"></span><span class="nm">撤去</span><span class="key">X</span><span class="cost">半額返却</span></button>
+      <button class="tool ${toolKey === 'pipe-m' ? 'sel' : ''}" data-tool="pipe-m" ${tipDef('物質パイプ', 'MATTER CONDUIT', '物質を運ぶ管。ドラッグした順につながり、隣に並べただけではつながらない。枝分かれはしない。')}><span class="sw" style="background:var(--amber)"></span><span class="nm">${withIcon('m', '物質パイプ')}</span><span class="key">P</span><span class="cost">無料・すぐ完成</span></button>
+      <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" ${tipDef('カウントパイプ', 'COUNT CONDUIT', 'カウント（再帰的リアクター・対角化炉が何回適用するか）を運ぶ管。')}><span class="sw" style="background:var(--cyan)"></span><span class="nm">${withIcon('r', 'カウントパイプ')}</span><span class="key">O</span><span class="cost">${hasRot ? '無料・すぐ完成' : '物質デジタイザーの解放後に使える'}</span></button>
+      <button class="tool ${toolKey === 'remove' ? 'sel' : ''}" data-tool="remove" ${tipDef('撤去', '', '撤去すると建設費の半分が返ってくる（パイプは無料なので返却なし）')}><span class="sw" style="background:var(--red)"></span><span class="nm">撤去</span><span class="key">X</span><span class="cost">半額返却</span></button>
       <button class="tool ${toolKey === 'select' ? 'sel' : ''}" data-tool="select"><span class="sw" style="background:#fff"></span><span class="nm">選択</span><span class="key">Esc</span><span class="cost">設備をクリックして詳細</span></button>`;
     const bottles = s.unlocked.includes('bottle')
       ? s.bottles
@@ -661,9 +659,7 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
   if (o.p) {
     const p = o.p;
     const rows: string[] = [];
-    if (!p.built)
-      rows.push(row('状態', `建設待ち ${withIcon('a', `${p.progress.toFixed(1)} / ${p.cost}`)}`));
-    else if (d.badNets.has(hexKey(cell)))
+    if (d.badNets.has(hexKey(cell)))
       rows.push(
         row(
           '状態',
@@ -731,7 +727,7 @@ export function helpHtml(): string {
     <span>目的</span><span>具現化装置に届く物質を大きくする。世代の大目標に届いたらアセンションして、工場を瓶にする。第7世代でグラハム数を超えればクリア。</span>
     <span>${ICON.a} 反物質</span><span>毎秒の予算（貯められない）。稼働中の設備が維持費を食い、余った分（余剰）で建設が進む。具現化装置・対消滅炉・瓶が反物質を生む。具現化装置の生成は回路の増幅力で、対消滅炉の生成は流し込んだ物質の級で決まる。</span>
     <span>崩壊</span><span>維持費が供給を超えると、新しい設備から自動停止する。自動停止が続くと猶予が減り、0 で崩壊。手動停止（F）や撤去で需要を下げて立て直す。</span>
-    <span>配線</span><span>設備の三角が口（内向き＝入口、外向き＝出口）。口が向かい合えば直結、離れていればパイプでつなぐ。パイプはドラッグした順につながり、隣に並べただけではつながらない。余った端は、向かいの口に自動でつながる。出口どうし・入口どうしをつなぐと赤くなる。物質（${ICON.m} 琥珀）とカウント（${ICON.r} シアン）は別のパイプ。</span>
+    <span>配線</span><span>設備の三角が口（内向き＝入口、外向き＝出口）。口が向かい合えば直結、離れていればパイプでつなぐ。パイプは無料で、建設を待たずにすぐ使える。パイプはドラッグした順につながり、隣に並べただけではつながらない。余った端は、向かいの口に自動でつながる。出口どうし・入口どうしをつなぐと赤くなる。物質（${ICON.m} 琥珀）とカウント（${ICON.r} シアン）は別のパイプ。</span>
     <span>コピー禁止</span><span>物質は複製できない。分けたいときは発散プリズム（量が分かれるだけ）。</span>
     <span>瓶</span><span>アセンションで工場全体が1つの関数（瓶）になる。再帰的リアクターのドックに接して置くと、何度も適用できる。1つの瓶が動かせるのは1台だけで、挿した瓶は発電しない。置くほど次の瓶の建設費は上がる。時間で回った回数は瓶に閉じ込められる。待つほど強い瓶になる。</span>
     <span>対角化</span><span>物質デジタイザーで物質の桁数をカウントに変え、再帰的リアクターのカウント口に入れる。自分の大きさで自分を回すと、増え方が一段上がる。その仕組みを瓶に詰めることが次の世代への鍵。</span>

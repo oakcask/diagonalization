@@ -67,7 +67,6 @@ await page.waitForTimeout(9000);
 await page.screenshot({ path: `${out}/3-built.png` });
 const st = await page.evaluate(() => ({
   q: window.game.s.buildings.filter((b) => !b.built).length,
-  pipes: Object.values(window.game.s.pipes).filter((p) => !p.built).length,
   gate: window.game.d.gate,
   linked: window.game.d.linked,
 }));
