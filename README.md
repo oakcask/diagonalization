@@ -59,11 +59,17 @@ pnpm test   # Number representation, growth-law detection, and a full bot playth
 
 The scripts in `tests/e2e/*.mjs` use Playwright to check the UI against the development server.
 
-The build panel characterization tests start their own development server and run with:
+Browser component tests mount the build panel with its production CSS, without starting the game or WebGL. E2E tests retain keyboard/map integration and layout checks across panels. Both suites run with:
 
 ```sh
 pnpm exec playwright install chromium # Once per environment
-pnpm test:e2e
+pnpm test:component                  # Isolated UI behavior in Chromium
+pnpm test:e2e                        # Whole-game integration
 ```
 
 These tests also run in CI. Failure screenshots and traces are saved in `test-results/`.
+
+`pnpm test` keeps running the Node tests only. For interactive component testing, use
+`pnpm exec vitest --config vitest.browser.config.ts --browser.headless=false`.
+The component harness calls `BuildPanel.update()` explicitly after state changes instead of waiting for the game loop.
+React roots and event listeners are disposed after each test.
