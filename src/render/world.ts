@@ -2,7 +2,9 @@
 // 段階ごとに作り替えるのではなく、1つの世界に要素が連続的に育ち、規模が大きくなるとカメラが引くように縮んでいく。
 //   p（0〜12）: 0 粒子 → 1 塵 → 2 大地 → 3 岩 → 4 村 → 5 都市 → 6 山脈 → 7 大陸と海 → 8 惑星 → 9 恒星系 → 10 銀河 → 11 宇宙
 import * as THREE from 'three';
+import { EARTH, earthAxis, eclipticInGalaxy, orbitPoint, PLANETS, planetAt } from './solar';
 import { glowTexture } from './textures';
+import { makeWeb } from './web';
 
 export const STAGE_NAMES = [
   '粒子',
@@ -20,6 +22,30 @@ export const STAGE_NAMES = [
 ];
 
 const R = 80; // 惑星の半径（地表の頂点が原点）
+const CENTER_Y = 4; // 遠景の中心の高さ
+
+// 塵
+const DUST_N = 14000;
+const DUST_FULL = 2.2; // すべての粒が現れる進み具合
+
+// 恒星系。軌道の距離の比は実際のまま。惑星の大きさの差は縮めてある
+const AU = R * 12;
+const START_TURN = 1.83 + 8 * Math.PI * 2; // 公転を始める時期（J2000.0 から約8年後）。地球が画面の中を通って軌道に乗る
+const SYSTEM_LIFT = 9; // 立った軌道が収まるように、恒星系の中心を持ち上げる高さ
+const EARTH_SPEED = 0.16; // 地球の公転の速さ（ラジアン / 秒）
+const TIME_LAPSE = 8; // 外惑星まで引いたときの、時間の早送り
+
+// 銀河。太陽系は腕 0 の途中にある
+const GALAXY_R = 40;
+const SUN_T = 0.55; // 銀河の中心から太陽系までの距離（半径に対する比）
+const SUN_ANGLE = -1.05; // 銀河の中での太陽系の向き。黄道面の向きもこれで決まる
+// 銀河の北を上にして見るので、公転は時計回り
+const GALAXY_SPEED = 0.08;
+const GALAXY_OUT = 3.2; // 銀河が1つの粒になるまでの引き具合（対数）
+
+// 宇宙の網目。全景で見える広がりを覆う
+const WEB = { n: 80000, radius: 108, half: 12, cell: 25 };
+const WEB_SIZE = 0.9;
 
 let seedA = 1;
 function rnd() {
@@ -34,6 +60,83 @@ function sm(p: number, a: number, b: number): number {
 }
 
 const glow = glowTexture();
+
+// 粒ごとに位置と濃さ（vGrow）を頂点シェーダーで決める Points の素材にする
+function animatePoints(
+  mat: THREE.PointsMaterial,
+  key: string,
+  uniforms: Record<string, THREE.IUniform>,
+  head: string,
+  body: string,
+) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = `${head}\nvarying float vGrow;\n${sh.vertexShader}`
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${body}`)
+      .replace('gl_PointSize = size;', 'gl_PointSize = size * (0.4 + 0.6 * vGrow);');
+    sh.fragmentShader = `varying float vGrow;\n${sh.fragmentShader}`.replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\nif (vGrow < 0.004) discard;\ndiffuseColor.a *= vGrow;',
+    );
+  };
+  mat.customProgramCacheKey = () => key;
+}
+
+// 恒星系の原点にある太陽だけに照らされる惑星の素材。center は惑星の位置
+function sunlit(color: number, center: THREE.Vector3): THREE.MeshBasicMaterial {
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0 });
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uCenter = { value: center };
+    sh.vertexShader = `uniform vec3 uCenter;\nvarying float vDay;\n${sh.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nvDay = dot(normal, -normalize(uCenter));',
+    );
+    sh.fragmentShader = `varying float vDay;\n${sh.fragmentShader}`.replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\ndiffuseColor.rgb *= 0.12 + 0.88 * smoothstep(-0.15, 0.9, vDay);',
+    );
+  };
+  mat.customProgramCacheKey = () => 'sunlit';
+  return mat;
+}
+
+// 大地のまだらな広がり：頂上から外へ、つぎはぎに現れてつながっていく
+function growLand(mat: THREE.MeshStandardMaterial, grow: THREE.IUniform<number>) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uLand = grow;
+    sh.vertexShader = `varying vec3 vLand;\n${sh.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nvLand = position;',
+    );
+    sh.fragmentShader = `
+      uniform float uLand;
+      varying vec3 vLand;
+      float landHash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+      float landNoise(vec3 p) {
+        vec3 i = floor(p);
+        vec3 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(landHash(i), landHash(i + vec3(1, 0, 0)), f.x),
+              mix(landHash(i + vec3(0, 1, 0)), landHash(i + vec3(1, 1, 0)), f.x), f.y),
+          mix(mix(landHash(i + vec3(0, 0, 1)), landHash(i + vec3(1, 0, 1)), f.x),
+              mix(landHash(i + vec3(0, 1, 1)), landHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }
+      ${sh.fragmentShader}`.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      if (uLand < 1.0) {
+        float far = vLand.y > 0.0 ? length(vLand.xz) / ${R.toFixed(1)} : 1.0;
+        float n = 0.55 * landNoise(vLand * 0.16) + 0.3 * landNoise(vLand * 0.4)
+          + 0.15 * landNoise(vLand * 1.1);
+        float th = 0.95 - uLand * 1.35;
+        diffuseColor.a *= smoothstep(th, th + 0.4, 0.5 * (1.0 - far) + 0.5 * n);
+        if (diffuseColor.a < 0.004) discard;
+      }`,
+    );
+  };
+  mat.customProgramCacheKey = () => 'land';
+}
 
 // 地表の点：原点のまわり (x, z) を、半径 R の球面の上に乗せる
 function onSurface(x: number, z: number, lift = 0): { p: THREE.Vector3; n: THREE.Vector3 } {
@@ -99,6 +202,9 @@ export class WorldView {
   private surface = new THREE.Group(); // 惑星と地表のもの
   private dust: THREE.Points;
   private dustMat: THREE.PointsMaterial;
+  private dustP = { value: 0 };
+  private time = { value: 0 };
+  private land = { value: 0 };
   private planet: THREE.Mesh;
   private planetMat: THREE.MeshStandardMaterial;
   private sea: THREE.Mesh;
@@ -108,24 +214,49 @@ export class WorldView {
   private growers: Grower[] = [];
   private system = new THREE.Group(); // 恒星系
   private sunMat: THREE.SpriteMaterial;
-  private orbitMats: THREE.Material[] = [];
-  private galaxy: THREE.Points;
+  private sun: THREE.Sprite;
+  private earthTilt: THREE.Quaternion; // 画面の縦から実際の自転軸への回転
+  private orbitMats: THREE.LineBasicMaterial[] = []; // PLANETS の順
+  private planets: {
+    mesh: THREE.Mesh;
+    mats: THREE.Material[];
+    k: number;
+    r: number;
+    giant: boolean;
+  }[] = [];
+  private galaxy: THREE.Group;
+  private galaxyMat!: THREE.PointsMaterial;
+  private bulgeMat!: THREE.PointsMaterial;
+  private haloMat!: THREE.SpriteMaterial;
+  private core!: THREE.Sprite;
+  private galaxyGrow = { value: 0 };
+  private galaxyWind = { value: 0 };
+  private webZoom = { value: 1 };
+  private webGather = { value: 0 };
   private universe: THREE.Points;
   private hue = 0;
   private spin = 0;
+  private orbitTurn = 0; // 公転を始めてから時間とともに回った角度
+  private galaxyTurn = 0;
 
   constructor() {
-    // 粒子と塵：降り積もって地表になる
+    // 粒子と塵：進むほど多くの粒が現れ、降り積もって地表になる。position は降り積もる先
     seedA = 11;
-    const n = 2600;
-    const pos = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) {
-      const r = Math.sqrt(rnd()) * 42;
+    const pos = new Float32Array(DUST_N * 3);
+    const fall = new Float32Array(DUST_N * 3); // 現れる進み具合、落ち始める高さ、揺れの位相
+    for (let i = 0; i < DUST_N; i++) {
+      const r = Math.sqrt(rnd()) * 58;
       const a = rnd() * Math.PI * 2;
-      pos.set([Math.cos(a) * r, 0.5 + rnd() * 16, Math.sin(a) * r], i * 3);
+      onSurface(Math.cos(a) * r, Math.sin(a) * r, 0.1).p.toArray(pos, i * 3);
+      // 現れた粒の数は進み具合の1.6乗で増える
+      fall.set(
+        [0.04 + rnd() ** (1 / 1.6) * (DUST_FULL - 0.04), 5 + rnd() * 16, rnd() * 6.28],
+        i * 3,
+      );
     }
     const dg = new THREE.BufferGeometry();
     dg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    dg.setAttribute('fall', new THREE.BufferAttribute(fall, 3));
     this.dustMat = new THREE.PointsMaterial({
       size: 0.8,
       map: glow,
@@ -134,17 +265,30 @@ export class WorldView {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+    animatePoints(
+      this.dustMat,
+      'dust',
+      { uP: this.dustP, uTime: this.time },
+      'attribute vec3 fall; uniform float uP; uniform float uTime;',
+      `float up = 1.0 - smoothstep(fall.x, fall.x + 1.1, uP);
+      vGrow = smoothstep(fall.x, fall.x + 0.15, uP);
+      transformed.y += up * (fall.y + sin(uTime * 0.5 + fall.z) * 0.8);
+      transformed.x += up * sin(uTime * 0.23 + fall.z * 3.0) * 1.6;
+      transformed.z += up * cos(uTime * 0.19 + fall.z * 5.0) * 1.6;`,
+    );
     this.dust = new THREE.Points(dg, this.dustMat);
+    this.dust.frustumCulled = false;
 
     // 惑星（最初は地表の一部だけが見える）
     this.planetMat = new THREE.MeshStandardMaterial({
       color: 0x5a4636,
       roughness: 0.95,
       transparent: true,
-      opacity: 0,
     });
+    growLand(this.planetMat, this.land);
     this.planet = new THREE.Mesh(new THREE.SphereGeometry(R, 96, 64), this.planetMat);
     this.planet.position.y = -R;
+    this.planet.renderOrder = -2; // 大地 → 海 → 塵の順に重ねる
     // 大陸と海の層：地表の上にフェードインする
     this.seaMat = new THREE.MeshStandardMaterial({
       map: planetTexture(),
@@ -156,6 +300,7 @@ export class WorldView {
     });
     this.sea = new THREE.Mesh(new THREE.SphereGeometry(R + 0.08, 96, 64), this.seaMat);
     this.sea.position.y = -R;
+    this.sea.renderOrder = -1;
     this.atmo = new THREE.Mesh(
       new THREE.SphereGeometry(R * 1.06, 64, 32),
       new THREE.MeshBasicMaterial({
@@ -226,7 +371,7 @@ export class WorldView {
       };
     });
 
-    // 恒星系：惑星は軌道の上にあり、引いていくと太陽が見えてくる
+    // 恒星系：地球のほかの惑星と、太陽と軌道
     this.sunMat = new THREE.SpriteMaterial({
       map: glow,
       color: 0xffcc66,
@@ -235,30 +380,49 @@ export class WorldView {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const sun = new THREE.Sprite(this.sunMat);
-    sun.scale.setScalar(R * 6);
-    this.system.add(sun);
-    seedA = 77;
-    for (let i = 0; i < 6; i++) {
-      const rr = R * (3 + i * 2.2);
-      const m = new THREE.MeshBasicMaterial({ color: 0x9a90c0, transparent: true, opacity: 0 });
-      this.orbitMats.push(m);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(rr, R * 0.02, 4, 160), m);
-      ring.rotation.x = Math.PI / 2;
-      this.system.add(ring);
-      if (i !== 1) {
-        const pm = new THREE.MeshStandardMaterial({
-          color: new THREE.Color().setHSL(rnd(), 0.5, 0.55),
+    this.sun = new THREE.Sprite(this.sunMat);
+    this.system.add(this.sun);
+    this.system.quaternion.copy(eclipticInGalaxy(SUN_ANGLE));
+    this.earthTilt = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      earthAxis().applyQuaternion(this.system.quaternion),
+    );
+    PLANETS.forEach((pl, k) => {
+      const lm = new THREE.LineBasicMaterial({
+        color: 0x9a90c0,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      this.orbitMats.push(lm);
+      const path = Array.from({ length: 512 }, (_, j) =>
+        orbitPoint(pl, (j / 512) * Math.PI * 2).multiplyScalar(AU),
+      );
+      this.system.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(path), lm));
+      if (k === EARTH) return;
+      const r = R * pl.size ** 0.8;
+      const mesh = new THREE.Mesh<THREE.SphereGeometry, THREE.Material>(
+        new THREE.SphereGeometry(r, 32, 20),
+      );
+      mesh.material = sunlit(pl.color, mesh.position);
+      const mats: THREE.Material[] = [mesh.material];
+      if (pl.name === '土星') {
+        const rm = new THREE.MeshBasicMaterial({
+          color: 0xc8b488,
           transparent: true,
           opacity: 0,
+          side: THREE.DoubleSide,
+          depthWrite: false,
         });
-        this.orbitMats.push(pm);
-        const pl = new THREE.Mesh(new THREE.SphereGeometry(R * (0.4 + rnd() * 0.9), 24, 16), pm);
-        const a = rnd() * 6.28;
-        pl.position.set(Math.cos(a) * rr, 0, Math.sin(a) * rr);
-        this.system.add(pl);
+        mats.push(rm);
+        // C 環の内側から A 環の外側まで（出典は docs/astronomical-data.md）
+        const ring = new THREE.Mesh(new THREE.RingGeometry(r * 1.24, r * 2.27, 64), rm);
+        ring.rotation.x = -Math.PI / 2 + (26.73 * Math.PI) / 180;
+        mesh.add(ring);
       }
-    }
+      this.planets.push({ mesh, mats, k, r, giant: k > EARTH + 1 });
+      this.system.add(mesh);
+    });
 
     // 銀河と宇宙
     this.galaxy = this.makeGalaxy();
@@ -297,73 +461,154 @@ export class WorldView {
     this.surface.add(mesh);
   }
 
-  private makeGalaxy(): THREE.Points {
+  // 銀河の中の点（回る前）。腕は太陽系のところを支点にして巻く。頂点シェーダーと同じ式
+  private armPoint(t: number, wind: number): THREE.Vector3 {
+    const a = SUN_ANGLE - (t - SUN_T) * 5 * wind;
+    return new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(t * GALAXY_R);
+  }
+
+  private makeGalaxy(): THREE.Group {
     seedA = 99;
-    const n = 7000;
-    const pos = new Float32Array(n * 3);
-    const col = new Float32Array(n * 3);
-    const c = new THREE.Color();
-    for (let i = 0; i < n; i++) {
-      const arm = i % 3;
-      const t = rnd();
-      const r = t * 40;
-      const a = arm * ((Math.PI * 2) / 3) + t * 5 + (rnd() - 0.5) * 0.5;
-      pos.set([Math.cos(a) * r, (rnd() - 0.5) * (3 - t * 2), Math.sin(a) * r], i * 3);
-      c.setHSL(0.6 + rnd() * 0.15, 0.5, 0.55 + rnd() * 0.35);
-      col.set([c.r, c.g, c.b], i * 3);
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    return new THREE.Points(
-      g,
-      new THREE.PointsMaterial({
-        size: 0.9,
+    const group = new THREE.Group();
+    const points = (n: number, size: number, f: (i: number, c: THREE.Color) => THREE.Vector3) => {
+      const pos = new Float32Array(n * 3);
+      const col = new Float32Array(n * 3);
+      const c = new THREE.Color();
+      for (let i = 0; i < n; i++) {
+        f(i, c).toArray(pos, i * 3);
+        c.toArray(col, i * 3);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const m = new THREE.PointsMaterial({
+        size,
         map: glow,
         vertexColors: true,
         transparent: true,
         opacity: 0,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-      }),
+      });
+      const p = new THREE.Points(g, m);
+      p.frustumCulled = false;
+      group.add(p);
+      return { g, m };
+    };
+
+    // 腕。position は (中心からの比, 厚みの方向, 腕の中での角度のずれ)
+    const n = 9000;
+    const arm = new Float32Array(n * 2); // 腕の番号、現れる順の乱れ
+    const arms = points(n, 0.9, (i, c) => {
+      arm.set([i % 3, rnd()], i * 2);
+      const t = 0.05 + 0.95 * rnd() ** 0.8;
+      c.setHSL(0.6 + rnd() * 0.15, 0.5, 0.55 + rnd() * 0.35);
+      const off = rnd() + rnd() + rnd() - 1.5; // 腕の芯ほど濃い
+      return new THREE.Vector3(t, (rnd() - 0.5) * (3 - t * 2), off * (0.45 + (1 - t) * 0.35));
+    });
+    arms.g.setAttribute('arm', new THREE.BufferAttribute(arm, 2));
+    this.galaxyMat = arms.m;
+    animatePoints(
+      arms.m,
+      'galaxy',
+      { uGrow: this.galaxyGrow, uWind: this.galaxyWind },
+      'attribute vec2 arm; uniform float uGrow; uniform float uWind;',
+      // 太陽系のある腕は太陽系から両側へ伸び、中心に届くと、残りの腕が中心から外へ伸びる
+      `float own = 1.0 - step(0.5, arm.x);
+      float from = own * ${SUN_T.toFixed(3)};
+      float wait = mix(0.36 + 0.2 * position.x, 0.5 * abs(position.x - from), own) + 0.14 * arm.y;
+      vGrow = smoothstep(wait, wait + 0.3, uGrow);
+      float t = mix(from, position.x, vGrow);
+      float ang = ${SUN_ANGLE.toFixed(3)} + arm.x * 2.0943951
+        - (t - ${SUN_T.toFixed(3)}) * 5.0 * uWind + position.z * (0.25 + 0.75 * vGrow);
+      transformed = vec3(cos(ang) * t * ${GALAXY_R.toFixed(1)}, position.y, sin(ang) * t * ${GALAXY_R.toFixed(1)});`,
     );
+
+    // バルジ
+    const gauss = () => rnd() + rnd() + rnd() + rnd() - 2;
+    this.bulgeMat = points(1600, 0.9, (_, c) => {
+      c.setHSL(0.08 + rnd() * 0.06, 0.8, 0.5 + rnd() * 0.25);
+      return new THREE.Vector3(gauss() * 6.5, gauss() * 4, gauss() * 6.5);
+    }).m;
+    const light = (color: number, w: number, h: number) => {
+      const m = new THREE.SpriteMaterial({
+        map: glow,
+        color,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const sprite = new THREE.Sprite(m);
+      sprite.scale.set(w, h, 1);
+      group.add(sprite);
+      return sprite;
+    };
+    this.haloMat = light(0xffb870, 26, 16).material;
+    this.core = light(0xffe2b0, 9, 6.5);
+    return group;
   }
 
   private makeUniverse(): THREE.Points {
     seedA = 123;
-    const n = 7000;
-    const pos = new Float32Array(n * 3);
-    const col = new Float32Array(n * 3);
+    const web = makeWeb(WEB, rnd);
+    const col = new Float32Array(WEB.n * 3);
+    const look = new Float32Array(WEB.n * 2); // 明るさ、現れる順の乱れ
     const c = new THREE.Color();
-    for (let i = 0; i < n; i++) {
-      // 泡の壁に沿って銀河が並ぶ
-      const v = new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize();
-      const cell = Math.floor(rnd() * 14);
-      const rr = 12 + cell * 2 + rnd() ** 3 * 6;
-      pos.set([v.x * rr, v.y * rr * 0.7, v.z * rr], i * 3);
-      c.setHSL(0.85 + rnd() * 0.2, 0.5, 0.55 + rnd() * 0.3);
-      col.set([c.r, c.g, c.b], i * 3);
+    const warm = new THREE.Color();
+    for (let i = 0; i < WEB.n; i++) {
+      // 結び目ほど明るい暖色、フィラメントは青紫
+      const k = web.node[i];
+      c.setHSL(0.64 + rnd() * 0.12, 0.55, 0.6 + rnd() * 0.2);
+      c.lerp(warm.setHSL(0.07 + rnd() * 0.05, 0.85, 0.68), k * 0.85);
+      c.toArray(col, i * 3);
+      const bright = (0.6 + 0.3 * rnd() + 0.2 * k) * (1 - 0.6 * web.field[i]);
+      look.set([i === 0 ? 1 : bright, rnd()], i * 2);
     }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(web.to, 3));
+    g.setAttribute('from', new THREE.BufferAttribute(web.from, 3));
+    g.setAttribute('look', new THREE.BufferAttribute(look, 2));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    return new THREE.Points(
-      g,
-      new THREE.PointsMaterial({
-        size: 0.8,
-        map: glow,
-        vertexColors: true,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
+    const m = new THREE.PointsMaterial({
+      size: WEB_SIZE,
+      map: glow,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    animatePoints(
+      m,
+      'web',
+      { uZoom: this.webZoom, uGather: this.webGather },
+      'attribute vec3 from; attribute vec2 look; uniform float uZoom; uniform float uGather;',
+      // 私たちの銀河のまわりから外へ、散らばった銀河がフィラメントに集まっていく。
+      // 引く途中で雲海の上や画面の外へはみ出す粒は、縁でぼかして隠す
+      `float wait = 0.5 * min(1.0, length(position.xz) / ${WEB.radius.toFixed(1)}) + 0.1 * look.y;
+      float pulled = smoothstep(wait, wait + 0.4, uGather);
+      transformed = mix(from, position, pulled) * uZoom;
+      vGrow = look.x * (0.45 + 0.55 * pulled)
+        * (1.0 - smoothstep(${(WEB.half - 4).toFixed(1)}, ${(WEB.half + 1).toFixed(1)}, abs(transformed.y)))
+        * (1.0 - smoothstep(${(WEB.radius * 0.65).toFixed(1)}, ${WEB.radius.toFixed(1)}, length(transformed.xz)));`,
     );
+    const p = new THREE.Points(g, m);
+    p.frustumCulled = false;
+    return p;
   }
 
   // p: 層の中での進み具合（0〜12）。値が下がれば世界も逆にたどって崩れていく。
   update(p: number, hue: number, dt: number, paused: boolean) {
-    if (!paused) this.spin += dt;
+    if (!paused) {
+      this.spin += dt;
+      this.time.value = this.spin;
+      // 公転はゆっくり始まる。まだ始まっていない段階では、始まる位置に戻しておく
+      // 外惑星まで引くと、遅い公転も見えるように時間を早送りする
+      const rate = EARTH_SPEED * sm(p, 8.6, 9.4) * (1 + (TIME_LAPSE - 1) * sm(p, 9.4, 9.85));
+      this.orbitTurn = p < 8.6 ? 0 : this.orbitTurn + dt * rate;
+      this.galaxyTurn = p < 9.8 ? 0 : this.galaxyTurn + dt * GALAXY_SPEED * sm(p, 9.8, 10.6);
+    }
     this.apply(p, hue);
   }
 
@@ -372,20 +617,17 @@ export class WorldView {
       this.hue = hue;
       this.dustMat.color.setHex(0xffd38a).offsetHSL(hue, 0, 0);
     }
-    // 粒子が降りて塵になり、塵が積もって大地になる
-    const settle = sm(p, 0.6, 2.3);
-    this.dust.scale.set(1, Math.max(0.03, 1 - settle), 1);
-    this.dust.rotation.y = this.spin * 0.03;
-    this.dustMat.opacity = (0.35 + sm(p, 0, 1) * 0.65) * (1 - sm(p, 2.2, 3.2));
-    this.dustMat.size = 0.6 + sm(p, 0.5, 1.5) * 0.4;
-    this.dust.visible = this.dustMat.opacity > 0.01;
-    this.planetMat.opacity = sm(p, 1.2, 2.4);
-    const opaque = this.planetMat.opacity > 0.999;
+    // 粒子が増えながら降りて塵になり、積もったところから大地が広がる
+    this.dustP.value = p;
+    this.dustMat.opacity = (0.55 + sm(p, 0, 1) * 0.35) * (1 - sm(p, 2.3, 3.3));
+    this.dust.visible = p > 0 && this.dustMat.opacity > 0.01;
+    this.land.value = Math.max(0, Math.min(1, (p - 1) / 1.9));
+    const opaque = this.land.value >= 1;
     if (this.planetMat.transparent === opaque) {
       this.planetMat.transparent = !opaque;
       this.planetMat.needsUpdate = true;
     }
-    this.planet.visible = this.planetMat.opacity > 0.01;
+    this.planet.visible = this.land.value > 0;
     // 土の色 → 緑の大地 → 大陸と海
     const life = sm(p, 3, 5.5);
     this.planetMat.color
@@ -423,42 +665,100 @@ export class WorldView {
     }
     // 引いていく：大陸 → 惑星 → 恒星系 → 銀河 → 宇宙
     // z は対数で表したカメラの引き具合。1 引くごとにおよそ 1/4 になる
-    const z = sm(p, 7, 8.6) * 1.6 + sm(p, 8.6, 10) * 2.2 + sm(p, 10, 11) * 2.2 + sm(p, 11, 12) * 2;
+    // 恒星系では、内惑星の軌道が収まるところから海王星の軌道が収まるところまで引く
+    const z =
+      sm(p, 7, 8.6) * 1.6 +
+      sm(p, 8.6, 9.3) * 1.5 +
+      sm(p, 9.4, 9.85) * 2.04 +
+      sm(p, 9.9, 10.4) * 1.3;
+    const out = sm(p, 10.9, 11.45); // 銀河が1つの粒になるまで引く
     const scale = 0.25 ** z;
     // 惑星の中心が、引くほど画面の中央（原点の少し上）に来る
     const centerUp = sm(p, 7, 8.6);
     this.surface.scale.setScalar(scale);
-    this.surface.position.y = R * scale * centerUp + 4 * centerUp;
-    this.surface.rotation.y = this.spin * 0.02 * centerUp;
+
+    // 太陽系の銀河での位置。画面の中心は太陽系から銀河の中心へ移り、太陽系は公転を始める
+    const gal = Math.max(0, Math.min(1, (p - 9.95) / 0.85));
+    const galScale = (1.2 + 1.4 * (1 - sm(p, 9.9, 10.8))) * 0.25 ** (out * GALAXY_OUT);
+    const wind = 0.35 + 0.65 * sm(p, 10, 10.85);
+    const galTurn = -(this.galaxyTurn + sm(p, 9.95, 10.85) * 0.9);
+    const toCore = sm(p, 9.95, 10.65);
+    const sunPos = this.armPoint(SUN_T, wind)
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), galTurn)
+      .multiplyScalar(galScale);
+    const focus = sunPos.clone().multiplyScalar(toCore);
+    this.galaxy.position.copy(sunPos).multiplyScalar(toCore - 1);
+
+    // 地球の軌道での位置。画面の中心は地球から太陽へ移り、地球は公転を始める
+    const toSun = sm(p, 8.65, 9.3);
+    const turn = START_TURN + this.orbitTurn + sm(p, 8.65, 9.4) * 1.2;
+    const earth = planetAt(PLANETS[EARTH], turn)
+      .applyQuaternion(this.system.quaternion)
+      .multiplyScalar(AU * scale);
+    this.system.position
+      .copy(earth)
+      .multiplyScalar(toSun - 1)
+      .add(focus);
+    this.surface.position.copy(earth).multiplyScalar(toSun).add(focus);
+    const lift = CENTER_Y + SYSTEM_LIFT * (toSun - sm(p, 9.95, 10.4));
+    this.surface.position.y += R * scale * centerUp + lift * centerUp;
+    this.system.position.y += lift;
+    this.galaxy.position.y = CENTER_Y;
+    const shown = 1 - sm(p, 9.9, 10.25);
+    for (const pl of this.planets) {
+      planetAt(PLANETS[pl.k], turn, pl.mesh.position).multiplyScalar(AU);
+      // 外惑星は、海王星の軌道まで引いても見える大きさを保つ
+      pl.mesh.scale.setScalar(pl.giant ? Math.max(1, 0.42 / (pl.r * scale)) : 1);
+      const o = (pl.giant ? sm(p, 9.4, 9.6) : sm(p, 8.6, 9.2)) * shown;
+      for (const m of pl.mats) m.opacity = o;
+      pl.mesh.visible = o > 0.01;
+    }
+    // 地球は公転を始めながら、自転軸を実際の向きへゆっくり傾ける。中心の位置は変えない
+    const up = new THREE.Vector3(0, 1, 0);
+    const tilt = new THREE.Quaternion().slerp(this.earthTilt, sm(p, 8.5, 9.5));
+    this.surface.quaternion.setFromAxisAngle(up, this.spin * 0.02 * centerUp).premultiply(tilt);
+    this.surface.position.addScaledVector(up.clone().applyQuaternion(tilt).sub(up), R * scale);
     (this.atmo.material as THREE.MeshBasicMaterial).opacity = sm(p, 7.6, 8.4) * 0.18;
     (this.moon.material as THREE.MeshStandardMaterial).opacity = sm(p, 7.8, 8.6);
     this.moon.visible = (this.moon.material as THREE.MeshStandardMaterial).opacity > 0.01;
-    // 恒星系：惑星は内側から3番目の軌道の上
-    const sys = sm(p, 8.6, 9.6);
-    this.system.visible = sys > 0.01 && p < 11.2;
-    const orbit = R * 7.4;
+    // 恒星系
+    const sys = sm(p, 8.6, 9.4);
+    const away = 1 - sm(p, 10.9, 11.15);
+    this.system.visible = sys > 0.01 && away > 0.01;
     this.system.scale.setScalar(scale);
-    this.system.position.set(-orbit * scale, this.surface.position.y, 0);
-    this.sunMat.opacity = sys * (1 - sm(p, 10.6, 11.2));
-    for (const m of this.orbitMats)
-      (m as THREE.MeshBasicMaterial).opacity = sys * 0.6 * (1 - sm(p, 10, 10.8));
-    // 惑星も恒星系と一緒に小さくなり、太陽のまわりの一点になる
-    this.surface.visible = scale * R > 0.15 || p < 9;
-    // 銀河：恒星系がその腕の中の一点になる
-    const gal = sm(p, 9.6, 10.6);
-    const gm = this.galaxy.material as THREE.PointsMaterial;
-    gm.opacity = gal * (1 - sm(p, 10.9, 11.7) * 0.85) * 0.9;
-    this.galaxy.visible = gm.opacity > 0.01;
-    this.galaxy.scale.setScalar(0.25 ** Math.max(0, z - 4.3) * 1.6);
-    this.galaxy.position.y = 4;
-    this.galaxy.rotation.y = this.spin * 0.04;
-    // 宇宙：銀河の泡
-    const uni = sm(p, 10.8, 11.8);
+    this.sunMat.opacity = sys * away;
+    // 小さくなっても、腕の中の1つの星として見える大きさを保つ
+    this.sun.scale.setScalar(Math.max(R * 5, (1.6 + 0.8 * sm(p, 9.9, 10.3)) / scale));
+    // 軌道の線は、画面に収まる大きさまで縮むにつれて現れる
+    this.orbitMats.forEach((m, k) => {
+      m.opacity = sys * 0.5 * shown * (1 - sm(PLANETS[k].a * AU * scale, 50, 110));
+    });
+    // 地球も恒星系と一緒に小さくなり、太陽のまわりの一点になる
+    this.surface.visible = scale * R > 0.06 || p < 9;
+    // 銀河：太陽系から腕が伸び、最後にバルジが光り始める
+    const galFade = 1 - sm(out, 0.5, 0.95);
+    const bulge = sm(p, 10.35, 10.85);
+    this.galaxyGrow.value = gal;
+    this.galaxyWind.value = wind;
+    this.galaxyMat.opacity = 0.9 * galFade;
+    this.bulgeMat.opacity = bulge * 0.7 * galFade;
+    this.haloMat.opacity = bulge * 0.3 * galFade;
+    this.core.material.opacity = bulge;
+    // 縮むにつれて粒も小さくし、光が固まって白く飛ばないようにする
+    this.galaxyMat.size = this.bulgeMat.size = 0.9 * Math.min(1, galScale * 1.4);
+    // 縮みきった銀河は、網目の中の1つの光として残る
+    const core = Math.max(1, 1.5 / (9 * galScale));
+    this.core.scale.set(9 * core, 6.5 * core + 2.5 * core * out, 1);
+    this.galaxy.visible = gal > 0;
+    this.galaxy.scale.setScalar(galScale);
+    this.galaxy.rotation.y = galTurn;
+    // 宇宙：銀河と同じ割合で縮みながら周りの銀河が現れ、網目に集まる
     const um = this.universe.material as THREE.PointsMaterial;
-    um.opacity = uni * 0.85;
-    this.universe.visible = uni > 0.01;
-    this.universe.scale.setScalar(0.25 ** Math.max(0, z - 6) * 1.1);
-    this.universe.position.y = 4;
-    this.universe.rotation.y = this.spin * 0.03;
+    um.opacity = sm(p, 11, 11.3);
+    this.universe.visible = um.opacity > 0.01;
+    this.webZoom.value = 0.25 ** ((out - 1) * GALAXY_OUT) * (1 + 0.5 * (1 - sm(p, 11.4, 12)));
+    this.webGather.value = sm(p, 11.2, 11.85);
+    this.universe.position.y = CENTER_Y;
+    this.universe.rotation.y = this.spin * 0.012;
   }
 }
