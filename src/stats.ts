@@ -2,7 +2,7 @@
 import { type Big, cmp, fmt, isPlain, num, pow10, ZERO } from './core/big';
 import { type BType, DEFS, GENS, genRange, MAX_GEN, namedById, type PortDef } from './core/defs';
 import { portsOf } from './core/graph';
-import { describeLaw, OMEGA } from './core/law';
+import { closeness, describeLaw, lowestCoord, OMEGA } from './core/law';
 import {
   BALANCE,
   type Building,
@@ -102,11 +102,18 @@ function idleLines(s: GameState, st: TechStat): string[] {
 
 const signed = (x: number) => `${x < 0 ? '' : '+'}${sig(x)}`;
 
+// 10^d。1 にごく近ければ、1 との差が見える桁まで出す
+function factor(d: number): string {
+  const x = Math.abs(10 ** d - 1);
+  if (x === 0 || x >= 0.01) return fmt(pow10(num(d)));
+  return (10 ** d).toFixed(Math.min(12, 1 - Math.floor(Math.log10(x))));
+}
+
 // 座標 φ_j で毎秒 d ずつ伸びるときの表記
 export function rateLabel(j: number, d: number): string {
   if (j === 0) return `${d < 0 ? '−' : '+'}${fmt(num(Math.abs(d)))} /秒`;
-  if (j === 1) return `×${fmt(pow10(num(d)))} /秒`;
-  if (j === 2) return `^${fmt(pow10(num(d)))} /秒`;
+  if (j === 1) return `×${factor(d)} /秒`;
+  if (j === 2) return `^${factor(d)} /秒`;
   if (j === 3) return `塔 ${signed(d)}段 /秒`;
   if (j >= OMEGA) return `矢印の入れ子 ${signed(d)}重 /秒`;
   const arrows = j - 1;
@@ -701,7 +708,8 @@ export function matterTip(
     if (cmp(d.gate, d.matter) < 0)
       rows.push(
         line('今の流量', withIcon('m', esc(fmt(d.gate))), 'bad'),
-        note('流量が世界にある量を超えるまで、物質は増えない'),
+        row('流量の伸びが物質に加わる割合', fmtPct(closeness(d.matter, d.gate))),
+        note('流量が世界にある量より小さい間は、流量の伸びた分が加わる。級が近いほど多く加わる'),
       );
     rows.push(...growthRows(s, d, j));
   }
@@ -770,7 +778,7 @@ export function matterTip(
 
 // 流量の伸びを、特異点と時間で回るリアクターに分ける
 function growthRows(s: GameState, d: Derived, j: number | null): string[] {
-  const coord = j ?? (cmp(d.gate, GOOGOL) < 0 ? 0 : firstCoord(d.gate));
+  const coord = j ?? (cmp(d.gate, GOOGOL) < 0 ? 0 : lowestCoord(d.gate, 1));
   const g = growthParts(s, d, coord);
   if (!g) return [];
   const rows = [row('流量の伸び（今後1秒）', rateLabel(coord, g.total))];
@@ -791,10 +799,4 @@ function growthRows(s: GameState, d: Derived, j: number | null): string[] {
   if (g.parts.length > 1 && Math.abs(rest) > Math.abs(g.total) * 0.01)
     rows.push(line('同時に進む分', `${rateLabel(coord, rest)}${share(rest)}`, tone(rest)));
   return rows;
-}
-
-// 値を普通の数で測れる、最も低い座標
-function firstCoord(v: Big): number {
-  for (let j = 1; j < OMEGA; j++) if (plainPhi(j, v) !== null) return j;
-  return OMEGA;
 }

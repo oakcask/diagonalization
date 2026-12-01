@@ -7,7 +7,6 @@ import {
   KLIM,
   log10,
   max,
-  norm,
   num,
   pow10,
   rank,
@@ -50,7 +49,7 @@ import {
   parseHex,
   turn,
 } from './hex';
-import { type Law, measureLaw, OMEGA, phi, phiInv } from './law';
+import { accrue, type Law, measureLaw, OMEGA, phi, phiInv } from './law';
 import { hashSeed, rng } from './rng';
 import { hasCell, makeTerrain, rimOf, type Terrain } from './terrain';
 import {
@@ -339,11 +338,7 @@ function mindexInv(m: number): Big {
   const c = NAMED_COORDS[i];
   if (i === last || !c) return NAMED_VALUES[i];
   const y = c.a + (c.b - c.a) * Math.max(0, m - i);
-  const v = phiInv(c.j, num(c.log ? Math.exp(y) : y));
-  if (c.j < OMEGA || c.log) return v;
-  // 矢印の入れ子の座標には、正規化で k が下がり、対応する値のない区間がある。その上の端の値にする
-  const k = Math.floor((y - Math.floor(y)) * KLIM);
-  return k >= 1 && v.n === Math.floor(y) && v.k < k ? norm(v.n, k - 1, 1e10) : v;
+  return phiInv(c.j, num(c.log ? Math.exp(y) : y));
 }
 
 export function utilization(gen: number, v: Big): number {
@@ -1295,6 +1290,17 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
         b.count += evalTerms(iterRateTerms(s, d.speed)) * dt;
       }
     });
+  // 流量が世界にある量より小さくても、時間で伸びた分は物質に加わる。
+  // 配線や停止の切り替えで跳ねた分を数えないよう、回路を固定したまま測る
+  if (d.linked && cmp(d.gate, s.matter) < 0) {
+    const counts = new Map(s.buildings.map((b) => [b.id, b.count]));
+    const nodes = d.graph.nodes.map((nd, i) => ({
+      ...nd,
+      count: counts.get(d.nodeIds[i]) ?? nd.count,
+    }));
+    const grown = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evalCtx(s)).gate;
+    s.matter = accrue(s.matter, d.gate, grown);
+  }
   // 反物質：不足なら新しいものから自動停止、余裕ができたら古いものから再開
   const cands = s.buildings
     .filter((b) => b.built && !b.manualStop && !DEFS[b.type].generates)

@@ -230,7 +230,7 @@ describe('設備の表示', () => {
     expect(growthParts(s, d2, 0)!.parts).toHaveLength(1);
     const t2 = text(matterTip(s, d2, { label: '速さ', title: '' }, null));
     expect(t2).toContain('手動停止');
-    expect(t2).toContain('物質は増えない');
+    expect(t2).toContain('流量の伸びた分が加わる');
   });
   it('物質の内訳は、途切れていても巨大な値でも作れる', () => {
     const { s, x } = line();

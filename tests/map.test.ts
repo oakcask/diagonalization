@@ -203,6 +203,49 @@ describe('map', () => {
   });
 });
 
+describe('materialized matter', () => {
+  const setup = () => {
+    const s = game();
+    placePath(s, row(0, 3), 'm');
+    const x = put(s, 'bigx', at(4));
+    const last = cellsOf(x).reduce((a, h) => (h.r === 0 ? Math.max(a, h.q) : a), 0);
+    placePath(s, row(last, 15), 'm');
+    built(s);
+    s.wellCount = 100;
+    step(s, 0);
+    return { s, x };
+  };
+
+  it('keeps growing by the growth of the flow after a facility is stopped', () => {
+    const { s, x } = setup();
+    const peak = s.matter.h;
+    x.manualStop = true;
+    const before = derive(s).gate.h;
+    expect(before).toBeLessThan(peak);
+    for (let i = 0; i < 10; i++) step(s, 0.1);
+    expect(s.matter.h - peak).toBeCloseTo(derive(s).gate.h - before);
+    expect(s.matter.h).toBeGreaterThan(peak);
+  });
+
+  it('does not count jumps made by switching facilities', () => {
+    const { s, x } = setup();
+    const peak = s.matter.h;
+    for (let i = 0; i < 20; i++) {
+      x.manualStop = !x.manualStop;
+      step(s, 0);
+    }
+    expect(s.matter.h).toBe(peak);
+  });
+
+  it('stays while the flow is cut', () => {
+    const { s } = setup();
+    const peak = s.matter.h;
+    remove(s, at(2));
+    for (let i = 0; i < 10; i++) step(s, 0.1);
+    expect(s.matter.h).toBe(peak);
+  });
+});
+
 describe('wiring', () => {
   it('connects along the path and reports the route in order', () => {
     const s = game();

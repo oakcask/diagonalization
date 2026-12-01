@@ -188,8 +188,12 @@ export function nestInv(s: Big): Big {
   const u = L - k;
   const h = 10 ** (11 ** u - 1) - 1;
   const inner = norm(0, k, h);
-  if (n === 0) return inner;
-  return norm(n + inner.n, inner.k, inner.h);
+  if (n === 0 && k === 0) return inner;
+  // 正規化で k が下がり、対応する値のない座標の区間がある。その上の端の値にする
+  // （丸め誤差で norm が下の段に戻さないよう、わずかに内側にする）
+  const low = k === 1 ? Math.log10(HL) : 1 + slogPlain(k, HL);
+  const floor: Big = k >= 1 ? { n, k, h: low * (1 + 1e-6) } : { n, k: 0, h: KLIM };
+  return max(floor, n === 0 ? inner : norm(n + inner.n, inner.k, inner.h));
 }
 
 // ---- 進行度（級）の尺度。単調な実数 ----

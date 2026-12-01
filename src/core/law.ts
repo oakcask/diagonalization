@@ -43,6 +43,37 @@ export function phiInv(j: number, y: Big): Big {
   return hyper(j - 1, y);
 }
 
+// 普通の数で測れる、最も低い座標
+export function lowestCoord(x: Big, from = 0): number {
+  for (let j = from; j < OMEGA; j++) if (isPlain(phi(j, x))) return j;
+  return OMEGA;
+}
+
+// 0 に近い値の対数は大きな負になるので、0 で切る
+function coordAt(j: number, x: Big): number {
+  return Math.max(0, phi(j, x).h);
+}
+
+// 物質 m より小さい流量の伸びが、物質に加わる割合。級が近いほど 1 に近い。
+// 普通の数なら足し算そのものなので 1
+export function closeness(m: Big, flow: Big): number {
+  if (cmp(flow, m) >= 0) return 1;
+  const j = lowestCoord(m);
+  if (j === 0) return 1;
+  return Math.min(1, coordAt(j, flow) / coordAt(j, m));
+}
+
+// 物質 m に、流量が from から to へ伸びた分を足す。
+// 大きな数どうしの足し算は大きい方に吸収されるので、m を測れる座標の上で足す
+export function accrue(m: Big, from: Big, to: Big): Big {
+  if (cmp(to, from) <= 0) return m;
+  if (cmp(to, m) >= 0) return to;
+  const j = lowestCoord(m);
+  const y = coordAt(j, m);
+  const next = y + (coordAt(j, to) - coordAt(j, from)) * closeness(m, to);
+  return next > y ? max(m, phiInv(j, num(next))) : m;
+}
+
 function shift(j: number, d: number, x: Big, n: Big): Big {
   if (j >= 1 && isPlain(x) && x.h <= 0) return x;
   if (j >= 2 && isPlain(x) && x.h <= 1.0001) return x;

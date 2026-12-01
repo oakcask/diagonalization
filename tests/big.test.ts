@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { add, arrowBig, cmp, fmt, hyper, log10, mulNum, num, pow10 } from '../src/core/big';
-import { applyLaw, applyLifted, describeLaw, measureLaw, OMEGA } from '../src/core/law';
+import {
+  add,
+  arrowBig,
+  type Big,
+  cmp,
+  fmt,
+  hyper,
+  log10,
+  mulNum,
+  nestCoord,
+  nestInv,
+  norm,
+  num,
+  pow10,
+} from '../src/core/big';
+import { accrue, applyLaw, applyLifted, describeLaw, measureLaw, OMEGA } from '../src/core/law';
 
 describe('Big', () => {
   it('formats and orders', () => {
@@ -21,6 +35,50 @@ describe('Big', () => {
     const A = arrowBig(num(500), num(10));
     expect(A.n).toBe(1);
     expect(cmp(A, hyper(99, num(5)))).toBe(1);
+  });
+});
+
+describe('accrue', () => {
+  it('is plain addition for plain numbers', () => {
+    expect(accrue(num(1e6), num(100), num(150)).h).toBe(1e6 + 50);
+  });
+
+  it('adds growth in the coordinate of the total, less the further the flow is', () => {
+    const digits = (x: number) => norm(0, 1, x);
+    const gain = (f: number) => accrue(digits(1000), digits(f), digits(f + 1)).h - 1000;
+    expect(gain(998)).toBeCloseTo(0.999);
+    expect(gain(499)).toBeCloseTo(0.5);
+    expect(gain(1)).toBeLessThan(0.01);
+    expect(accrue(digits(1000), num(0), num(3)).h).toBeLessThan(1000.001);
+    expect(accrue(digits(1000), digits(500), digits(400))).toEqual(digits(1000));
+  });
+
+  it('follows the flow once it overtakes', () => {
+    expect(accrue(num(100), num(90), num(200))).toEqual(num(200));
+  });
+
+  it('grows at every class and never shrinks', () => {
+    const tops = [norm(0, 1, 5e9), norm(0, 2, 8), norm(0, 2, 1e6), norm(0, 5, 40)];
+    tops.push({ n: 0, k: 99, h: 1e6 }, { n: 1, k: 1, h: 50 }, { n: 30, k: 4, h: 100 });
+    for (const m of tops) {
+      const f = norm(m.n, m.k, m.h * 0.9);
+      const to = norm(m.n, m.k, m.h * 0.91);
+      const r = accrue(m, f, to);
+      expect(cmp(r, m), JSON.stringify(m)).toBe(1);
+      expect(cmp(accrue(r, f, to), r)).toBe(1);
+    }
+  });
+
+  it('crosses the gaps of the nest coordinate in small steps', () => {
+    for (const n of [0, 3]) {
+      let m: Big = { n, k: 2, h: 3 };
+      for (let i = 0; i < 20000; i++) {
+        const next = nestInv(num(nestCoord(m) + 1e-4));
+        expect(cmp(next, m)).toBe(1);
+        m = next;
+      }
+      expect(nestCoord(m)).toBeGreaterThan(n + 1);
+    }
   });
 });
 
