@@ -157,6 +157,9 @@ function nextMilestone(s: GameState) {
   return NAMED.find((n) => !s.milestones.includes(n.id)) ?? NAMED[NAMED.length - 1];
 }
 
+// 進捗バーが追いつく時定数（秒）。この3倍ほどでほぼ追いつく
+const GOAL_CHASE = 0.25;
+
 export class UI {
   paletteSig = '';
   tools = $('palette').querySelector<HTMLElement>('.pal-body')!;
@@ -308,7 +311,7 @@ export class UI {
         <div class="val"><span class="dim">次 ▸</span> ${esc(next.name)} <span class="badge">${esc(next.note)}</span></div>
 `,
     );
-    this.goalBar(s, pg.ratio, progressInfo(s.genMax, next.value).ratio, paused);
+    this.goalBar(s, next.id, pg.ratio, progressInfo(s.genMax, next.value).ratio, paused);
     this.fill(
       'num',
       `
@@ -340,8 +343,9 @@ export class UI {
 
   // 次の目標への進捗。描き直すとアニメーションが頭に戻るので、要素は使い回す。
   // 巻き戻って減った分は、最大に到達した位置まで残像で見せる
-  goalBar(s: GameState, ratio: number, peak: number, paused: boolean) {
+  goalBar(s: GameState, goal: string, ratio: number, peak: number, paused: boolean) {
     const el = this.goalEl;
+    const at = this.chaseGoal(s, goal, ratio);
     const state = this.rewinding ? 'back' : this.stuck ? 'stall' : this.rate ? 'up' : '';
     const fell = peak - ratio > 0.003;
     const cls = [
@@ -353,8 +357,23 @@ export class UI {
     ];
     const name = cls.filter(Boolean).join(' ');
     if (el.className !== name) el.className = name;
-    el.style.setProperty('--at', `${ratio * 100}%`);
+    el.style.setProperty('--at', `${at * 100}%`);
     el.style.setProperty('--peak', `${peak * 100}%`);
+  }
+
+  // バーの表示位置。効率が急に変わっても飛ばず、実時間で速やかに追いつく。
+  // 目標が次に移ったら 0 から伸ばし直し、世代や世界が変わったら飛ばす
+  goalShown: { s: GameState; gen: number; goal: string; at: number; t: number } | null = null;
+  chaseGoal(s: GameState, goal: string, ratio: number): number {
+    const t = performance.now() / 1000;
+    const last = this.goalShown;
+    let at = ratio;
+    if (last && last.s === s && last.gen === s.gen) {
+      const from = last.goal === goal ? last.at : 0;
+      at = ratio + (from - ratio) * Math.exp(-(t - last.t) / GOAL_CHASE);
+    }
+    this.goalShown = { s, gen: s.gen, goal, at, t };
+    return at;
   }
 
   // 物質の増え方。グーゴルまではそのまま毎秒の増分、その先は時間に対してほぼ一定の速さで伸びる座標で測る
