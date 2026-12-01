@@ -5,6 +5,8 @@ export default defineConfig({
   testMatch: '**/*.spec.mjs',
   fullyParallel: false,
   workers: 1,
+  // CI の SwiftShader では描画を伴う操作に時間がかかる。各 assertion の待機上限は既定のまま。
+  timeout: 60_000,
   use: {
     baseURL: 'http://127.0.0.1:5180',
     viewport: { width: 1400, height: 860 },
