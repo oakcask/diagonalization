@@ -403,7 +403,7 @@ export class UI {
       const j = cmp(first.v, GOOGOL) < 0 ? 0 : lowestCoord(first.v, 1);
       const at = (v: Big) => (j === 0 ? toNumber(v) : (plainPhi(j, v) ?? 0));
       return {
-        label: rateLabel(j, (at(end.v) - at(first.v)) / (end.t - first.t)),
+        label: rateLabel(j, (at(end.v) - at(first.v)) / (end.t - first.t), end.v),
         title: '反物質の不足で燃える量が、増える量を上回っています',
       };
     }
@@ -422,7 +422,7 @@ export class UI {
       const rate = (toNumber(c.v) - toNumber(a.v)) / (c.t - a.t);
       this.rate = { j: 0, d: rate, a: rate };
       return {
-        label: rateLabel(0, rate),
+        label: rateLabel(0, rate, c.v),
         title: `毎秒の増分（値の大きさの目安 ${strength(d.matter)}）`,
       };
     }
@@ -432,7 +432,7 @@ export class UI {
       const { j, d: rate } = this.rate;
       const cls = lawClass({ kind: 'shift', j, d: rate });
       return {
-        label: rateLabel(j, rate),
+        label: rateLabel(j, rate, c.v),
         title: `増え方：${cls}級（値の大きさの目安 ${strength(d.matter)}）`,
       };
     }

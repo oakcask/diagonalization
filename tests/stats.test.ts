@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { num, toNumber, ZERO } from '../src/core/big';
+import { num, pow10, toNumber, ZERO } from '../src/core/big';
 import { GOOGOLPLEX, GRAHAM, pose } from '../src/core/defs';
 import { OMEGA } from '../src/core/law';
 import {
@@ -26,6 +26,7 @@ import {
   facilityStats,
   matterTip,
   powerTip,
+  rateLabel,
   researchTip,
   techUpkeepTip,
   termLines,
@@ -243,6 +244,34 @@ describe('設備の表示', () => {
     const t2 = text(matterTip(s, d2, { label: '速さ', title: '' }, null));
     expect(t2).toContain('手動停止');
     expect(t2).toContain('今の流量');
+  });
+  it('1 にごく近い累乗は、今の値に対する倍率で表す', () => {
+    const at = pow10(num(5.384e15)); // 10^10^15.7
+    const d = (digits: number) => Math.log10(1 + digits / 5.384e15);
+    expect(rateLabel(2, 1.37654e-9 * Math.LOG10E, at)).toMatch(/^×10\^7\.41e6 \/秒$/);
+    expect(rateLabel(2, -1.37654e-9 * Math.LOG10E, at)).toMatch(/^÷10\^7\.41e6 \/秒$/);
+    // 桁数の増え方そのものが大きいとき
+    expect(rateLabel(2, d(1e13), at)).toBe('×10^10^13.0 /秒');
+    // 累乗として読める速さと、測れない大きさの値は累乗のまま
+    expect(rateLabel(2, Math.log10(1.5), at)).toBe('^1.50 /秒');
+    expect(rateLabel(2, 1e-9, GRAHAM)).toMatch(/^\^1\.0000/);
+  });
+  it('桁数の伸びを、流量の桁数と並べて出す', () => {
+    const { s, x } = line();
+    remove(s, x);
+    s.unlocked.push('bottle');
+    s.wellCount = 0.001;
+    s.bottles.push({
+      ...makeBottle(s, false),
+      id: 1,
+      size: 1,
+      law: { kind: 'shift', j: 1, d: 2e10 },
+    });
+    place(s, 'bottle', { q: 1, r: 0 }, pose(), 1)!.built = true;
+    expect(derive(s).linked).toBe(true);
+    // 特異点の累計が1秒で 0.001 から 1.001 になる
+    const t = text(matterTip(s, derive(s), { label: '', title: '' }, 2));
+    expect(t).toMatch(/流量の伸び（今後1秒） ×.* 桁数の伸び \+3\.0\d 桁（全 2\.00e10 桁）/);
   });
   it('物質の内訳は、途切れていても巨大な値でも作れる', () => {
     const { s, x } = line();

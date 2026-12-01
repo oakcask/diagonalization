@@ -1,5 +1,5 @@
 // 設備の状態の行と、その値がどう決まったかの内訳。詳細パネルとマップのツールチップが使う
-import { type Big, cmp, fmt, isPlain, num, pow10, ZERO } from './core/big';
+import { type Big, cmp, fmt, isPlain, log10, num, pow10, ZERO } from './core/big';
 import { type BType, DEFS, GENS, genRange, MAX_GEN, namedById, type PortDef } from './core/defs';
 import { portsOf } from './core/graph';
 import { describeLaw, lowestCoord, OMEGA } from './core/law';
@@ -116,11 +116,25 @@ function factor(d: number): string {
   return (10 ** d).toFixed(Math.min(12, 1 - Math.floor(Math.log10(x))));
 }
 
-// 座標 φ_j で毎秒 d ずつ伸びるときの表記
-export function rateLabel(j: number, d: number): string {
+// 値 at が φ_2 で d だけ動く間に、増える（減る）桁数。累乗としてはっきり見える動きなら null
+function digitGain(at: Big, d: number): Big | null {
+  const y = plainPhi(2, at);
+  const x = Math.abs(Math.expm1(d * Math.LN10));
+  if (y === null || x === 0 || x >= 0.01) return null;
+  return pow10(num(y + Math.log10(x)));
+}
+
+// 座標 φ_j で毎秒 d ずつ伸びるときの表記。at は今の値。
+// 1 にごく近い累乗（^1.000000001 など）は変化が読み取れないので、今の値に対する倍率で表す
+export function rateLabel(j: number, d: number, at: Big): string {
   if (j === 0) return `${d < 0 ? '−' : '+'}${fmt(num(Math.abs(d)))} /秒`;
   if (j === 1) return `×${factor(d)} /秒`;
-  if (j === 2) return `^${factor(d)} /秒`;
+  if (j === 2) {
+    const gain = digitGain(at, d);
+    if (!gain) return `^${factor(d)} /秒`;
+    const times = isPlain(gain) ? factor(gain.h) : fmt(pow10(gain));
+    return `${d < 0 ? '÷' : '×'}${times} /秒`;
+  }
   if (j === 3) return `塔 ${signed(d)}段 /秒`;
   if (j >= OMEGA) return `矢印の入れ子 ${signed(d)}重 /秒`;
   const arrows = j - 1;
@@ -791,7 +805,16 @@ function growthRows(s: GameState, d: Derived, j: number | null): string[] {
   const coord = j ?? (cmp(d.gate, GOOGOL) < 0 ? 0 : lowestCoord(d.gate, 1));
   const g = growthParts(s, d, coord);
   if (!g) return [];
-  const rows = [row('流量の伸び（今後1秒）', rateLabel(coord, g.total))];
+  const rows = [row('流量の伸び（今後1秒）', rateLabel(coord, g.total, d.gate))];
+  // 倍率は大きくても、流量の表示はほとんど動かない。全体の桁数と並べて見せる
+  const gain = coord === 2 ? digitGain(d.gate, g.total) : null;
+  if (gain)
+    rows.push(
+      line(
+        '桁数の伸び',
+        `${g.total < 0 ? '−' : '+'}${fmt(gain)} 桁（全 ${fmt(log10(d.gate))} 桁）`,
+      ),
+    );
   const sum = g.parts.reduce((a, p) => a + p.d, 0);
   const share = (x: number) =>
     g.total > 0 && x >= 0 && sum > 0 ? `（${fmtPct(x / Math.max(sum, g.total))}）` : '';
@@ -803,10 +826,10 @@ function growthRows(s: GameState, d: Derived, j: number | null): string[] {
   };
   const tone = (x: number): Tone => (x > 0 ? 'good' : x < 0 ? 'bad' : '');
   for (const p of [...g.parts].sort((a, b) => b.d - a.d))
-    rows.push(line(name(p), `${rateLabel(coord, p.d)}${share(p.d)}`, tone(p.d)));
+    rows.push(line(name(p), `${rateLabel(coord, p.d, d.gate)}${share(p.d)}`, tone(p.d)));
   // 同時に進むことで、別々に進めた合計より増える（減る）分
   const rest = g.total - sum;
   if (g.parts.length > 1 && Math.abs(rest) > Math.abs(g.total) * 0.01)
-    rows.push(line('同時に進む分', `${rateLabel(coord, rest)}${share(rest)}`, tone(rest)));
+    rows.push(line('同時に進む分', `${rateLabel(coord, rest, d.gate)}${share(rest)}`, tone(rest)));
   return rows;
 }
