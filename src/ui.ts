@@ -49,6 +49,11 @@ export type Tool =
   | { kind: 'remove' }
   | { kind: 'move'; id: number };
 
+export interface MapTip {
+  html: string;
+  place: boolean; // 設備の配置中の操作説明
+}
+
 export interface UIHandlers {
   setTool(t: Tool): void;
   togglePause(): void;
@@ -523,10 +528,10 @@ export class UI {
 
   tipHtml = '';
   // ポインタが乗っているもの（HUD の要素かマップのマス）のツールチップ
-  tooltip(s: GameState, d: Derived, cell: Hex | null, mx: number, my: number) {
+  tooltip(map: MapTip | null, mx: number, my: number) {
     const el = $('tooltip');
     const target = this.tipTarget();
-    const html = target ? target.dataset.tip! : cell ? tooltipHtml(s, d, cell) : '';
+    const html = target ? target.dataset.tip! : (map?.html ?? '');
     if (!html) {
       el.classList.add('hidden');
       this.tipHtml = '';
@@ -538,10 +543,14 @@ export class UI {
     }
     el.classList.remove('hidden');
     el.classList.toggle('hud', !!target);
+    const place = !target && !!map?.place;
+    el.classList.toggle('place', place);
     const w = el.offsetWidth;
     const h = el.offsetHeight;
-    let x = mx + 18 + w > window.innerWidth ? mx - 14 - w : mx + 18;
-    let y = Math.min(window.innerHeight - h - 8, my + 16);
+    // 配置中は、ゴーストと口を隠さないように離す
+    const [right, left, down] = place ? [64, 64, 44] : [18, 14, 16];
+    let x = mx + right + w > window.innerWidth ? mx - left - w : mx + right;
+    let y = Math.min(window.innerHeight - h - 8, my + down);
     if (target) {
       // HUD では要素を隠さないように、パレットと研究は右、詳細は左、ほかは枠の下（入らなければ上）に置く
       const side = target.closest('#palette, #tech')?.getBoundingClientRect();
@@ -654,6 +663,21 @@ export class UI {
   get modalOpen() {
     return !$('modal').classList.contains('hidden');
   }
+}
+
+// 設備の配置中に、ポインタのそばに出す操作の説明
+export function placeTipHtml(s: GameState, tool: Extract<Tool, { kind: 'build' }>): string {
+  const size =
+    tool.type === 'bottle'
+      ? (s.bottles.find((b) => b.id === tool.bottleId)?.size ?? 1)
+      : DEFS[tool.type].size;
+  const keys = [
+    ['左クリック', '配置'],
+    ['R', '回転'],
+  ];
+  if (canFlip(tool.type, size)) keys.push(['V', '反転']);
+  keys.push(['右クリック / Esc', '取消']);
+  return keys.map(([k, label]) => `<kbd>${k}</kbd><span>${label}</span>`).join('');
 }
 
 export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {

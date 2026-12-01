@@ -41,10 +41,13 @@ import {
   ascendHtml,
   choiceHtml,
   helpHtml,
+  type MapTip,
   PALETTE_ORDER,
+  placeTipHtml,
   resultHtml,
   type Tool,
   titleHtml,
+  tooltipHtml,
   UI,
 } from './ui';
 
@@ -479,6 +482,16 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+// マップに出すツールチップ。設備の配置中は操作の説明、パイプ・移動とドラッグ中は出さない
+function mapTip(): MapTip | null {
+  if (!hover || busy || dragging) return null;
+  if (tool.kind === 'build')
+    return s.status === 'play' ? { html: placeTipHtml(s, tool), place: true } : null;
+  if (tool.kind === 'select' || tool.kind === 'remove')
+    return { html: tooltipHtml(s, d, hover), place: false };
+  return null;
+}
+
 // ---- ループ ----
 let last = performance.now();
 function loop(now: number) {
@@ -530,14 +543,7 @@ function loop(now: number) {
     techPanel.update(s, d);
     buildPanel.update(s, d, selected);
     ui.compass(view.heading);
-    // 配置中・ドラッグ中はツールチップを出さない
-    ui.tooltip(
-      s,
-      d,
-      !busy && !dragging && (tool.kind === 'select' || tool.kind === 'remove') ? hover : null,
-      mouse.x,
-      mouse.y,
-    );
+    ui.tooltip(mapTip(), mouse.x, mouse.y);
     if (now - lastSave > 5000 && s.status === 'play') {
       lastSave = now;
       save();

@@ -55,3 +55,34 @@ test('a symmetric facility has no flip button', async ({ page }) => {
   await expect(flip(page)).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('flip.png') });
 });
+
+test('操作説明は配置中のゴーストと一緒に出て、取消で消える', async ({ page }) => {
+  await page.evaluate(() => {
+    window.game.s.unlocked = ['bigx', 'smallx'];
+  });
+  await page.waitForTimeout(1000);
+  const tip = page.locator('#tooltip');
+  const p = await at(page, 6, 0);
+  await page.mouse.move(p.x, p.y);
+  await expect(tip).toBeHidden();
+
+  // 裏返しても変わらない設備には、V を出さない
+  await page.keyboard.press('2');
+  await expect(tip).toHaveText('左クリック配置R回転右クリック / Esc取消');
+  await page.locator('#palette [data-tool="bigx"]').click();
+  await expect(tip).not.toContainText('左クリック'); // パレットの上では設備の説明
+  await page.mouse.move(p.x, p.y);
+  await expect(tip).toHaveText('左クリック配置R回転V反転右クリック / Esc取消');
+  await expect(tip).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('place.png') });
+
+  // 配置しても連続して置けるので、出たまま
+  await page.mouse.click(p.x, p.y);
+  await expect(tip).toContainText('左クリック');
+  await page.keyboard.press('Escape');
+  await expect(tip).not.toContainText('左クリック');
+  await page.keyboard.press('1');
+  await expect(tip).toContainText('左クリック');
+  await page.mouse.click(p.x, p.y, { button: 'right' });
+  await expect(tip).not.toContainText('左クリック');
+});

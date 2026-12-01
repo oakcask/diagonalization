@@ -846,6 +846,19 @@ input.seed {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+#tooltip.place {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 2px 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+#tooltip.place kbd {
+  justify-self: end;
+  margin-left: 0;
+}
 #tooltip kbd {
   display: inline-block;
   font-family: var(--mono);
