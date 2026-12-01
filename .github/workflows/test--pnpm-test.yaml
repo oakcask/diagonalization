@@ -13,6 +13,7 @@ on:
       - docs/**
       - package.json
       - pnpm-lock.yaml
+      - playwright.config.ts
       - tsconfig.json
       - vite.config.ts
       - src/**
@@ -30,6 +31,7 @@ on:
       - docs/**
       - package.json
       - pnpm-lock.yaml
+      - playwright.config.ts
       - tsconfig.json
       - vite.config.ts
       - src/**
@@ -64,3 +66,7 @@ jobs:
         run: pnpm check
       - name: Run tests
         run: pnpm test
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run UI characterization tests
+        run: pnpm test:e2e

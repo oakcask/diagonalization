@@ -330,12 +330,6 @@ button {
   padding: 8px;
   scrollbar-width: thin;
 }
-#build {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--line);
-}
 #palette .pal-body h3 {
   margin: 8px 4px 4px;
   font-size: 11px;
@@ -1047,7 +1041,7 @@ input.seed {
 .tech-queue.hidden {
   display: none;
 }
-:is(#tech, #build) .tech-queue h3 {
+#tech .tech-queue h3 {
   margin-top: 6px;
 }
 .tq-rows {
@@ -1063,11 +1057,11 @@ input.seed {
   width: 100%;
 }
 .tech-note,
-:is(#tech, #build) .dim {
+#tech .dim {
   color: var(--dim);
   font-size: 11px;
 }
-:is(#tech, #build) h3 {
+#tech h3 {
   margin: 10px 2px 4px;
   font-size: 11px;
   font-weight: 400;
@@ -1075,11 +1069,11 @@ input.seed {
   display: flex;
   justify-content: space-between;
 }
-:is(#tech, #build) .m {
+#tech .m {
   font-family: var(--mono);
   font-size: 11px;
 }
-:is(#tech, #build) :is([data-tech], [data-build="promote"]) {
+#tech [data-tech] {
   background: rgba(154, 124, 255, 0.18);
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -1088,33 +1082,16 @@ input.seed {
   cursor: pointer;
   white-space: nowrap;
 }
-:is(#tech, #build) :is([data-tech], [data-build="promote"]):hover:enabled {
+#tech [data-tech]:hover:enabled {
   background: rgba(154, 124, 255, 0.4);
 }
-:is(#tech, #build) :is([data-tech], [data-build="promote"]):disabled {
+#tech [data-tech]:disabled {
   opacity: 0.45;
   cursor: default;
 }
-.tq-name {
-  background: none;
-  border: 0;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.tq-name:hover,
-.tq-name.sel {
-  color: var(--cyan);
-}
-#tech .tq {
-  grid-template-columns: 1fr auto auto auto;
-}
 .tq {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1fr auto auto auto;
   gap: 2px 8px;
   align-items: center;
   font-size: 12px;

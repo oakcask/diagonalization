@@ -58,3 +58,12 @@ pnpm test   # Number representation, growth-law detection, and a full bot playth
 ```
 
 The scripts in `tests/e2e/*.mjs` use Playwright to check the UI against the development server.
+
+The build panel characterization tests start their own development server and run with:
+
+```sh
+pnpm exec playwright install chromium # Once per environment
+pnpm test:e2e
+```
+
+These tests also run in CI. Failure screenshots and traces are saved in `test-results/`.
