@@ -340,7 +340,11 @@ export class UI {
     if (!a || c.t - a.t < 2 || b === a || b === c)
       return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
     this.stuck = cmp(c.v, a.v) <= 0;
-    if (this.stuck) return { label: '伸びていない', title: '物質は今の最大値から増えていません' };
+    if (this.stuck)
+      return {
+        label: '伸びていない',
+        title: '流量が伸びていないか、世界にある量に比べて小さすぎます',
+      };
     if (cmp(c.v, GOOGOL) < 0) {
       const rate = (toNumber(c.v) - toNumber(a.v)) / (c.t - a.t);
       this.rate = { j: 0, d: rate };
