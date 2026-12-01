@@ -69,7 +69,7 @@ describe('値の内訳', () => {
     const { s } = line();
     s.tech = { core: 3, rotation: 2, overdrive: 1 };
     const f = statFactors(s, 'ratedGenerator', 'mul');
-    expect(f.map((t) => t.label)).toEqual(['炉心の強化 3段']);
+    expect(f.map((t) => t.label)).toEqual(['炉心の強化 × 3']);
     expect(f[0].value).toBeCloseTo(stat(s, 'ratedGenerator'));
     expect(evalTerms(iterRateTerms(s, 2))).toBeCloseTo(0.5 * 1.25 ** 2 * 2 * 2);
   });
@@ -113,7 +113,7 @@ describe('設備の表示', () => {
     expect(derive(s).genPower.get(g.id)).toBeCloseTo(0);
     expect(evalTerms(generatorTerms(s, genUtilization(1, num(1e9))))).toBeCloseTo(9 * 1.2 ** 2);
     expect(genUtilization(1, ZERO)).toBe(0);
-    expect(text(stats(s, g.id).get('反物質生成')!.lines.join(''))).toContain('炉心の強化 2段');
+    expect(text(stats(s, g.id).get('反物質生成')!.lines.join(''))).toContain('炉心の強化 × 2');
   });
   it('再帰的リアクターの速さと維持費は、ドックの瓶と停止を反映する', () => {
     const { s } = line();
@@ -164,7 +164,19 @@ describe('設備の表示', () => {
   it('建設費の内訳', () => {
     const { s } = line();
     expect(costOf(s, 'smallx', null).build).toBe(90);
-    expect(text(buildCostLines(s, 'smallx', null))).toContain('設置済み 1台 ×2');
+    expect(text(buildCostLines(s, 'smallx', null))).toContain('設置済み × 1 ×2');
+    expect(buildCostLines(s, 'generator', null)).toBe('');
+  });
+  it('並列建造の割引が、量と割合で出る', () => {
+    const { s, x } = line();
+    s.buildings.push({ ...x, id: 9001 }, { ...x, id: 9002 });
+    s.tech = { parallel: 2 };
+    // 45 × 2³ = 360 → 45 × 1.81³ = 266.8
+    expect(costOf(s, 'smallx', null).build).toBeCloseTo(45 * 1.81 ** 3);
+    expect(text(buildCostLines(s, 'smallx', null))).toMatch(
+      /266\.8 .*設置済み × 3 ×8 .*並列建造 × 2 −93\.2（−26%）/,
+    );
+    // 1台目は割引がない
     expect(buildCostLines(s, 'generator', null)).toBe('');
   });
   it('研究の値段の内訳が、実際の値段と合う', () => {
@@ -182,16 +194,16 @@ describe('設備の表示', () => {
     const teeth = text(researchTip(s, node('teeth'), '増歯', 1));
     // (30 + 30×2 + 30) × 1.6² → 次の段は 30×1.6² 高い
     expect(teeth).toMatch(
-      /Lv4 .*◈ 308 .*取得済み 2段 \+60 .*先にキューにある 1段 \+30 .*第3世代 ×2.56/,
+      /Lv4 .*◈ 308 .*取得済み × 2 \+60 .*先にキューにある × 1 \+30 .*第3世代 ×2.56/,
     );
     expect(teeth).toMatch(/次の段（Lv5） ◈ 384 .*次の世代（Lv1 から） ◈ 123 /);
     const digits = text(researchTip(s, node('digits'), '桁', 0));
-    expect(digits).toContain('取得済み 3段 ×8');
+    expect(digits).toContain('取得済み × 3 ×8');
     // 永続で1段だけのものは、値段が動かない
     const tower = text(researchTip(s, node('tower'), '塔', 0));
     expect(tower).toContain('20000');
     expect(tower).not.toContain('次の');
-    expect(text(techUpkeepTip(s, node('digits')))).toContain('取得済み 3段 ×3');
+    expect(text(techUpkeepTip(s, node('digits')))).toContain('取得済み × 3 ×3');
     // 最終世代では次の世代を出さない
     s.gen = 7;
     expect(text(researchTip(s, node('teeth'), '増歯', 0))).not.toContain('次の世代');

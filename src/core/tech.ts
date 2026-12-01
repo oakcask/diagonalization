@@ -244,7 +244,7 @@ export function techUpkeepTerms(s: TechState, n: TechNode): Term[] {
   const lv = techLevel(s, n.id);
   return [
     { label: '1段の維持費', op: 'base', value: base },
-    { label: `取得済み ${lv}段`, op: 'mul', value: lv },
+    { label: `取得済み × ${lv}`, op: 'mul', value: lv },
     { label: `第${s.gen}世代`, op: 'mul', value: genScale ** (s.gen - 1) },
   ];
 }
@@ -284,7 +284,7 @@ export function statTerms(
       if (e.kind === 'unlock' || e.stat !== st) continue;
       const lv = level(n);
       if (!lv) continue;
-      const label = n.max === 1 ? n.name : `${n.name} ${lv}段`;
+      const label = n.max === 1 ? n.name : `${n.name} × ${lv}`;
       if (e.kind === 'add') adds.push({ label, op: 'add', value: e.by * lv });
       else muls.push({ label, op: 'mul', value: e.by ** lv });
     }
@@ -365,8 +365,8 @@ export function researchTerms(s: TechState, n: TechNode, ahead = 0): Term[] {
   const lv = techLevel(s, n.id);
   return [
     { label: '基本の値段', op: 'base', value: base },
-    rise(`取得済み ${lv}段`, lv),
-    rise(`先にキューにある ${ahead}段`, ahead),
+    rise(`取得済み × ${lv}`, lv),
+    rise(`先にキューにある × ${ahead}`, ahead),
     { label: `第${s.gen}世代`, op: 'mul', value: genScale ** (s.gen - genFrom) },
   ];
 }

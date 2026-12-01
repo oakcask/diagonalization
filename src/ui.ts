@@ -554,6 +554,7 @@ export class UI {
       s.buildings.map((b) => b.type + b.bottleId).join(),
       s.unlocked,
       items.map((t) => costOf(s, t, null)), // 並列建造などで変わる
+      s.bottles.map((b) => costOf(s, 'bottle', b.id)),
       items.includes('generator') && generatorLines(s), // 世代と炉心の強化で変わる
     ]);
     if (sig === this.paletteSig) return;

@@ -84,6 +84,12 @@ export function termLines(
       if (!t.value) return [];
       return [line(esc(t.label), `${t.value > 0 ? '+' : ''}${num(t)}`, tone(t.value > 0))];
     }
+    if (t.diff && t.value !== 1) {
+      const d = evalTerms(terms.slice(0, i)) * (t.value - 1);
+      const sign = d < 0 ? '−' : '+';
+      const v = `${sign}${Math.abs(d).toFixed(1)}（${sign}${Math.round(Math.abs(t.value - 1) * 100)}%）`;
+      return [line(esc(t.label), v, tone(t.value > 1))];
+    }
     if (t.value === 1) return t.pct ? [line(esc(t.label), `×${num(t)}`)] : [];
     return [line(esc(t.label), `×${num(t)}`, tone(t.value > 1))];
   });
@@ -509,7 +515,7 @@ function stalledLines(stalled: Building[]): string[] {
   return [...new Set(stalled.map((x) => `${x.type}:${stopReason(x)}`))].map((k) => {
     const same = stalled.filter((x) => `${x.type}:${stopReason(x)}` === k);
     const x = same[0];
-    return line(`${DEFS[x.type].name} ${same.length}台`, stopReason(x), 'bad');
+    return line(`${DEFS[x.type].name} × ${same.length}`, stopReason(x), 'bad');
   });
 }
 
@@ -558,14 +564,7 @@ export function statTip(st: Stat): string {
 // 建設パレット：次の1台の建設費の内訳
 export function buildCostLines(s: GameState, type: BType, bottleId: number | null): string {
   const terms = buildTerms(s, type, bottleId);
-  const lines = unlessTrivial([
-    ...termLines(terms, { cost: true }),
-    ...(terms[terms.length - 1].value === 1
-      ? []
-      : statTerms(s, 'copyGrowth')
-          .slice(1)
-          .map((t) => line(`（${esc(t.label)}）`, '値上がりを抑えている', 'good'))),
-  ]);
+  const lines = unlessTrivial(termLines(terms, { cost: true }));
   return lines.length
     ? row('建設費', withIcon('a', evalTerms(terms).toFixed(1))) + lines.join('')
     : '';
@@ -622,16 +621,16 @@ export function powerTip(s: GameState, d: Derived): string {
   const supply = [
     row('基本供給', bd.base.toFixed(1)),
     ...unlessTrivial(termLines(baseSupplyTerms(s))),
-    row(`マイルストーン ${s.milestones.length}個`, `+${bd.milestones.toFixed(1)}`),
+    row(`マイルストーン × ${s.milestones.length}`, `+${bd.milestones.toFixed(1)}`),
     row('具現化装置', `+${bd.gate.toFixed(1)}`),
     ...termLines(gateTerms(s, u)),
   ];
   if (gens.length)
     supply.push(
-      row(`対消滅炉 ${gens.length}台`, `+${bd.generators.toFixed(1)}`),
+      row(`対消滅炉 × ${gens.length}`, `+${bd.generators.toFixed(1)}`),
       line('平均の稼働率', fmtPct(bd.generators / genFull), bd.generators < genFull ? 'bad' : ''),
     );
-  if (bottles) supply.push(row(`封印宇宙 ${bottles}台`, `+${bd.bottles.toFixed(1)}`));
+  if (bottles) supply.push(row(`封印宇宙 × ${bottles}`, `+${bd.bottles.toFixed(1)}`));
   const demand: string[] = [];
   let stopped = 0;
   const byType = new Map<BType, { n: number; u: number }>();
@@ -641,14 +640,14 @@ export function powerTip(s: GameState, d: Derived): string {
     const e = byType.get(b.type) ?? { n: 0, u: 0 };
     byType.set(b.type, { n: e.n + 1, u: e.u + upkeepOf(s, b, d.docks) });
   }
-  for (const [t, e] of byType) demand.push(row(`${DEFS[t].name} ${e.n}台`, e.u.toFixed(1)));
+  for (const [t, e] of byType) demand.push(row(`${DEFS[t].name} × ${e.n}`, e.u.toFixed(1)));
   for (const n of upkeepNodes(s))
     if (!s.techOff?.includes(n.id)) demand.push(row(esc(n.name), techUpkeep(s, n).toFixed(1)));
   const off = upkeepNodes(s).filter((n) => s.techOff?.includes(n.id));
   for (const n of off) demand.push(line(esc(n.name), '反物質不足で停止中', 'bad'));
   if (stopped)
     demand.push(
-      row(`自動停止中の設備 ${stopped}台`, bad((d.need - d.demand).toFixed(1))),
+      row(`自動停止中の設備 × ${stopped}`, bad((d.need - d.demand).toFixed(1))),
       line('不足している間', '建設と研究が止まる', 'bad'),
     );
   return `<div class="tn">${ICON.a} 供給 ${d.supply.toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.need.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}`;
@@ -743,7 +742,7 @@ export function matterTip(
     groups.set(k, { b, n: (groups.get(k)?.n ?? 0) + 1, effect });
   }
   for (const { b, n, effect } of groups.values())
-    rows.push(row(`${DEFS[b.type].name}${n > 1 ? ` ${n}台` : ''}`, effect));
+    rows.push(row(`${DEFS[b.type].name}${n > 1 ? ` × ${n}` : ''}`, effect));
   const types = new Set([...groups.values()].map((g) => g.b.type));
   const xf = types.has('bigx') || types.has('smallx') ? termLines(statTerms(s, 'xfactor')) : [];
   if (xf.length > 1)
@@ -780,7 +779,7 @@ export function matterTip(
     return nd.active && nd.bottleId != null && nd.cap != null && mindex(out) >= nd.cap - 1e-6;
   });
   if (capped.length)
-    rows.push(line(`出力の上限に達したリアクター ${capped.length}台`, '頭打ち', 'bad'));
+    rows.push(line(`出力の上限に達したリアクター × ${capped.length}`, '頭打ち', 'bad'));
   const stalled = stalledUpstream(s, d, gate.id);
   if (stalled.length)
     rows.push(row('素通しの設備', bad(`${stalled.length}台`)), ...stalledLines(stalled));
