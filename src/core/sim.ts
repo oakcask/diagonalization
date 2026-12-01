@@ -563,7 +563,15 @@ export function buildTerms(s: GameState, type: BType, bottleId: number | null): 
       value: stat(s, 'costGen') ** (s.gen - 1),
     });
   const n = countOf(s, type);
-  terms.push({ label: `設置済み ${n}台`, op: 'mul', value: (1 + stat(s, 'copyGrowth')) ** n });
+  const growth = statTerms(s, 'copyGrowth');
+  let each = 1 + growth[0].value;
+  terms.push({ label: `設置済み × ${n}`, op: 'mul', value: each ** n });
+  // 研究ごとの割引。「設置済み」と全部掛けると (1 + copyGrowth) ** n になる
+  growth.slice(1).forEach((t, i) => {
+    const next = 1 + evalTerms(growth.slice(0, i + 2));
+    terms.push({ label: t.label, op: 'mul', value: (next / each) ** n, diff: true });
+    each = next;
+  });
   return terms;
 }
 
@@ -715,6 +723,18 @@ export function upstream(s: GameState, d: Derived, id: number): Building[] {
 // 時間で回っている再帰的リアクター
 export function isTurning(nd: GNode): boolean {
   return nd.type === 'iterator' && nd.active && nd.bottleId != null && !nd.rotWired;
+}
+
+// 時間で回るリアクターの回転が、具現化装置の流量を伸ばすか（読み取りの上限などで効かないこともある）。
+// 小さな伸びが丸めで消えないよう、長く回してみる
+export function turningGrows(s: GameState, d: Derived): boolean {
+  if (!d.graph.nodes.some(isTurning)) return false;
+  const turns = iterRate(s) * 3600;
+  const nodes = d.graph.nodes.map((nd) =>
+    isTurning(nd) ? { ...nd, count: nd.count + turns } : nd,
+  );
+  const gate = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evalCtx(s)).gate;
+  return cmp(gate, d.gate) > 0;
 }
 
 // 座標 φ_j での値。j = 0 は値そのもの

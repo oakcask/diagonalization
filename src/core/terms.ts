@@ -4,6 +4,7 @@ export interface Term {
   op: 'base' | 'add' | 'mul' | 'cap';
   value: number;
   pct?: boolean; // 割合で見せる
+  diff?: boolean; // 倍率を、増減した量と割合で見せる
 }
 
 export function evalTerms(terms: Term[]): number {

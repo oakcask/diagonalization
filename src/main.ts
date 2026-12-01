@@ -38,6 +38,7 @@ import { moveStroke, type Stroke } from './core/stroke';
 import { setTechStop, treeOf } from './core/tech';
 import { hasCell } from './core/terrain';
 import { DEFAULT_TREE, TREE_LABELS, TREES } from './core/trees';
+import { finishLoading, prepare } from './loading';
 import { cellCenter, GameView } from './render/view';
 import { TechPanel } from './techui';
 import {
@@ -48,6 +49,7 @@ import {
   PALETTE_ORDER,
   placeTipHtml,
   resultHtml,
+  SPEEDS,
   type Tool,
   titleHtml,
   tooltipHtml,
@@ -74,7 +76,10 @@ let stroke: Stroke | null = null; // パイプのドラッグ
 let lastSave = 0;
 let ended = false;
 
-const view = new GameView(document.getElementById('view')!);
+const view = await prepare(
+  '世界を組み立てています…',
+  () => new GameView(document.getElementById('view')!),
+);
 const ui = new UI({
   setTool,
   togglePause: () => setPaused(!paused),
@@ -141,6 +146,12 @@ function setTool(t: Tool) {
 function setPaused(p: boolean) {
   paused = p;
   view.setPaused(p);
+}
+
+// 止めている間は、止めたまま段階だけ変える
+function stepSpeed(by: number) {
+  const i = SPEEDS.indexOf(speed) + by;
+  speed = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, i))];
 }
 
 function rotateSelected() {
@@ -456,6 +467,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (!s) return;
   const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && /^[-+=;]$/.test(k)) return; // ブラウザの拡大・縮小
   if (e.code === 'Space') {
     e.preventDefault();
     setPaused(!paused);
@@ -478,8 +490,9 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'tab') {
     e.preventDefault();
     view.setPanorama(view.zoomTarget < 0.5);
-  } else if (k === '+' || k === '=') speed = Math.min(4, speed * 2);
-  else if (k === '-') speed = Math.max(1, speed / 2);
+  } else if (k === '+' || k === '=' || k === ';')
+    stepSpeed(1); // Shift なしの + キー（US 配列は =、JIS 配列は ;）
+  else if (k === '-') stepSpeed(-1);
   else if (/^[1-9]$/.test(k)) {
     const items = PALETTE_ORDER.filter((t) => s.unlocked.includes(t));
     const t = items[Number(k) - 1];
@@ -569,12 +582,15 @@ function loop(now: number) {
   requestAnimationFrame(loop);
 }
 
-// タイトルの背景用に空の世界を出しておく
-s = newGame(1);
+// タイトルの背景用の空の世界。準備が済むまで s に入れず、キー操作も受け付けない
+const blank = newGame(1);
+await prepare('シェーダーを準備しています…', () => view.warmUp(blank, derive(blank)));
+s = blank;
 d = derive(s);
 if (params.get('autostart')) start(newGame(Number(params.get('seed')) || 1, pickTree(treeId)));
 else showTitle();
 requestAnimationFrame(loop);
+finishLoading();
 
 // デバッグ・ブラウザテスト用（開発時のみ）
 if (import.meta.env.DEV)

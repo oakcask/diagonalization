@@ -378,9 +378,17 @@ button {
   vertical-align: middle;
 }
 .tb.state {
-  flex-direction: row;
   gap: 4px;
-  align-items: center;
+}
+.tb.state .clock {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 8px;
+}
+.tb.state .controls {
+  display: flex;
+  gap: 4px;
 }
 .tb.state button {
   background: rgba(255, 255, 255, 0.06);
@@ -388,6 +396,10 @@ button {
   border-radius: 6px;
   padding: 3px 8px;
   cursor: pointer;
+}
+/* 停止中に、再開したときの速さを示す */
+.tb.state button.kept {
+  border-color: var(--violet);
 }
 .tb.state button.on {
   background: rgba(154, 124, 255, 0.45);

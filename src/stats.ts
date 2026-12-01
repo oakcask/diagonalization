@@ -1,5 +1,5 @@
 // 設備の状態の行と、その値がどう決まったかの内訳。詳細パネルとマップのツールチップが使う
-import { type Big, cmp, fmt, isPlain, num, pow10, ZERO } from './core/big';
+import { type Big, cmp, fmt, isPlain, log10, num, pow10, ZERO } from './core/big';
 import { type BType, DEFS, GENS, genRange, MAX_GEN, namedById, type PortDef } from './core/defs';
 import { portsOf } from './core/graph';
 import { describeLaw, lowestCoord, OMEGA } from './core/law';
@@ -84,6 +84,12 @@ export function termLines(
       if (!t.value) return [];
       return [line(esc(t.label), `${t.value > 0 ? '+' : ''}${num(t)}`, tone(t.value > 0))];
     }
+    if (t.diff && t.value !== 1) {
+      const d = evalTerms(terms.slice(0, i)) * (t.value - 1);
+      const sign = d < 0 ? '−' : '+';
+      const v = `${sign}${Math.abs(d).toFixed(1)}（${sign}${Math.round(Math.abs(t.value - 1) * 100)}%）`;
+      return [line(esc(t.label), v, tone(t.value > 1))];
+    }
     if (t.value === 1) return t.pct ? [line(esc(t.label), `×${num(t)}`)] : [];
     return [line(esc(t.label), `×${num(t)}`, tone(t.value > 1))];
   });
@@ -110,11 +116,25 @@ function factor(d: number): string {
   return (10 ** d).toFixed(Math.min(12, 1 - Math.floor(Math.log10(x))));
 }
 
-// 座標 φ_j で毎秒 d ずつ伸びるときの表記
-export function rateLabel(j: number, d: number): string {
+// 値 at が φ_2 で d だけ動く間に、増える（減る）桁数。累乗としてはっきり見える動きなら null
+function digitGain(at: Big, d: number): Big | null {
+  const y = plainPhi(2, at);
+  const x = Math.abs(Math.expm1(d * Math.LN10));
+  if (y === null || x === 0 || x >= 0.01) return null;
+  return pow10(num(y + Math.log10(x)));
+}
+
+// 座標 φ_j で毎秒 d ずつ伸びるときの表記。at は今の値。
+// 1 にごく近い累乗（^1.000000001 など）は変化が読み取れないので、今の値に対する倍率で表す
+export function rateLabel(j: number, d: number, at: Big): string {
   if (j === 0) return `${d < 0 ? '−' : '+'}${fmt(num(Math.abs(d)))} /秒`;
   if (j === 1) return `×${factor(d)} /秒`;
-  if (j === 2) return `^${factor(d)} /秒`;
+  if (j === 2) {
+    const gain = digitGain(at, d);
+    if (!gain) return `^${factor(d)} /秒`;
+    const times = isPlain(gain) ? factor(gain.h) : fmt(pow10(gain));
+    return `${d < 0 ? '÷' : '×'}${times} /秒`;
+  }
   if (j === 3) return `塔 ${signed(d)}段 /秒`;
   if (j >= OMEGA) return `矢印の入れ子 ${signed(d)}重 /秒`;
   const arrows = j - 1;
@@ -509,7 +529,7 @@ function stalledLines(stalled: Building[]): string[] {
   return [...new Set(stalled.map((x) => `${x.type}:${stopReason(x)}`))].map((k) => {
     const same = stalled.filter((x) => `${x.type}:${stopReason(x)}` === k);
     const x = same[0];
-    return line(`${DEFS[x.type].name} ${same.length}台`, stopReason(x), 'bad');
+    return line(`${DEFS[x.type].name} × ${same.length}`, stopReason(x), 'bad');
   });
 }
 
@@ -558,14 +578,7 @@ export function statTip(st: Stat): string {
 // 建設パレット：次の1台の建設費の内訳
 export function buildCostLines(s: GameState, type: BType, bottleId: number | null): string {
   const terms = buildTerms(s, type, bottleId);
-  const lines = unlessTrivial([
-    ...termLines(terms, { cost: true }),
-    ...(terms[terms.length - 1].value === 1
-      ? []
-      : statTerms(s, 'copyGrowth')
-          .slice(1)
-          .map((t) => line(`（${esc(t.label)}）`, '値上がりを抑えている', 'good'))),
-  ]);
+  const lines = unlessTrivial(termLines(terms, { cost: true }));
   return lines.length
     ? row('建設費', withIcon('a', evalTerms(terms).toFixed(1))) + lines.join('')
     : '';
@@ -622,16 +635,16 @@ export function powerTip(s: GameState, d: Derived): string {
   const supply = [
     row('基本供給', bd.base.toFixed(1)),
     ...unlessTrivial(termLines(baseSupplyTerms(s))),
-    row(`マイルストーン ${s.milestones.length}個`, `+${bd.milestones.toFixed(1)}`),
+    row(`マイルストーン × ${s.milestones.length}`, `+${bd.milestones.toFixed(1)}`),
     row('具現化装置', `+${bd.gate.toFixed(1)}`),
     ...termLines(gateTerms(s, u)),
   ];
   if (gens.length)
     supply.push(
-      row(`対消滅炉 ${gens.length}台`, `+${bd.generators.toFixed(1)}`),
+      row(`対消滅炉 × ${gens.length}`, `+${bd.generators.toFixed(1)}`),
       line('平均の稼働率', fmtPct(bd.generators / genFull), bd.generators < genFull ? 'bad' : ''),
     );
-  if (bottles) supply.push(row(`封印宇宙 ${bottles}台`, `+${bd.bottles.toFixed(1)}`));
+  if (bottles) supply.push(row(`封印宇宙 × ${bottles}`, `+${bd.bottles.toFixed(1)}`));
   const demand: string[] = [];
   let stopped = 0;
   const byType = new Map<BType, { n: number; u: number }>();
@@ -641,14 +654,14 @@ export function powerTip(s: GameState, d: Derived): string {
     const e = byType.get(b.type) ?? { n: 0, u: 0 };
     byType.set(b.type, { n: e.n + 1, u: e.u + upkeepOf(s, b, d.docks) });
   }
-  for (const [t, e] of byType) demand.push(row(`${DEFS[t].name} ${e.n}台`, e.u.toFixed(1)));
+  for (const [t, e] of byType) demand.push(row(`${DEFS[t].name} × ${e.n}`, e.u.toFixed(1)));
   for (const n of upkeepNodes(s))
     if (!s.techOff?.includes(n.id)) demand.push(row(esc(n.name), techUpkeep(s, n).toFixed(1)));
   const off = upkeepNodes(s).filter((n) => s.techOff?.includes(n.id));
   for (const n of off) demand.push(line(esc(n.name), '反物質不足で停止中', 'bad'));
   if (stopped)
     demand.push(
-      row(`自動停止中の設備 ${stopped}台`, bad((d.need - d.demand).toFixed(1))),
+      row(`自動停止中の設備 × ${stopped}`, bad((d.need - d.demand).toFixed(1))),
       line('不足している間', '建設と研究が止まる', 'bad'),
     );
   return `<div class="tn">${ICON.a} 供給 ${d.supply.toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.need.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}`;
@@ -743,7 +756,7 @@ export function matterTip(
     groups.set(k, { b, n: (groups.get(k)?.n ?? 0) + 1, effect });
   }
   for (const { b, n, effect } of groups.values())
-    rows.push(row(`${DEFS[b.type].name}${n > 1 ? ` ${n}台` : ''}`, effect));
+    rows.push(row(`${DEFS[b.type].name}${n > 1 ? ` × ${n}` : ''}`, effect));
   const types = new Set([...groups.values()].map((g) => g.b.type));
   const xf = types.has('bigx') || types.has('smallx') ? termLines(statTerms(s, 'xfactor')) : [];
   if (xf.length > 1)
@@ -780,7 +793,7 @@ export function matterTip(
     return nd.active && nd.bottleId != null && nd.cap != null && mindex(out) >= nd.cap - 1e-6;
   });
   if (capped.length)
-    rows.push(line(`出力の上限に達したリアクター ${capped.length}台`, '頭打ち', 'bad'));
+    rows.push(line(`出力の上限に達したリアクター × ${capped.length}`, '頭打ち', 'bad'));
   const stalled = stalledUpstream(s, d, gate.id);
   if (stalled.length)
     rows.push(row('素通しの設備', bad(`${stalled.length}台`)), ...stalledLines(stalled));
@@ -792,7 +805,16 @@ function growthRows(s: GameState, d: Derived, j: number | null): string[] {
   const coord = j ?? (cmp(d.gate, GOOGOL) < 0 ? 0 : lowestCoord(d.gate, 1));
   const g = growthParts(s, d, coord);
   if (!g) return [];
-  const rows = [row('流量の伸び（今後1秒）', rateLabel(coord, g.total))];
+  const rows = [row('流量の伸び（今後1秒）', rateLabel(coord, g.total, d.gate))];
+  // 倍率は大きくても、流量の表示はほとんど動かない。全体の桁数と並べて見せる
+  const gain = coord === 2 ? digitGain(d.gate, g.total) : null;
+  if (gain)
+    rows.push(
+      line(
+        '桁数の伸び',
+        `${g.total < 0 ? '−' : '+'}${fmt(gain)} 桁（全 ${fmt(log10(d.gate))} 桁）`,
+      ),
+    );
   const sum = g.parts.reduce((a, p) => a + p.d, 0);
   const share = (x: number) =>
     g.total > 0 && x >= 0 && sum > 0 ? `（${fmtPct(x / Math.max(sum, g.total))}）` : '';
@@ -804,10 +826,10 @@ function growthRows(s: GameState, d: Derived, j: number | null): string[] {
   };
   const tone = (x: number): Tone => (x > 0 ? 'good' : x < 0 ? 'bad' : '');
   for (const p of [...g.parts].sort((a, b) => b.d - a.d))
-    rows.push(line(name(p), `${rateLabel(coord, p.d)}${share(p.d)}`, tone(p.d)));
+    rows.push(line(name(p), `${rateLabel(coord, p.d, d.gate)}${share(p.d)}`, tone(p.d)));
   // 同時に進むことで、別々に進めた合計より増える（減る）分
   const rest = g.total - sum;
   if (g.parts.length > 1 && Math.abs(rest) > Math.abs(g.total) * 0.01)
-    rows.push(line('同時に進む分', `${rateLabel(coord, rest)}${share(rest)}`, tone(rest)));
+    rows.push(line('同時に進む分', `${rateLabel(coord, rest, d.gate)}${share(rest)}`, tone(rest)));
   return rows;
 }

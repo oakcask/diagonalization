@@ -1,5 +1,5 @@
 // DOM の HUD：上部バー、建設パレット、詳細、ヒント、通知、ダイアログ
-import { type Big, cmp, fmt, isPlain, mulNum, num, strength, toNumber } from './core/big';
+import { type Big, cmp, fmt, isPlain, num, strength, toNumber } from './core/big';
 import {
   BREAKTHROUGHS,
   type BType,
@@ -12,7 +12,8 @@ import {
 } from './core/defs';
 import { canFlip, portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
-import { describeLaw, lawClass, lowestCoord, OMEGA, phi } from './core/law';
+import { describeLaw, lawClass, lowestCoord, phi } from './core/law';
+import { measurePace, type Pace, PaceMeter, waitFor } from './core/pace';
 import {
   type Bottle,
   type Building,
@@ -28,6 +29,8 @@ import {
   pipeFlow,
   placedCut,
   plainPhi,
+  turningGrows,
+  wellRate,
 } from './core/sim';
 import { available, expireGenTech, obtainable, techLevel, treeOf } from './core/tech';
 import { fmtWait, type Wait } from './core/wait';
@@ -53,6 +56,9 @@ export interface MapTip {
   html: string;
   place: boolean; // 設備の配置中の操作説明
 }
+
+// 時間の速さの段階
+export const SPEEDS = [1, 2, 4];
 
 export interface UIHandlers {
   setTool(t: Tool): void;
@@ -170,15 +176,12 @@ export class UI {
   htmlOf = new Map<HTMLElement, string>();
   info: HTMLElement;
   goalEl: HTMLElement;
-  stateEl: HTMLElement;
   msEl: HTMLElement;
   msOpen = false;
   msHtml = '';
   constructor(h: UIHandlers) {
     this.info = document.createElement('div');
     this.info.style.display = 'contents';
-    this.stateEl = document.createElement('div');
-    this.stateEl.style.display = 'contents';
     this.info.innerHTML = `
       <div class="slot" data-slot="left"></div>
       <div class="tb goal">
@@ -186,9 +189,12 @@ export class UI {
         <div class="gauge goal-bar"><div class="lost"></div><div class="prog"></div><div class="light"></div><div class="peak"></div></div>
         <div class="slot" data-slot="num"></div>
       </div>
-      <div class="slot" data-slot="right"></div>`;
+      <div class="tb state">
+        <div class="slot" data-slot="clock"></div>
+        <div class="slot" data-slot="controls"></div>
+      </div>`;
     this.goalEl = this.info.querySelector<HTMLElement>('.goal-bar')!;
-    $('topbar').append(this.info, this.stateEl);
+    $('topbar').append(this.info);
     this.tools.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-tool]') as HTMLElement | null;
       if (!el || el.classList.contains('locked')) return;
@@ -287,14 +293,13 @@ export class UI {
     const p = this.pointer;
     const onMatter = p && document.elementFromPoint(p.x, p.y)?.closest('.tb.matter');
     const matter = onMatter ? matterTip(s, d, growth, this.rate?.j ?? null) : '';
-    const queue = s.buildings.filter((b) => !b.built).length;
     this.fill(
       'left',
       `
       <div class="tb power" ${tipAttr(tip)}>
         <div class="lab">${ICON.a} 反物質 供給 / 維持 / 余剰</div>
         <div class="gauge"><div class="dem" style="width:${(Math.min(dem, sup) / full) * 100}%"></div>${dem > sup ? `<div class="over" style="left:${(sup / full) * 100}%;width:${((dem - sup) / full) * 100}%"></div>` : ''}</div>
-        <div class="val">${sup.toFixed(1)} / ${dem.toFixed(1)} / <span style="color:${d.surplus > 0 ? 'var(--green)' : 'var(--red)'}">${(sup - dem).toFixed(1)}</span>${queue ? ` <span class="warn">建設待ち ${queue}</span>` : ''}</div>
+        <div class="val">${sup.toFixed(1)} / ${dem.toFixed(1)} / <span style="color:${d.surplus > 0 ? 'var(--green)' : 'var(--red)'}">${(sup - dem).toFixed(1)}</span></div>
         ${d.warnProjected ? `<div class="warn">⚠ 建設中のものが完成すると不足（見込み ${d.projectedDemand.toFixed(1)}）</div>` : ''}
       </div>
       <div class="tb matter${burn ? ' burn' : ''}" ${tipAttr(matter)}>
@@ -318,16 +323,19 @@ export class UI {
         <div class="lab prog-num"><span class="now">${pg.unit} <b>${esc(pg.cur)}</b> / ${esc(pg.goal)}（${fmtPct(pg.ratio)}）</span>${eta}</div>`,
     );
     this.fill(
-      'right',
-      `<div class="tb"><div class="lab">経過</div><div class="val">${fmtTime(s.time)}</div></div>`,
+      'clock',
+      `<div class="clock"><span class="lab">経過</span><span class="val">${fmtTime(s.time)}</span></div>`,
     );
-    const st = `<div class="tb state">
+    // 毎秒変わる経過時間と分けておく。一緒に描き直すと、押している途中のボタンが消える
+    this.fill(
+      'controls',
+      `<div class="controls">
         <button data-act="pause" class="${paused ? 'on' : ''}" ${tipKey(paused ? '再開' : '一時停止', 'Space')}>${paused ? '▶ 再開' : '⏸ 停止'}</button>
-        ${[1, 2, 4].map((n) => `<button data-act="speed${n}" class="${speed === n && !paused ? 'on' : ''}">×${n}</button>`).join('')}
+        ${SPEEDS.map((n) => `<button data-act="speed${n}" class="${speed === n ? (paused ? 'kept' : 'on') : ''}" ${tipKey('時間の速さ', '-', '+')}>×${n}</button>`).join('')}
         <button data-act="pano" ${tipKey('全景', 'Tab', 'ホイール')}>全景</button>
         <button data-act="help" ${tipKey('ヘルプ', 'H')}>？</button>
-      </div>`;
-    this.setHtml(this.stateEl, st);
+      </div>`,
+    );
   }
 
   // 変わったときだけ描き直す
@@ -377,25 +385,13 @@ export class UI {
   }
 
   // 物質の増え方。グーゴルまではそのまま毎秒の増分、その先は時間に対してほぼ一定の速さで伸びる座標で測る
-  matterSamples: { t: number; v: Big }[] = [];
-  rate: { j: number; d: number } | null = null; // 今の増え方（座標 φ_j で毎秒 d）
+  meter = new PaceMeter();
+  rate: Pace | null = null; // 今の増え方
   stuck = false; // 増えていない
   rewinding = false; // 減っている
-  matterKey = '';
   growth(s: GameState, d: Derived): { label: string; title: string } {
-    const k = `${s.gen}:${s.bottles.length}`;
-    if (k !== this.matterKey) {
-      this.matterKey = k;
-      this.matterSamples = [];
-    }
-    const sm = this.matterSamples;
-    const last = sm[sm.length - 1];
-    if (!last || s.time - last.t >= 0.5) sm.push({ t: s.time, v: d.matter });
-    else if (s.time < last.t) sm.length = 0;
-    // 増減の向きが変わったら、変わる前の分は捨てる
-    const [x, y, z] = sm.slice(-3);
-    if (z && cmp(z.v, y.v) * cmp(y.v, x.v) < 0) sm.splice(0, sm.length - 2);
-    while (sm.length > 3 && s.time - sm[0].t > 6) sm.shift();
+    this.meter.record(s, d);
+    const sm = this.meter.samples;
     this.rate = null;
     this.stuck = !d.linked;
     const first = sm[0];
@@ -406,17 +402,15 @@ export class UI {
       const j = cmp(first.v, GOOGOL) < 0 ? 0 : lowestCoord(first.v, 1);
       const at = (v: Big) => (j === 0 ? toNumber(v) : (plainPhi(j, v) ?? 0));
       return {
-        label: rateLabel(j, (at(end.v) - at(first.v)) / (end.t - first.t)),
+        label: rateLabel(j, (at(end.v) - at(first.v)) / (end.t - first.t), end.v),
         title: '反物質の不足で燃える量が、増える量を上回っています',
       };
     }
     if (!d.linked)
       return { label: '停止', title: '配線がつながっていないので、具現化装置が止まっています' };
-    const a = sm[0];
-    const b = sm[Math.floor(sm.length / 2)];
-    const c = sm[sm.length - 1];
-    if (!a || c.t - a.t < 2 || b === a || b === c)
-      return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
+    const span = this.meter.span();
+    if (!span) return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
+    const [a, , c] = span;
     this.stuck = cmp(c.v, a.v) <= 0;
     if (this.stuck)
       return {
@@ -425,26 +419,19 @@ export class UI {
       };
     if (cmp(c.v, GOOGOL) < 0) {
       const rate = (toNumber(c.v) - toNumber(a.v)) / (c.t - a.t);
-      this.rate = { j: 0, d: rate };
+      this.rate = { j: 0, d: rate, a: rate };
       return {
-        label: rateLabel(0, rate),
+        label: rateLabel(0, rate, c.v),
         title: `毎秒の増分（値の大きさの目安 ${strength(d.matter)}）`,
       };
     }
-    for (let j = 1; j <= OMEGA; j++) {
-      const ya = plainPhi(j, a.v);
-      const yb = plainPhi(j, b.v);
-      const yc = plainPhi(j, c.v);
-      if (ya === null || yb === null || yc === null) continue;
-      const d1 = (yb - ya) / (b.t - a.t);
-      const d2 = (yc - yb) / (c.t - b.t);
-      // 加速しているなら、もっと上の座標で一定の速さになっている
-      if (j < OMEGA && d2 > d1 * 1.05 + 1e-9) continue;
-      const rate = (yc - ya) / (c.t - a.t);
-      this.rate = { j, d: rate };
+    const clock = s.wellCount / wellRate(s) - (s.time - c.t);
+    this.rate = measurePace(span, clock, turningGrows(s, d));
+    if (this.rate) {
+      const { j, d: rate } = this.rate;
       const cls = lawClass({ kind: 'shift', j, d: rate });
       return {
-        label: rateLabel(j, rate),
+        label: rateLabel(j, rate, c.v),
         title: `増え方：${cls}級（値の大きさの目安 ${strength(d.matter)}）`,
       };
     }
@@ -518,18 +505,8 @@ export class UI {
     if (nl) nl.scrollTop = top;
   }
 
-  // 今の増え方（座標 φ_j で一定の速さ）のまま target に届くまでの秒数
-  waitFor(cur: Big, target: Big): Big | null {
-    const r = this.rate;
-    if (!r || r.d <= 1e-12) return null;
-    const yt = phi(r.j, target);
-    const yc = phi(r.j, cur);
-    if (isPlain(yt) && isPlain(yc)) return num(Math.max(0, yt.h - yc.h) / r.d);
-    return mulNum(yt, 1 / r.d);
-  }
-
   waitText(cur: Big, target: Big): Wait | null {
-    const w = this.waitFor(cur, target);
+    const w = this.rate && waitFor(this.rate, cur, target);
     return w ? fmtWait(w) : null;
   }
 
@@ -548,6 +525,7 @@ export class UI {
       s.buildings.map((b) => b.type + b.bottleId).join(),
       s.unlocked,
       items.map((t) => costOf(s, t, null)), // 並列建造などで変わる
+      s.bottles.map((b) => costOf(s, 'bottle', b.id)),
       items.includes('generator') && generatorLines(s), // 世代と炉心の強化で変わる
     ]);
     if (sig === this.paletteSig) return;
@@ -913,7 +891,7 @@ export function helpHtml(): string {
     <kbd>T</kbd><span>研究パネルの開閉</span>
     <kbd>B</kbd><span>建設キューの開閉</span>
     <kbd>Space</kbd><span>一時停止（止めている間に設計できる）</span>
-    <kbd>+ / -</kbd><span>時間の速さ</span>
+    <kbd>- / +</kbd><span>時間の速さを1段下げる / 上げる</span>
   </div>
   <div class="btns"><button class="btn primary" data-act="close">閉じる</button></div>`;
 }
