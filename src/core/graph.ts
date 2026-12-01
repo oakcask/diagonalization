@@ -46,6 +46,12 @@ export function portsOf(type: BType, size: Size): PortDef[] {
   return DEFS[type].ports;
 }
 
+// 裏返すと形が変わるか
+export function canFlip(type: BType, size: Size): boolean {
+  if (DEFS[type].fixed) return false;
+  return size > 1 || portsOf(type, size).some((p) => p.dir % 3 !== 0);
+}
+
 export function topoOrder(n: number, edges: GEdge[]): { order: number[]; cyclic: boolean[] } {
   const indeg = new Array(n).fill(0);
   const adj: number[][] = Array.from({ length: n }, () => []);

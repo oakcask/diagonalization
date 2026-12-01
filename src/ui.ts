@@ -10,11 +10,10 @@ import {
   type Named,
   namedById,
 } from './core/defs';
-import { portsOf } from './core/graph';
+import { canFlip, portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
 import { describeLaw, lawClass, OMEGA, phi } from './core/law';
 import {
-  absPorts,
   type Bottle,
   type Building,
   bestBottleLevel,
@@ -23,11 +22,13 @@ import {
   costOf,
   currentTarget,
   type Derived,
+  type DockSpot,
   type GameState,
   graceMax,
   occupancy,
+  pipeFlow,
+  placedCut,
   plainPhi,
-  portFront,
 } from './core/sim';
 import { available, expireGenTech, obtainable, techLevel, treeOf } from './core/tech';
 import { fmtWait, type Wait } from './core/wait';
@@ -49,11 +50,17 @@ export type Tool =
   | { kind: 'remove' }
   | { kind: 'move'; id: number };
 
+export interface MapTip {
+  html: string;
+  place: boolean; // 設備の配置中の操作説明
+}
+
 export interface UIHandlers {
   setTool(t: Tool): void;
   togglePause(): void;
   setSpeed(n: number): void;
   rotateSelected(): void;
+  flipSelected(): void;
   toggleStop(): void;
   startMove(): void;
   removeSelected(): void;
@@ -210,6 +217,7 @@ export class UI {
       if (!el) return;
       const a = el.dataset.act!;
       if (a === 'rot') h.rotateSelected();
+      else if (a === 'flip') h.flipSelected();
       else if (a === 'move') h.startMove();
       else if (a === 'stop') h.toggleStop();
       else if (a === 'remove') h.removeSelected();
@@ -521,10 +529,10 @@ export class UI {
 
   tipHtml = '';
   // ポインタが乗っているもの（HUD の要素かマップのマス）のツールチップ
-  tooltip(s: GameState, d: Derived, cell: Hex | null, mx: number, my: number) {
+  tooltip(map: MapTip | null, mx: number, my: number) {
     const el = $('tooltip');
     const target = this.tipTarget();
-    const html = target ? target.dataset.tip! : cell ? tooltipHtml(s, d, cell) : '';
+    const html = target ? target.dataset.tip! : (map?.html ?? '');
     if (!html) {
       el.classList.add('hidden');
       this.tipHtml = '';
@@ -536,10 +544,14 @@ export class UI {
     }
     el.classList.remove('hidden');
     el.classList.toggle('hud', !!target);
+    const place = !target && !!map?.place;
+    el.classList.toggle('place', place);
     const w = el.offsetWidth;
     const h = el.offsetHeight;
-    let x = mx + 18 + w > window.innerWidth ? mx - 14 - w : mx + 18;
-    let y = Math.min(window.innerHeight - h - 8, my + 16);
+    // 配置中は、ゴーストと口を隠さないように離す
+    const [right, left, down] = place ? [64, 64, 44] : [18, 14, 16];
+    let x = mx + right + w > window.innerWidth ? mx - left - w : mx + right;
+    let y = Math.min(window.innerHeight - h - 8, my + down);
     if (target) {
       // HUD では要素を隠さないように、パレットと研究は右、詳細は左、ほかは枠の下（入らなければ上）に置く
       const side = target.closest('#palette, #tech')?.getBoundingClientRect();
@@ -584,6 +596,7 @@ export class UI {
         ${controls.join('')}
         <div class="btns">
           ${b.type === 'well' ? '' : '<button class="btn" data-act="rot">回転 (R)</button>'}
+          ${canFlip(b.type, b.size) ? '<button class="btn" data-act="flip">反転 (V)</button>' : ''}
           ${fixed ? (DEFS[b.type].rimOnly ? '<button class="btn" data-act="move">移動 (M)</button>' : '') : `<button class="btn" data-act="stop" id="stopbtn">停止 (F)</button><button class="btn danger" data-act="remove">撤去 (Del)</button>`}
         </div>`;
     }
@@ -617,7 +630,7 @@ export class UI {
     if (sig === this.hintSig) return;
     this.hintSig = sig;
     $('hint').innerHTML =
-      `<div><b>第${s.gen}世代</b> ― ${esc(GENS[s.gen - 1].hint)}</div><div class="body keys">クリックで配置 ・ R 向きを回す ・ ドラッグでパイプ ・ 右クリック/Esc で取消 ・ Q/E 視点を回す ・ Space 一時停止 ・ ホイール 全景（この欄をクリックで折りたたみ）</div>`;
+      `<div><b>第${s.gen}世代</b> ― ${esc(GENS[s.gen - 1].hint)}</div><div class="body keys">クリックで配置 ・ R 向きを回す ・ V 裏返す ・ ドラッグでパイプ ・ 右クリック/Esc で取消 ・ Q/E 視点を回す ・ Space 一時停止 ・ ホイール 全景（この欄をクリックで折りたたみ）</div>`;
   }
 
   toast(text: string, warn = false) {
@@ -653,6 +666,63 @@ export class UI {
   }
 }
 
+// 設備の配置中に、ポインタのそばに出す操作の説明
+export function placeTipHtml(
+  s: GameState,
+  d: Derived,
+  tool: Extract<Tool, { kind: 'build' }>,
+  spots: DockSpot[],
+): string {
+  const size =
+    tool.type === 'bottle'
+      ? (s.bottles.find((b) => b.id === tool.bottleId)?.size ?? 1)
+      : DEFS[tool.type].size;
+  const keys = [
+    ['左クリック', '配置'],
+    ['R', '回転'],
+  ];
+  if (canFlip(tool.type, size)) keys.push(['V', '反転']);
+  keys.push(['右クリック / Esc', '取消']);
+  return (
+    keys.map(([k, label]) => `<kbd>${k}</kbd><span>${label}</span>`).join('') +
+    dockNotes(s, d, tool.type, spots)
+      .map(([cls, text]) => `<span class="dock ${cls}">${text}</span>`)
+      .join('')
+  );
+}
+
+const CUT_NOTE: [string, string] = ['bad', 'この瓶を通る流れが切れる'];
+
+// 置くとドックがどうなるか
+function dockNotes(s: GameState, d: Derived, type: BType, spots: DockSpot[]): [string, string][] {
+  const hit = spots.find((x) => x.state === 'hit');
+  if (!hit)
+    return spots.length === 0
+      ? []
+      : type === 'bottle'
+        ? [['', '光っているマスに重ねるとドックにつながる']]
+        : spots[0].state === 'blocked'
+          ? [['warn', 'ドックの向かいが塞がっていて、瓶をつなげない']]
+          : [['', 'ドックに瓶がないと素通しになる。光っているマスに瓶を置く']];
+  const cut = placedCut(s, hit);
+  if (type === 'bottle')
+    return [
+      ['hit', `${DEFS[hit.reactor.type].name}のドックにつながる`],
+      ['warn', 'この瓶は部品になる：発電せず、入出力の口が閉じる'],
+      ...(cut ? [CUT_NOTE] : []),
+    ];
+  const bottle = hit.bottle!;
+  const power = d.genPower.get(bottle.id);
+  return [
+    ['hit', `瓶 #${bottle.bottleId} がドックにつながる`],
+    [
+      'warn',
+      `瓶 #${bottle.bottleId} は部品になる：発電${power ? `（${antimatter(power)}）` : ''}が止まり、入出力の口が閉じる`,
+    ],
+    ...(cut ? [CUT_NOTE] : []),
+  ];
+}
+
 export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
   const o = occupancy(s).get(hexKey(cell));
   if (!o) return '';
@@ -667,21 +737,15 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
         ),
       );
     else {
-      // 同じ網につながる出口の値を流量として出す
-      const net = d.netOf.get(hexKey(cell));
-      let flow: Big | null = null;
-      d.nodeIds.forEach((id, i) => {
-        const b = s.buildings.find((q) => q.id === id);
-        if (!b) return;
-        for (const ap of absPorts(b)) {
-          if (ap.io !== 'out' || ap.kind !== p.kind) continue;
-          if (d.netOf.get(hexKey(portFront(ap))) === net) flow = d.values.outs[i][ap.pi];
-        }
-      });
+      const { flow, cut } = pipeFlow(s, d, cell);
       rows.push(
         row(
           '流れ',
-          flow ? withIcon(p.kind, esc(fmt(flow))) : '<span style="color:var(--dim)">なし</span>',
+          cut
+            ? '<span class="bad">瓶の閉じた口で切れている</span>'
+            : flow
+              ? withIcon(p.kind, esc(fmt(flow)))
+              : '<span style="color:var(--dim)">なし</span>',
         ),
       );
     }
@@ -695,6 +759,7 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
     ({ port }) =>
       port == null ||
       ports[port].kind === 'b' ||
+      d.closed.get(`${b.id}:${port}`) ||
       (d.connected.get(`${b.id}:${port}`) &&
         (ports[port].io === 'out' || ports.every((q) => q.io === 'in'))),
   );
@@ -741,6 +806,7 @@ export function helpHtml(): string {
     <kbd>1〜9</kbd><span>設備を選ぶ</span>
     <kbd>P / O / X</kbd><span>物質パイプ / カウントパイプ / 撤去</span>
     <kbd>R</kbd><span>置く向き・選択中の設備を回す（無料）</span>
+    <kbd>V</kbd><span>置く形・選択中の設備を左右に裏返す（無料）。主流の向きはそのままで、分岐する側が入れ替わる</span>
     <kbd>M</kbd><span>選択中の具現化装置を、岩の縁の別のマスへ移動（無料）</span>
     <kbd>F / Delete</kbd><span>選択中の設備を停止・再開 / 撤去</span>
     <kbd>Q / E</kbd><span>視点を 60° 回す</span>

@@ -14,8 +14,8 @@ import {
 
 const SEEDS = Array.from({ length: 100 }, (_, i) => i * 37 + 1);
 const GENS = [1, 2, 3, 4, 5, 6, 7];
-const each = (f: (t: Terrain, seed: number, gen: number) => void) => {
-  for (const seed of SEEDS) for (const gen of GENS) f(makeTerrain(seed, gen), seed, gen);
+const eachGeneration = (seed: number, f: (t: Terrain, gen: number) => void) => {
+  for (const gen of GENS) f(makeTerrain(seed, gen), gen);
 };
 
 // 三角3マスの設備を、すき間を見つけしだい置いていったときの数
@@ -50,23 +50,23 @@ describe('terrain', () => {
       expect(new Set(GENS.map((g) => shapeFor(seed, g))).size).toBe(Object.keys(SHAPES).length);
   });
 
-  it('is connected, has a fixed area, and keeps the center clear', () => {
-    each((t) => {
+  it.each(SEEDS)('is connected, has a fixed area, and keeps the center clear (seed %i)', (seed) => {
+    eachGeneration(seed, (t) => {
       expect(Object.keys(t.cells)).toHaveLength(MAP_AREA);
       expect(walkDist(t).size).toBe(MAP_AREA);
       for (const h of hexDisc(2)) expect(hasCell(t, h)).toBe(true);
     });
   });
 
-  it('starts the gate on the rim, away from the center', () => {
-    each((t) => {
+  it.each(SEEDS)('starts the gate on the rim, away from the center (seed %i)', (seed) => {
+    eachGeneration(seed, (t) => {
       expect(rimOf(t).map(hexKey)).toContain(hexKey(t.gate));
       expect(walkDist(t).get(hexKey(t.gate))).toBeGreaterThanOrEqual(7);
     });
   });
 
-  it('has room for large buildings', () => {
-    each((t, seed, gen) => {
+  it.each(SEEDS)('has room for large buildings (seed %i)', (seed) => {
+    eachGeneration(seed, (t, gen) => {
       const n = packTriangles(t);
       expect(n, `seed ${seed} gen ${gen}\n${drawTerrain(t)}`).toBeGreaterThanOrEqual(40);
     });

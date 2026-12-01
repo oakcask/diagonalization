@@ -1,6 +1,6 @@
 // パイプの解決。パイプは「どの隣とつながるか」を自分で持ち、並んでいるだけではつながらない。
 // 1マスのパイプのつなぎ口は2つまで。余っている口は、向かい合う設備のポートに自動でつながる。
-import { type BuildingLike, footprint, type PipeKind, type PortKind, rotatePort } from './defs';
+import { type BuildingLike, footprint, orientPort, type PipeKind, type PortKind } from './defs';
 import { portsOf } from './graph';
 import { type Hex, type HexDir, hexAdd, hexKey, neighbor, turn } from './hex';
 
@@ -20,7 +20,7 @@ export interface AbsPort<B extends BuildingLike = BuildingLike> {
 
 export function absPorts<B extends BuildingLike>(b: B): AbsPort<B>[] {
   return portsOf(b.type, b.size).map((p, pi) => {
-    const r = rotatePort(p, b.rot);
+    const r = orientPort(p, b);
     return { b, pi, at: hexAdd(b, r), dir: r.dir, io: p.io, kind: p.kind };
   });
 }
@@ -28,8 +28,8 @@ export function absPorts<B extends BuildingLike>(b: B): AbsPort<B>[] {
 // ポートの向かいのマス
 export const portFront = (p: Pick<AbsPort, 'at' | 'dir'>): Hex => neighbor(p.at, p.dir);
 
-export function cellsOf(b: Pick<BuildingLike, 'q' | 'r' | 'size' | 'rot'>): Hex[] {
-  return footprint(b.size, b.rot).map((h) => hexAdd(b, h));
+export function cellsOf(b: Pick<BuildingLike, 'q' | 'r' | 'size' | 'rot' | 'mirror'>): Hex[] {
+  return footprint(b.size, b).map((h) => hexAdd(b, h));
 }
 
 // 一続きのパイプ

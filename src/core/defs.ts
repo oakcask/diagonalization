@@ -1,5 +1,5 @@
 import { type Big, hyper, norm, num, pow10 } from './big';
-import { type Hex, type HexDir, rotateHex, turn } from './hex';
+import { type Hex, type HexDir, mirrorHex, rotateHex, turn } from './hex';
 
 export type BType =
   | 'well'
@@ -32,14 +32,24 @@ const CELLS: Record<Size, Hex[]> = {
   ],
 };
 
-// 基準のマスを軸に回す
-export function footprint(size: Size, rot: number): Hex[] {
-  return CELLS[size].map((h) => rotateHex(h, rot));
+// 設備の置き方。先に東西の軸で裏返し、それから基準のマスを軸に回す
+export interface Pose {
+  rot: number;
+  mirror: boolean;
 }
 
-export interface BuildingLike extends Hex {
+export const pose = (rot = 0, mirror = false): Pose => ({ rot, mirror });
+
+function orient(h: Hex, { rot, mirror }: Pose): Hex {
+  return rotateHex(mirror ? mirrorHex(h) : h, rot);
+}
+
+export function footprint(size: Size, p: Pose): Hex[] {
+  return CELLS[size].map((h) => orient(h, p));
+}
+
+export interface BuildingLike extends Hex, Pose {
   type: BType;
-  rot: number;
   size: Size;
 }
 
@@ -168,7 +178,7 @@ export const DEFS: Record<BType, BDef> = {
     size: 1,
     build: 0,
     upkeep: 0,
-    desc: '前の世代の工場を1つの関数として使う。定格で反物質を生む。リアクターのドックに接すると、その1台の部品になり、発電も物質の変換もしなくなる。',
+    desc: '前の世代の工場を1つの関数として使う。定格で反物質を生む。リアクターのドックに接すると、その1台の部品になり、発電せず、入出力の口も閉じる。',
     ports: [inW(), outE()],
     color: 0xbfe8ff,
     generates: true,
@@ -226,8 +236,8 @@ export const DEFS: Record<BType, BDef> = {
   },
 };
 
-export function rotatePort(p: PortDef, rot: number): Hex & { dir: HexDir } {
-  return { ...rotateHex(p, rot), dir: turn(p.dir, rot) };
+export function orientPort(p: PortDef, at: Pose): Hex & { dir: HexDir } {
+  return { ...orient(p, at), dir: turn(at.mirror ? -p.dir : p.dir, at.rot) };
 }
 
 // ---- 名前のある数（星座） ----

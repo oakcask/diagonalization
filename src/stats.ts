@@ -140,7 +140,7 @@ function stopReason(b: Building): string {
   if (!b.built) return '建設中';
   if (b.manualStop) return '手動停止';
   if (b.autoStop) return '反物質不足';
-  return b.type === 'bottle' ? 'リアクターの部品' : 'ドックの瓶が使えない';
+  return 'ドックの瓶が使えない';
 }
 
 // ドックの状態
@@ -159,7 +159,7 @@ function dockedBy(s: GameState, d: Derived, b: Building): string | null {
   for (const [id, k] of d.docks)
     if (k.live && k.bottle.id === b.id) {
       const r = s.buildings.find((x) => x.id === id);
-      return r ? `${DEFS[r.type].name}の部品（発電なし・素通し）` : null;
+      return r ? DEFS[r.type].name : null;
     }
   return null;
 }
@@ -171,6 +171,11 @@ function stateStat(s: GameState, d: Derived, b: Building): Stat {
   if (!b.built)
     return st(`建設中 ${withIcon('a', `${b.progress.toFixed(0)} / ${b.cost.toFixed(0)}`)}`);
   if (b.manualStop) return st(`手動停止${pass}`);
+  if (!b.autoStop && dockedBy(s, d, b))
+    return st('<span class="part">リアクターの部品</span>', [
+      line('発電', 'なし', 'bad'),
+      line('入出力の口', '閉鎖', 'bad'),
+    ]);
   if (!b.autoStop) return st('<span class="good">稼働中</span>');
   return st(bad(`自動停止（反物質不足${pass}）`), [
     line('今の供給', antimatter(d.supply)),
@@ -385,7 +390,7 @@ function workStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
   }
   if (bt && b.type === 'bottle') add('増え方', esc(describeLaw(bt.law)));
   const user = dockedBy(s, d, b);
-  if (user) add('ドック', user);
+  if (user) add('ドック', `${user}が使用中`);
   if (b.type === 'splitter' && !nd.active) add('分配比', bad('出力 1 へ 100%（素通し）'));
   else if (b.type === 'splitter')
     add(
@@ -522,9 +527,14 @@ export function facilityStats(s: GameState, d: Derived, b: Building): Stat[] {
     }
     const v = p.io === 'in' ? d.values.ins[ni][pi] : d.values.outs[ni][pi];
     const conn = d.connected.get(`${b.id}:${pi}`);
+    const cut = d.closed.get(`${b.id}:${pi}`);
     stats.push({
       label: `${portMark(p)}${portLabel(ports, pi)}（${p.kind === 'm' ? '物質' : 'カウント'}）`,
-      value: conn ? withIcon(p.kind, esc(fmt(v))) : '<span class="dim">未接続</span>',
+      value: conn
+        ? withIcon(p.kind, esc(fmt(v)))
+        : cut
+          ? bad('閉鎖（流れが切れている）')
+          : `<span class="dim">${cut == null ? '未接続' : '閉鎖'}</span>`,
       lines: p.io === 'out' && conn ? outputLines(s, d, b, ni, pi) : [],
       port: pi,
     });

@@ -1,6 +1,6 @@
 import './style.css';
 import { BuildPanel } from './buildui';
-import { DEFS } from './core/defs';
+import { DEFS, pose } from './core/defs';
 import { type Hex, hexKey, hexLine, turn } from './core/hex';
 import {
   ascend,
@@ -12,7 +12,10 @@ import {
   canSubBottle,
   chooseBreakthrough,
   type Derived,
+  type DockSpot,
   derive,
+  emptyDock,
+  flipBuilding,
   type GameEvent,
   type GameState,
   gateRot,
@@ -23,6 +26,7 @@ import {
   occupancy,
   place,
   placePath,
+  placingDocks,
   promoteBuild,
   promoteResearch,
   queueResearch,
@@ -40,10 +44,13 @@ import {
   ascendHtml,
   choiceHtml,
   helpHtml,
+  type MapTip,
   PALETTE_ORDER,
+  placeTipHtml,
   resultHtml,
   type Tool,
   titleHtml,
+  tooltipHtml,
   UI,
 } from './ui';
 
@@ -53,7 +60,7 @@ const TICK = 0.1;
 let s: GameState;
 let d: Derived;
 let tool: Tool = { kind: 'select' };
-let placeRot = 0;
+let placePose = pose();
 let selected: number | null = null;
 let paused = false;
 let speed = 1;
@@ -76,6 +83,7 @@ const ui = new UI({
     setPaused(false);
   },
   rotateSelected,
+  flipSelected,
   toggleStop,
   startMove,
   removeSelected,
@@ -137,9 +145,15 @@ function setPaused(p: boolean) {
 
 function rotateSelected() {
   const b = sel();
-  if (tool.kind === 'build') placeRot = turn(placeRot, 1);
+  if (tool.kind === 'build') placePose = { ...placePose, rot: turn(placePose.rot, 1) };
   else if (b && b.type !== 'well' && !rotateBuilding(s, b))
     ui.toast('ふさがっていて回せません', true);
+}
+
+function flipSelected() {
+  const b = sel();
+  if (tool.kind === 'build') placePose = { ...placePose, mirror: !placePose.mirror };
+  else if (b) flipBuilding(s, b);
 }
 
 function toggleStop() {
@@ -332,9 +346,9 @@ const canvas = view.renderer.domElement;
 function applyTool(at: Hex, first: boolean) {
   if (s.status !== 'play') return;
   if (tool.kind === 'build' && first) {
-    const err = canPlace(s, tool.type, at, placeRot, tool.bottleId);
+    const err = canPlace(s, tool.type, at, placePose, tool.bottleId);
     if (err) ui.toast(err, true);
-    else place(s, tool.type, at, placeRot, tool.bottleId);
+    else place(s, tool.type, at, placePose, tool.bottleId);
   } else if (tool.kind === 'pipe') {
     if (first) placePath(s, [at], tool.pipe);
     else if (dragFrom) placePath(s, [dragFrom, at], tool.pipe);
@@ -446,6 +460,7 @@ window.addEventListener('keydown', (e) => {
   } else if (k === 'q') view.rotateView(-1);
   else if (k === 'e') view.rotateView(1);
   else if (k === 'r') rotateSelected();
+  else if (k === 'v') flipSelected();
   else if (k === 'escape') {
     if (tool.kind !== 'select') setTool({ kind: 'select' });
     else selected = null;
@@ -470,6 +485,25 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+// マップに出すツールチップ。設備の配置中は操作の説明、パイプ・移動とドラッグ中は出さない
+function mapTip(spots: DockSpot[]): MapTip | null {
+  if (!hover || busy || dragging) return null;
+  if (tool.kind === 'build')
+    return s.status === 'play' ? { html: placeTipHtml(s, d, tool, spots), place: true } : null;
+  if (tool.kind === 'select' || tool.kind === 'remove')
+    return { html: tooltipHtml(s, d, hover), place: false };
+  return null;
+}
+
+// 強調するドック。瓶やリアクターを置こうとしているときと、空のリアクターを選んでいるときに出す
+function dockSpots(): DockSpot[] {
+  if (busy || s.status !== 'play') return [];
+  if (tool.kind === 'build') return placingDocks(s, tool.type, hover, placePose, tool.bottleId);
+  const b = sel();
+  const spot = tool.kind === 'select' && b ? emptyDock(s, b) : null;
+  return spot ? [spot] : [];
+}
+
 // ---- ループ ----
 let last = performance.now();
 function loop(now: number) {
@@ -493,6 +527,8 @@ function loop(now: number) {
     if (selected != null && !sel()) selected = null;
     const hp = selected != null ? ui.hoveredPort() : null;
     view.sync(s, d, selected, hp != null ? `${selected}:${hp}` : null);
+    const spots = dockSpots();
+    view.setDocks(spots);
     // ゴースト
     if (hover && !busy && s.status === 'play') {
       if (tool.kind === 'build')
@@ -500,8 +536,8 @@ function loop(now: number) {
           s,
           tool.type,
           hover,
-          placeRot,
-          !canPlace(s, tool.type, hover, placeRot, tool.bottleId),
+          placePose,
+          !canPlace(s, tool.type, hover, placePose, tool.bottleId),
           tool.bottleId,
         );
       else if (tool.kind === 'pipe') {
@@ -509,25 +545,19 @@ function loop(now: number) {
         const tip = dragging && dragFrom ? dragFrom : hover;
         const o = occupancy(s).get(hexKey(tip));
         const ok = !o || (dragging && o.p?.kind === tool.pipe);
-        view.setGhost(s, tool.pipe === 'm' ? 'pipe-m' : 'pipe-r', tip, 0, ok, null);
-      } else if (tool.kind === 'remove') view.setGhost(s, 'remove', hover, 0, true, null);
+        view.setGhost(s, tool.pipe === 'm' ? 'pipe-m' : 'pipe-r', tip, pose(), ok, null);
+      } else if (tool.kind === 'remove') view.setGhost(s, 'remove', hover, pose(), true, null);
       else if (tool.kind === 'move') {
         const mb = s.buildings.find((o) => o.id === (tool as { id: number }).id);
-        if (mb) view.setGhost(s, mb.type, hover, gateRot(s, hover), !canMove(s, mb, hover), null);
-      } else view.setGhost(s, null, hover, 0, true, null);
-    } else view.setGhost(s, null, null, 0, true, null);
+        if (mb)
+          view.setGhost(s, mb.type, hover, pose(gateRot(s, hover)), !canMove(s, mb, hover), null);
+      } else view.setGhost(s, null, hover, pose(), true, null);
+    } else view.setGhost(s, null, null, pose(), true, null);
     ui.update(s, d, tool, sel(), paused || busy, speed);
     techPanel.update(s, d);
     buildPanel.update(s, d, selected);
     ui.compass(view.heading);
-    // 配置中・ドラッグ中はツールチップを出さない
-    ui.tooltip(
-      s,
-      d,
-      !busy && !dragging && (tool.kind === 'select' || tool.kind === 'remove') ? hover : null,
-      mouse.x,
-      mouse.y,
-    );
+    ui.tooltip(mapTip(spots), mouse.x, mouse.y);
     if (now - lastSave > 5000 && s.status === 'play') {
       lastSave = now;
       save();
@@ -554,8 +584,8 @@ if (import.meta.env.DEV)
       return d;
     },
     view,
-    place: (t: string, q: number, r: number, rot = 0, b: number | null = null) =>
-      place(s, t as never, { q, r }, rot, b),
+    place: (t: string, q: number, r: number, rot = 0, b: number | null = null, mirror = false) =>
+      place(s, t as never, { q, r }, pose(rot, mirror), b),
     path: (cells: [number, number][], k: 'm' | 'r' = 'm') =>
       placePath(
         s,

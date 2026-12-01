@@ -846,6 +846,40 @@ input.seed {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+#tooltip.place {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 2px 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+#tooltip.place .dock {
+  grid-column: 1 / -1;
+  max-width: 240px;
+  margin-top: 3px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+  line-height: 1.5;
+}
+#tooltip.place .dock.hit {
+  color: #7dffb0;
+}
+#tooltip.place .dock.bad {
+  color: #ff6b6b;
+}
+#tooltip.place .dock.warn {
+  color: #ffb347;
+}
+#tooltip .tr b .part,
+#inspector .part {
+  color: #6be07a;
+}
+#tooltip.place kbd {
+  justify-self: end;
+  margin-left: 0;
+}
 #tooltip kbd {
   display: inline-block;
   font-family: var(--mono);
