@@ -266,6 +266,106 @@ button {
 .gauge .prog {
   background: linear-gradient(90deg, var(--amber), #ffe08a);
 }
+.slot {
+  display: contents;
+}
+.goal-bar .prog {
+  width: var(--at);
+  overflow: hidden;
+}
+/* 進んでいる：光の筋が右へ流れ、先端が光る */
+.goal-bar.up .prog::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 10px;
+  background: linear-gradient(90deg, transparent, #fffbe8);
+}
+/* 走る光 */
+.goal-bar .light {
+  display: none;
+  overflow: hidden;
+  width: var(--at);
+}
+.goal-bar.up .light,
+.goal-bar.back .light {
+  display: block;
+}
+.goal-bar .light::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.7) 60%,
+    transparent 66%
+  );
+  transform: translateX(-100%);
+  animation: goal-sweep 2.4s linear infinite;
+}
+/* 停滞：くすんだ単色 */
+.goal-bar.stall .prog {
+  background: #8f7550;
+}
+/* 遠ざかっている：先端が赤く、光が到達点から左へ走る */
+.goal-bar.back .prog {
+  background: linear-gradient(90deg, var(--amber), var(--red));
+}
+.goal-bar.back .light {
+  width: max(var(--at), var(--peak));
+}
+.goal-bar.back .light::after {
+  background: linear-gradient(
+    90deg,
+    transparent 34%,
+    rgba(255, 225, 215, 0.75) 40%,
+    transparent 70%
+  );
+  transform: translateX(100%);
+  animation: goal-back 2.4s linear infinite;
+}
+.goal-bar .lost,
+.goal-bar .peak {
+  display: none;
+}
+.goal-bar.fell .peak {
+  display: block;
+  left: calc(var(--peak) - 2px);
+  width: 2px;
+  border-radius: 0;
+  background: rgba(255, 210, 160, 0.55);
+}
+/* 失った区間の残像 */
+.goal-bar.back.fell .lost {
+  display: block;
+  left: var(--at);
+  width: calc(var(--peak) - var(--at));
+  border-radius: 0;
+  background: linear-gradient(90deg, rgba(255, 75, 90, 0.5), rgba(255, 75, 90, 0.15));
+}
+.goal-bar.back.fell .prog {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.goal-bar.still .light::after {
+  animation-play-state: paused;
+}
+@keyframes goal-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes goal-back {
+  to {
+    transform: translateX(-100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .goal-bar .light::after {
+    display: none;
+  }
+}
 .badge {
   display: inline-block;
   font-family: var(--mono);

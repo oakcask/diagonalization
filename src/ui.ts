@@ -164,9 +164,9 @@ export class UI {
   hintSig = '';
   hintMin = false;
   actionsSig = '';
-  infoHtml = '';
-  stateHtml = '';
+  htmlOf = new Map<HTMLElement, string>();
   info: HTMLElement;
+  goalEl: HTMLElement;
   stateEl: HTMLElement;
   msEl: HTMLElement;
   msOpen = false;
@@ -176,6 +176,15 @@ export class UI {
     this.info.style.display = 'contents';
     this.stateEl = document.createElement('div');
     this.stateEl.style.display = 'contents';
+    this.info.innerHTML = `
+      <div class="slot" data-slot="left"></div>
+      <div class="tb goal">
+        <div class="slot" data-slot="goal"></div>
+        <div class="gauge goal-bar"><div class="lost"></div><div class="prog"></div><div class="light"></div><div class="peak"></div></div>
+        <div class="slot" data-slot="num"></div>
+      </div>
+      <div class="slot" data-slot="right"></div>`;
+    this.goalEl = this.info.querySelector<HTMLElement>('.goal-bar')!;
     $('topbar').append(this.info, this.stateEl);
     this.tools.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-tool]') as HTMLElement | null;
@@ -276,7 +285,9 @@ export class UI {
     const onMatter = p && document.elementFromPoint(p.x, p.y)?.closest('.tb.matter');
     const matter = onMatter ? matterTip(s, d, growth, this.rate?.j ?? null) : '';
     const queue = s.buildings.filter((b) => !b.built).length;
-    const html = `
+    this.fill(
+      'left',
+      `
       <div class="tb power" ${tipAttr(tip)}>
         <div class="lab">${ICON.a} 反物質 供給 / 維持 / 余剰</div>
         <div class="gauge"><div class="dem" style="width:${(Math.min(dem, sup) / full) * 100}%"></div>${dem > sup ? `<div class="over" style="left:${(sup / full) * 100}%;width:${((dem - sup) / full) * 100}%"></div>` : ''}</div>
@@ -288,28 +299,62 @@ export class UI {
         <div class="val">${esc(fmt(d.matter))}</div>
         <div class="lab">${burn ?? `${d.linked ? '' : '<span class="warn">途絶 ― 具現化装置が止まっています</span> ・ '}最大 ${esc(fmt(s.maxValue))}`}</div>
       </div>
-      <div class="tb goal">
+`,
+    );
+    this.fill(
+      'goal',
+      `
         <div class="lab goal-head"><span class="${s.targetReached ? 'ok' : ''}" ${tipText(s.gen === MAX_GEN ? 'クリア条件' : 'アセンション（瓶詰め）の条件')}>第${s.gen}世代 / ${MAX_GEN} ・ ${s.gen === MAX_GEN ? 'クリア' : '瓶詰め'}：${esc(tgt.name)} ${tgtProg}</span><button class="ms-open ${this.msOpen ? 'on' : ''}" data-act="milestones">一覧 ${this.msOpen ? '▴' : '▾'}</button></div>
         <div class="val"><span class="dim">次 ▸</span> ${esc(next.name)} <span class="badge">${esc(next.note)}</span></div>
-        <div class="gauge"><div class="prog" style="width:${pg.ratio * 100}%"></div></div>
-        <div class="lab prog-num"><span class="now">${pg.unit} <b>${esc(pg.cur)}</b> / ${esc(pg.goal)}（${fmtPct(pg.ratio)}）</span>${eta}</div>
-      </div>
-      <div class="tb"><div class="lab">経過</div><div class="val">${fmtTime(s.time)}</div></div>
-`;
-    if (html !== this.infoHtml) {
-      this.infoHtml = html;
-      this.info.innerHTML = html;
-    }
+`,
+    );
+    this.goalBar(s, pg.ratio, progressInfo(s.genMax, next.value).ratio, paused);
+    this.fill(
+      'num',
+      `
+        <div class="lab prog-num"><span class="now">${pg.unit} <b>${esc(pg.cur)}</b> / ${esc(pg.goal)}（${fmtPct(pg.ratio)}）</span>${eta}</div>`,
+    );
+    this.fill(
+      'right',
+      `<div class="tb"><div class="lab">経過</div><div class="val">${fmtTime(s.time)}</div></div>`,
+    );
     const st = `<div class="tb state">
         <button data-act="pause" class="${paused ? 'on' : ''}" ${tipKey(paused ? '再開' : '一時停止', 'Space')}>${paused ? '▶ 再開' : '⏸ 停止'}</button>
         ${[1, 2, 4].map((n) => `<button data-act="speed${n}" class="${speed === n && !paused ? 'on' : ''}">×${n}</button>`).join('')}
         <button data-act="pano" ${tipKey('全景', 'Tab', 'ホイール')}>全景</button>
         <button data-act="help" ${tipKey('ヘルプ', 'H')}>？</button>
       </div>`;
-    if (st !== this.stateHtml) {
-      this.stateHtml = st;
-      this.stateEl.innerHTML = st;
-    }
+    this.setHtml(this.stateEl, st);
+  }
+
+  // 変わったときだけ描き直す
+  setHtml(el: HTMLElement, html: string) {
+    if (this.htmlOf.get(el) === html) return;
+    this.htmlOf.set(el, html);
+    el.innerHTML = html;
+  }
+
+  fill(slot: string, html: string) {
+    this.setHtml(this.info.querySelector<HTMLElement>(`[data-slot="${slot}"]`)!, html);
+  }
+
+  // 次の目標への進捗。描き直すとアニメーションが頭に戻るので、要素は使い回す。
+  // 巻き戻って減った分は、最大に到達した位置まで残像で見せる
+  goalBar(s: GameState, ratio: number, peak: number, paused: boolean) {
+    const el = this.goalEl;
+    const state = this.rewinding ? 'back' : this.stuck ? 'stall' : this.rate ? 'up' : '';
+    const fell = peak - ratio > 0.003;
+    const cls = [
+      'gauge',
+      'goal-bar',
+      state,
+      fell && 'fell',
+      (paused || s.status !== 'play') && 'still',
+    ];
+    const name = cls.filter(Boolean).join(' ');
+    if (el.className !== name) el.className = name;
+    el.style.setProperty('--at', `${ratio * 100}%`);
+    el.style.setProperty('--peak', `${peak * 100}%`);
   }
 
   // 物質の増え方。グーゴルまではそのまま毎秒の増分、その先は時間に対してほぼ一定の速さで伸びる座標で測る
@@ -328,12 +373,15 @@ export class UI {
     const last = sm[sm.length - 1];
     if (!last || s.time - last.t >= 0.5) sm.push({ t: s.time, v: d.matter });
     else if (s.time < last.t) sm.length = 0;
+    // 増減の向きが変わったら、変わる前の分は捨てる
+    const [x, y, z] = sm.slice(-3);
+    if (z && cmp(z.v, y.v) * cmp(y.v, x.v) < 0) sm.splice(0, sm.length - 2);
     while (sm.length > 3 && s.time - sm[0].t > 6) sm.shift();
     this.rate = null;
     this.stuck = !d.linked;
     const first = sm[0];
     const end = sm[sm.length - 1];
-    this.rewinding = first && end.t > first.t && cmp(end.v, first.v) < 0;
+    this.rewinding = d.shortage > 0 && first && end.t > first.t && cmp(end.v, first.v) < 0;
     if (this.rewinding) {
       this.stuck = true;
       const j = cmp(first.v, GOOGOL) < 0 ? 0 : lowestCoord(first.v, 1);
@@ -353,7 +401,7 @@ export class UI {
     this.stuck = cmp(c.v, a.v) <= 0;
     if (this.stuck)
       return {
-        label: '伸びていない',
+        label: '停滞',
         title: '流量が伸びていないか、世界にある量に比べて小さすぎます',
       };
     if (cmp(c.v, GOOGOL) < 0) {
@@ -389,7 +437,7 @@ export class UI {
     const f = next.id === 'tree3' ? null : this.waitText(d.matter, next.value);
     if (!f)
       return this.stuck
-        ? `<span class="wait">・ ${this.rewinding ? '巻き戻し中' : '伸びていない'}</span>`
+        ? `<span class="wait">・ ${this.rewinding ? '遠ざかっている' : '停滞'}</span>`
         : '';
     const tip = f.years
       ? tipText(f.text === f.years ? f.text : `${f.text}（${f.years}）`)
