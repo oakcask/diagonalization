@@ -1,4 +1,5 @@
 import './style.css';
+import { BuildPanel } from './buildui';
 import { DEFS } from './core/defs';
 import { type Hex, hexKey, hexLine, turn } from './core/hex';
 import {
@@ -22,6 +23,8 @@ import {
   occupancy,
   place,
   placePath,
+  promoteBuild,
+  promoteResearch,
   queueResearch,
   remove,
   rotateBuilding,
@@ -89,9 +92,18 @@ const ui = new UI({
 const techPanel = new TechPanel({
   queue: (id) => queueResearch(s, id),
   cancel: (i) => cancelResearch(s, i),
+  promote: (i) => promoteResearch(s, i),
   setStop: (id, stop) => setTechStop(s, id, stop),
   setShare: (v) => {
     s.researchShare = v;
+  },
+});
+
+const buildPanel = new BuildPanel({
+  promote: (id) => promoteBuild(s, id),
+  select: (id) => {
+    setTool({ kind: 'select' });
+    selected = id;
   },
 });
 
@@ -445,6 +457,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'm') startMove();
   else if (k === 'h') showHelp();
   else if (k === 't') techPanel.toggle();
+  else if (k === 'b') buildPanel.toggle();
   else if (k === 'tab') {
     e.preventDefault();
     view.setPanorama(view.zoomTarget < 0.5);
@@ -505,6 +518,7 @@ function loop(now: number) {
     } else view.setGhost(s, null, null, 0, true, null);
     ui.update(s, d, tool, sel(), paused || busy, speed);
     techPanel.update(s, d);
+    buildPanel.update(s, d, selected);
     ui.compass(view.heading);
     // 配置中・ドラッグ中はツールチップを出さない
     ui.tooltip(

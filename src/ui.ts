@@ -153,6 +153,7 @@ function nextMilestone(s: GameState) {
 
 export class UI {
   paletteSig = '';
+  tools = $('palette').querySelector<HTMLElement>('.pal-body')!;
   inspSig = '';
   hintSig = '';
   hintMin = false;
@@ -170,7 +171,7 @@ export class UI {
     this.stateEl = document.createElement('div');
     this.stateEl.style.display = 'contents';
     $('topbar').append(this.info, this.stateEl);
-    $('palette').addEventListener('click', (e) => {
+    this.tools.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-tool]') as HTMLElement | null;
       if (!el || el.classList.contains('locked')) return;
       const t = el.dataset.tool!;
@@ -483,8 +484,7 @@ export class UI {
           })
           .join('') || '<div style="color:var(--dim);padding:4px">まだ瓶はありません</div>'
       : `<div style="color:var(--dim);padding:4px 6px;font-size:11px">${s.bottles.length ? `「${DEFS.bottle.name}」を研究すると、瓶を置けます` : '1回目のアセンションで、この世代の工場が瓶になります'}</div>`;
-    $('palette').innerHTML =
-      `<h3>設備</h3>${tools || '<div style="color:var(--dim);padding:4px 6px;font-size:11px">研究パネル（T）で研究すると、建てられるようになります</div>'}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`;
+    this.tools.innerHTML = `<h3>設備</h3>${tools || '<div style="color:var(--dim);padding:4px 6px;font-size:11px">研究パネル（T）で研究すると、建てられるようになります</div>'}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`;
   }
 
   // 画面のコンパス。heading は北が画面の上から時計回りに何ラジアン回っているか
@@ -746,6 +746,7 @@ export function helpHtml(): string {
     <kbd>Q / E</kbd><span>視点を 60° 回す</span>
     <kbd>ホイール・Tab</kbd><span>建築ビュー ↔ 全景</span>
     <kbd>T</kbd><span>研究パネルの開閉</span>
+    <kbd>B</kbd><span>建設キューの開閉</span>
     <kbd>Space</kbd><span>一時停止（止めている間に設計できる）</span>
     <kbd>+ / -</kbd><span>時間の速さ</span>
   </div>

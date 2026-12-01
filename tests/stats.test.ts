@@ -180,7 +180,7 @@ describe('設備の表示', () => {
     const teeth = text(researchTip(s, node('teeth'), '増歯', 1));
     // (30 + 30×2 + 30) × 1.6² → 次の段は 30×1.6² 高い
     expect(teeth).toMatch(
-      /Lv4 .*◈ 308 .*取得済み 2段 \+60 .*先に列にある 1段 \+30 .*第3世代 ×2.56/,
+      /Lv4 .*◈ 308 .*取得済み 2段 \+60 .*先にキューにある 1段 \+30 .*第3世代 ×2.56/,
     );
     expect(teeth).toMatch(/次の段（Lv5） ◈ 384 .*次の世代（Lv1 から） ◈ 123 /);
     const digits = text(researchTip(s, node('digits'), '桁', 0));

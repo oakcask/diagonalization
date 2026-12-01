@@ -563,7 +563,7 @@ export function generatorLines(s: GameState): string {
   ].join('');
 }
 
-// 研究パネル：値段の内訳と、このあとの値段。ahead は先に列に並ぶ同じ研究の数
+// 研究パネル：値段の内訳と、このあとの値段。ahead は先にキューに並ぶ同じ研究の数
 export function researchTip(s: GameState, n: TechNode, name: string, ahead: number): string {
   const lv = techLevel(s, n.id) + ahead;
   const price = (x: number) => withIcon('a', fmtCost(x));

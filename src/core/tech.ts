@@ -351,7 +351,7 @@ export function obtainable(s: TechState, type: BType): boolean {
   );
 }
 
-// ahead は、この前に列に並んでいる同じ研究の数
+// ahead は、この前にキューに並んでいる同じ研究の数
 export function researchCost(s: TechState, n: TechNode, ahead = 0): number {
   return n.cost ? evalTerms(researchTerms(s, n, ahead)) : 0;
 }
@@ -367,7 +367,7 @@ export function researchTerms(s: TechState, n: TechNode, ahead = 0): Term[] {
   return [
     { label: '基本の値段', op: 'base', value: base },
     rise(`取得済み ${lv}段`, lv),
-    rise(`先に列にある ${ahead}段`, ahead),
+    rise(`先にキューにある ${ahead}段`, ahead),
     { label: `第${s.gen}世代`, op: 'mul', value: genScale ** (s.gen - genFrom) },
   ];
 }

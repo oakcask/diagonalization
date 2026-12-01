@@ -43,7 +43,7 @@ check('ボタンが動かない', now.y === at.y);
 // 値段の内訳。ボタンを隠さない
 await page.waitForTimeout(400);
 const tip = await page.locator('#tooltip').innerText();
-check('値段の内訳', /先に列にある 6段/.test(tip) && /次の段/.test(tip));
+check('値段の内訳', /先にキューにある 6段/.test(tip) && /次の段/.test(tip));
 const tipBox = await page.locator('#tooltip').boundingBox();
 check(
   'ツールチップがボタンに重ならない',
