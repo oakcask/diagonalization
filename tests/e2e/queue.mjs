@@ -28,7 +28,10 @@ await page.evaluate(() => {
   window.game.place('merge', 9, 2);
   window.game.place('bigx', 12, 2);
 });
-const names = (root) => page.locator(`${root} .tq > :first-child`).allInnerTexts();
+const names = (root) =>
+  page
+    .locator(root === '#build' ? '#build [data-build="select"]' : `${root} .tq > :first-child`)
+    .allInnerTexts();
 await page.waitForTimeout(400);
 const first = await names('#build');
 check('置いた順に並ぶ', first.length === 4);
@@ -92,7 +95,7 @@ check(
 await page.screenshot({ path: `${out}/queue-2-closed.png` });
 await page.keyboard.press('b');
 await page.waitForTimeout(200);
-check('閉じられる', await page.isHidden('#build .tq-rows'));
+check('閉じられる', await page.isHidden('#build > div'));
 await page.goto(`${base}?seed=3&autostart=1&tree=legacy`);
 await page.waitForTimeout(800);
 check('legacy でも建設は出る', (await page.isHidden('#tech')) && (await page.isVisible('#build')));

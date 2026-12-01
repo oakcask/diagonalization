@@ -1,0 +1,22 @@
+import { defineConfig } from '@playwright/test';
+
+export default defineConfig({
+  testDir: './tests/e2e',
+  testMatch: '**/*.spec.mjs',
+  fullyParallel: false,
+  workers: 1,
+  use: {
+    baseURL: 'http://127.0.0.1:5180',
+    viewport: { width: 1400, height: 860 },
+    launchOptions: {
+      args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+    },
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  webServer: {
+    command: 'pnpm dev --host 127.0.0.1 --port 5180 --strictPort',
+    url: 'http://127.0.0.1:5180',
+    reuseExistingServer: false,
+  },
+});
