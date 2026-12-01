@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { type Hex, hexKey, neighbor, parseHex, turn } from '../src/core/hex';
+import { footprint, orientPort, pose } from '../src/core/defs';
+import { canFlip, portsOf } from '../src/core/graph';
+import { HEX_DIRS, type Hex, hexKey, mirrorHex, neighbor, parseHex, turn } from '../src/core/hex';
 import {
   ascend,
   type Building,
@@ -10,6 +12,7 @@ import {
   costOf,
   derive,
   docksOf,
+  flipBuilding,
   type GameState,
   linkLoose,
   makeBottle,
@@ -43,9 +46,9 @@ function built(s: GameState) {
   return derive(s);
 }
 
-const put = (s: GameState, t: Building['type'], h: Hex, rot = 0): Building => {
-  const b = place(s, t, h, rot);
-  if (!b) throw new Error(`${t} ${hexKey(h)}: ${canPlace(s, t, h, rot, null)}`);
+const put = (s: GameState, t: Building['type'], h: Hex, rot = 0, mirror = false): Building => {
+  const b = place(s, t, h, pose(rot, mirror));
+  if (!b) throw new Error(`${t} ${hexKey(h)}: ${canPlace(s, t, h, pose(rot, mirror), null)}`);
   return b;
 };
 
@@ -84,9 +87,9 @@ describe('map', () => {
     s.unlocked = ['bigx'];
     for (const k in s.terrain.cells)
       for (let rot = 0; rot < 6; rot++) {
-        const cells = cellsOf({ ...parseHex(k), size: 3, rot });
+        const cells = cellsOf({ ...parseHex(k), size: 3, ...pose(rot) });
         if (!cells.every((h) => hasCell(s.terrain, h)))
-          expect(canPlace(s, 'bigx', parseHex(k), rot, null)).not.toBeNull();
+          expect(canPlace(s, 'bigx', parseHex(k), pose(rot), null)).not.toBeNull();
       }
     expect(placePipe(s, at(40), 'm')).toBe(false);
   });
@@ -98,7 +101,7 @@ describe('map', () => {
     put(s, 'bigx', at(4));
     expect(Object.keys(s.pipes).sort()).toEqual(['3,0', '6,0', '7,0', '8,0']);
     expect(s.pipes['3,0'].ends).toEqual([]);
-    expect(place(s, 'smallx', at(4, 1), 0)).toBeNull();
+    expect(place(s, 'smallx', at(4, 1), pose())).toBeNull();
   });
 
   it('rotates around the anchor, skipping blocked directions', () => {
@@ -108,6 +111,75 @@ describe('map', () => {
     expect(rotateBuilding(s, b)).toBe(true);
     expect(b.rot).toBe(3); // 1 と 2 は (4,2) にかかる
     expect([b.q, b.r]).toEqual([5, 1]);
+  });
+
+  describe('mirroring', () => {
+    it('is an involution that reverses every direction', () => {
+      HEX_DIRS.forEach((h, d) => {
+        expect(mirrorHex(h)).toEqual(HEX_DIRS[turn(-d, 0)]);
+        expect(mirrorHex(mirrorHex(h))).toEqual(h);
+      });
+    });
+
+    it('keeps the main inlet and outlet in place', () => {
+      for (const type of ['merge', 'bigx', 'splitter', 'iterator', 'digitcopy', 'diag'] as const)
+        for (let rot = 0; rot < 6; rot++) {
+          const ports = portsOf(type, 3);
+          for (const pi of [0, ports.findIndex((p) => p.io === 'out')])
+            expect(orientPort(ports[pi], pose(rot, true))).toEqual(
+              orientPort(ports[pi], pose(rot)),
+            );
+        }
+    });
+
+    it('connects the flow and the side branch in every pose', () => {
+      for (let rot = 0; rot < 6; rot++)
+        for (const mirror of [false, true]) {
+          const s = game();
+          const p = put(s, 'splitter', at(8, 1), rot, mirror);
+          const side = turn(rot + (mirror ? -1 : 1), 0);
+          put(s, 'smallx', neighbor(p, turn(rot, 0)), rot);
+          put(s, 'burner', neighbor(p, side), side);
+          expect(links(s)).toEqual(['splitter.1>smallx.0', 'splitter.2>burner.0']);
+        }
+    });
+
+    it('flips without moving the flow when the other side is free', () => {
+      const s = game();
+      const b = put(s, 'bigx', at(5, 1));
+      expect(flipBuilding(s, b)).toBe(true);
+      expect(b).toMatchObject({ q: 5, r: 1, rot: 0, mirror: true });
+    });
+
+    it('flips on the same cells when the other side is blocked', () => {
+      const s = game();
+      const b = put(s, 'bigx', at(5, 1));
+      put(s, 'smallx', at(6, 0));
+      const keys = () => cellsOf(b).map(hexKey).sort();
+      const before = keys();
+      expect(flipBuilding(s, b)).toBe(true);
+      expect(b).toMatchObject({ rot: 1, mirror: true });
+      expect(keys()).toEqual(before);
+      put(s, 'smallx', at(4, 2));
+      expect(flipBuilding(s, b)).toBe(true);
+      expect(b.mirror).toBe(false);
+      expect(cellsOf(b).every((h) => hasCell(s.terrain, h))).toBe(true);
+    });
+
+    it('covers the same cells one step apart', () => {
+      for (let rot = 0; rot < 6; rot++) {
+        const keys = (p: ReturnType<typeof pose>) => footprint(3, p).map(hexKey).sort();
+        expect(keys(pose(turn(rot, 1), true))).toEqual(keys(pose(rot)));
+      }
+    });
+
+    it('is offered only where it changes the shape', () => {
+      for (const t of ['well', 'gate', 'smallx', 'burner', 'bottle'] as const)
+        expect(canFlip(t, 1)).toBe(false);
+      for (const t of ['merge', 'splitter'] as const) expect(canFlip(t, 1)).toBe(true);
+      for (const t of ['bigx', 'generator', 'accel', 'bottle'] as const)
+        expect(canFlip(t, 3)).toBe(true);
+    });
   });
 
   it('moves only the gate, and only along the rim', () => {
@@ -288,8 +360,8 @@ describe('wiring', () => {
 
   describe('docking', () => {
     const bottle = (s: GameState, h: Hex, id = 1) => {
-      const b = place(s, 'bottle', h, 4, id);
-      if (!b) throw new Error(`bottle: ${canPlace(s, 'bottle', h, 4, id)}`);
+      const b = place(s, 'bottle', h, pose(4), id);
+      if (!b) throw new Error(`bottle: ${canPlace(s, 'bottle', h, pose(4), id)}`);
       return b;
     };
     // 第1世代の工場を瓶にした状態から始める
@@ -349,13 +421,14 @@ describe('wiring', () => {
     });
 
     it('works with a dock in every rotation', () => {
-      for (let rot = 0; rot < 6; rot++) {
+      for (let i = 0; i < 12; i++) {
+        const [rot, mirror] = [i % 6, i >= 6];
         const s = withBottle();
-        const r = put(s, 'iterator', at(6, 1), rot);
-        const front = neighbor(at(6, 1), turn(5 + rot, 0));
-        const turns = [0, 1, 2, 3, 4, 5].filter((t) => !canPlace(s, 'bottle', front, t, 1));
+        const r = put(s, 'iterator', at(6, 1), rot, mirror);
+        const front = neighbor(at(6, 1), turn((mirror ? 1 : 5) + rot, 0));
+        const turns = [0, 1, 2, 3, 4, 5].filter((t) => !canPlace(s, 'bottle', front, pose(t), 1));
         expect(turns.length).toBeGreaterThan(0);
-        place(s, 'bottle', front, turns[0], 1);
+        place(s, 'bottle', front, pose(turns[0]), 1);
         built(s);
         expect(docksOf(s).get(r.id)?.live).toBe(true);
       }

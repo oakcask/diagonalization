@@ -10,7 +10,7 @@ import {
   type Named,
   namedById,
 } from './core/defs';
-import { portsOf } from './core/graph';
+import { canFlip, portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
 import { describeLaw, lawClass, OMEGA, phi } from './core/law';
 import {
@@ -54,6 +54,7 @@ export interface UIHandlers {
   togglePause(): void;
   setSpeed(n: number): void;
   rotateSelected(): void;
+  flipSelected(): void;
   toggleStop(): void;
   startMove(): void;
   removeSelected(): void;
@@ -210,6 +211,7 @@ export class UI {
       if (!el) return;
       const a = el.dataset.act!;
       if (a === 'rot') h.rotateSelected();
+      else if (a === 'flip') h.flipSelected();
       else if (a === 'move') h.startMove();
       else if (a === 'stop') h.toggleStop();
       else if (a === 'remove') h.removeSelected();
@@ -584,6 +586,7 @@ export class UI {
         ${controls.join('')}
         <div class="btns">
           ${b.type === 'well' ? '' : '<button class="btn" data-act="rot">回転 (R)</button>'}
+          ${canFlip(b.type, b.size) ? '<button class="btn" data-act="flip">反転 (V)</button>' : ''}
           ${fixed ? (DEFS[b.type].rimOnly ? '<button class="btn" data-act="move">移動 (M)</button>' : '') : `<button class="btn" data-act="stop" id="stopbtn">停止 (F)</button><button class="btn danger" data-act="remove">撤去 (Del)</button>`}
         </div>`;
     }
@@ -617,7 +620,7 @@ export class UI {
     if (sig === this.hintSig) return;
     this.hintSig = sig;
     $('hint').innerHTML =
-      `<div><b>第${s.gen}世代</b> ― ${esc(GENS[s.gen - 1].hint)}</div><div class="body keys">クリックで配置 ・ R 向きを回す ・ ドラッグでパイプ ・ 右クリック/Esc で取消 ・ Q/E 視点を回す ・ Space 一時停止 ・ ホイール 全景（この欄をクリックで折りたたみ）</div>`;
+      `<div><b>第${s.gen}世代</b> ― ${esc(GENS[s.gen - 1].hint)}</div><div class="body keys">クリックで配置 ・ R 向きを回す ・ V 裏返す ・ ドラッグでパイプ ・ 右クリック/Esc で取消 ・ Q/E 視点を回す ・ Space 一時停止 ・ ホイール 全景（この欄をクリックで折りたたみ）</div>`;
   }
 
   toast(text: string, warn = false) {
@@ -741,6 +744,7 @@ export function helpHtml(): string {
     <kbd>1〜9</kbd><span>設備を選ぶ</span>
     <kbd>P / O / X</kbd><span>物質パイプ / カウントパイプ / 撤去</span>
     <kbd>R</kbd><span>置く向き・選択中の設備を回す（無料）</span>
+    <kbd>V</kbd><span>置く形・選択中の設備を左右に裏返す（無料）。主流の向きはそのままで、分岐する側が入れ替わる</span>
     <kbd>M</kbd><span>選択中の具現化装置を、岩の縁の別のマスへ移動（無料）</span>
     <kbd>F / Delete</kbd><span>選択中の設備を停止・再開 / 撤去</span>
     <kbd>Q / E</kbd><span>視点を 60° 回す</span>

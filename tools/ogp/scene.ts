@@ -52,6 +52,7 @@ const ITEMS = (
   q,
   r,
   rot: 0,
+  mirror: false,
   size: type === 'bottle' ? (3 as const) : DEFS[type].size,
 }));
 
@@ -103,7 +104,7 @@ function factory(): THREE.Group {
   for (const b of ITEMS) {
     for (const h of cellsOf(b)) used.add(hexKey(h));
     const holds = b.type === 'bottle' || b.type === 'iterator' || b.type === 'diag';
-    const bv = buildingVisual(b.type, b.size, holds ? miniDiorama(prev) : undefined);
+    const bv = buildingVisual(b.type, b.size, b.mirror, holds ? miniDiorama(prev) : undefined);
     const [x, z] = centroid(cellsOf(b));
     bv.group.position.set(x, 0, z);
     if (bv.spin) bv.spin.rotation[bv.spinAxis ?? 'y'] = 0.5;

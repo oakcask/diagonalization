@@ -9,8 +9,9 @@ import {
   DEFS,
   footprint,
   NAMED,
+  orientPort,
   type PipeKind,
-  rotatePort,
+  type Pose,
   type Size,
 } from '../core/defs';
 import { portsOf } from '../core/graph';
@@ -52,7 +53,7 @@ export const cellCenter = (h: Hex) => {
   const [x, z] = hexToXY(h);
   return new THREE.Vector3(x, 0, z);
 };
-const centerOf = (b: Pick<Building, 'q' | 'r' | 'size' | 'rot'>) => {
+const centerOf = (b: Pick<Building, 'q' | 'r' | 'size' | 'rot' | 'mirror'>) => {
   const [x, z] = centroid(cellsOf(b));
   return new THREE.Vector3(x, 0, z);
 };
@@ -499,7 +500,7 @@ export class GameView {
     const alive = new Set<number>();
     for (const b of s.buildings) {
       alive.add(b.id);
-      const k = `${b.type}:${hexKey(b)}:${b.rot}:${b.size}:${b.bottleId}`;
+      const k = `${b.type}:${hexKey(b)}:${b.rot}:${b.mirror}:${b.size}:${b.bottleId}`;
       let v = this.vis.get(b.id);
       if (!v || v.key !== k) {
         if (v) this.disposeVis(v);
@@ -554,7 +555,7 @@ export class GameView {
     const sel = selected != null ? s.buildings.find((b) => b.id === selected) : null;
     this.selRing.visible = !!sel;
     if (sel) {
-      const k = `${hexKey(sel)}:${sel.size}:${sel.rot}`;
+      const k = `${hexKey(sel)}:${sel.size}:${sel.rot}:${sel.mirror}`;
       if (k !== this.selKey) {
         this.selKey = k;
         this.selRing.geometry.dispose();
@@ -571,7 +572,7 @@ export class GameView {
         )
         .join(';') +
       '|' +
-      s.buildings.map((b) => `${b.id}:${hexKey(b)}:${b.rot}:${b.built}`).join(';');
+      s.buildings.map((b) => `${b.id}:${hexKey(b)}:${b.rot}:${b.mirror}:${b.built}`).join(';');
     if (psig !== this.pipeSig) {
       this.pipeSig = psig;
       this.rebuildPipes(s, d);
@@ -631,7 +632,7 @@ export class GameView {
     let mini: THREE.Object3D | undefined;
     const bt = b.bottleId != null ? s.bottles.find((x) => x.id === b.bottleId) : undefined;
     if (bt) mini = miniDiorama(bt);
-    const bv = buildingVisual(b.type, b.size, mini);
+    const bv = buildingVisual(b.type, b.size, b.mirror, mini);
     const g = bv.group;
     g.position.copy(centerOf(b));
     g.rotation.y = -b.rot * (Math.PI / 3);
@@ -643,8 +644,9 @@ export class GameView {
         meshes.push(m);
       }
     });
+    const base = footprint(b.size, { rot: 0, mirror: b.mirror });
     const status = new THREE.Mesh(
-      outlineGeometry(footprint(b.size, 0), 0.1, centroid(footprint(b.size, 0))),
+      outlineGeometry(base, 0.1, centroid(base)),
       new THREE.MeshBasicMaterial({ color: 0xff3040, transparent: true }),
     );
     status.position.y = 0.04;
@@ -670,7 +672,7 @@ export class GameView {
     // 口
     const ports: { mesh: THREE.Mesh; id: string }[] = [];
     portsOf(b.type, b.size).forEach((p, pi) => {
-      const r = rotatePort(p, b.rot);
+      const r = orientPort(p, b);
       const m = portMarker(p.io, p.kind);
       (m.material as THREE.MeshStandardMaterial).transparent = true;
       m.position
@@ -792,7 +794,7 @@ export class GameView {
     s: GameState,
     type: BType | 'pipe-m' | 'pipe-r' | 'remove' | null,
     at: Hex | null,
-    rot: number,
+    pose: Pose,
     valid: boolean,
     bottleId: number | null,
   ) {
@@ -810,7 +812,7 @@ export class GameView {
         : type.startsWith('pipe') || type === 'remove'
           ? 1
           : DEFS[type as BType].size;
-    const k = `${type}:${rot}:${size}:${bottleId}:${valid}`;
+    const k = `${type}:${pose.rot}:${pose.mirror}:${size}:${bottleId}:${valid}`;
     if (k !== this.ghostKey) {
       this.ghostKey = k;
       this.ghost.clear();
@@ -845,19 +847,19 @@ export class GameView {
         m.position.y = 0.12;
         this.ghost.add(m);
       } else {
-        const bv = buildingVisual(type as BType, size);
+        const bv = buildingVisual(type as BType, size, pose.mirror);
         bv.group.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = gm;
         });
-        bv.group.rotation.y = -rot * (Math.PI / 3);
-        const [cx, cz] = centroid(footprint(size, rot));
+        bv.group.rotation.y = -pose.rot * (Math.PI / 3);
+        const [cx, cz] = centroid(footprint(size, pose));
         bv.group.position.set(cx, 0, cz);
-        const area = new THREE.Mesh(fillGeometry(footprint(size, rot)), gm);
+        const area = new THREE.Mesh(fillGeometry(footprint(size, pose)), gm);
         area.position.y = 0.02;
         this.ghost.add(area);
         this.ghost.add(bv.group);
         portsOf(type as BType, size).forEach((p) => {
-          const r = rotatePort(p, rot);
+          const r = orientPort(p, pose);
           const m = portMarker(p.io, p.kind);
           m.position.copy(cellCenter(r)).add(dirVec(r.dir, 0.42)).setY(0.12);
           m.rotation.y = -r.dir * (Math.PI / 3) + (p.io === 'in' ? Math.PI : 0);

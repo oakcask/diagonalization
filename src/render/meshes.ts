@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type BType, DEFS, footprint, type PortKind, type Size } from '../core/defs';
+import { type BType, DEFS, footprint, type PortKind, pose, type Size } from '../core/defs';
 import { type Hex, hexToXY } from '../core/hex';
 import type { Bottle } from '../core/sim';
 import { cellsOf } from '../core/wiring';
@@ -73,9 +73,15 @@ export interface BuildingVisual {
 }
 
 // 設備の土台（占めるマスの形）。重心が原点
-function plate(size: Size, h: number, m: THREE.Material, r = HEX_R * 0.9): THREE.Group {
+function plate(
+  size: Size,
+  mirror: boolean,
+  h: number,
+  m: THREE.Material,
+  r = HEX_R * 0.9,
+): THREE.Group {
   const g = new THREE.Group();
-  const cells = footprint(size, 0);
+  const cells = footprint(size, pose(0, mirror));
   const [ox, oz] = centroid(cells);
   for (const c of cells) {
     const [x, z] = hexToXY(c);
@@ -93,7 +99,12 @@ function plate(size: Size, h: number, m: THREE.Material, r = HEX_R * 0.9): THREE
 }
 
 // 設備の見た目（占めるマスの重心が原点）
-export function buildingVisual(type: BType, size: Size, mini?: THREE.Object3D): BuildingVisual {
+export function buildingVisual(
+  type: BType,
+  size: Size,
+  mirror: boolean,
+  mini?: THREE.Object3D,
+): BuildingVisual {
   const g = new THREE.Group();
   const c = DEFS[type].color;
   const s = size === 1 ? 0.8 : 1.35;
@@ -130,7 +141,7 @@ export function buildingVisual(type: BType, size: Size, mini?: THREE.Object3D): 
       break;
     case 'bigx':
     case 'smallx':
-      g.add(plate(size, 0.45, mat(0x4a2a1a, c, 0.15)));
+      g.add(plate(size, mirror, 0.45, mat(0x4a2a1a, c, 0.15)));
       g.add(cross(s * 0.8, mat(0x220a00, c, 1.6), 0.5));
       break;
     case 'splitter': {
@@ -142,7 +153,7 @@ export function buildingVisual(type: BType, size: Size, mini?: THREE.Object3D): 
       break;
     }
     case 'generator': {
-      g.add(plate(size, 0.35, mat(0x1e3a22, 0, 0)));
+      g.add(plate(size, mirror, 0.35, mat(0x1e3a22, 0, 0)));
       // 発光は台ごとに別のマテリアル（共有すると台ごとの揺らぎが打ち消し合ってちらつく）
       const coil = new THREE.Mesh(
         new THREE.TorusKnotGeometry(0.35, 0.09, 64, 8),
@@ -158,7 +169,7 @@ export function buildingVisual(type: BType, size: Size, mini?: THREE.Object3D): 
     }
     case 'iterator':
     case 'diag': {
-      g.add(plate(size, 0.3, mat(0x152030, 0, 0)));
+      g.add(plate(size, mirror, 0.3, mat(0x152030, 0, 0)));
       const vortex = new THREE.Group();
       const m = mat(0x05101a, c, 1.6);
       for (let i = 0; i < 3; i++) {
@@ -187,7 +198,7 @@ export function buildingVisual(type: BType, size: Size, mini?: THREE.Object3D): 
       break;
     }
     case 'bottle': {
-      g.add(plate(size, 0.15, mat(0x30383f, 0, 0)));
+      g.add(plate(size, mirror, 0.15, mat(0x30383f, 0, 0)));
       const glass = new THREE.Mesh(
         new THREE.SphereGeometry(s * 0.46, 32, 16),
         new THREE.MeshPhysicalMaterial({
@@ -223,7 +234,7 @@ export function buildingVisual(type: BType, size: Size, mini?: THREE.Object3D): 
       break;
     }
     case 'accel': {
-      g.add(plate(size, 0.2, mat(0x103030, 0, 0)));
+      g.add(plate(size, mirror, 0.2, mat(0x103030, 0, 0)));
       const hg = new THREE.Group();
       const m = mat(0x003030, c, 1.5);
       const a = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.6, 16), m);
@@ -239,7 +250,7 @@ export function buildingVisual(type: BType, size: Size, mini?: THREE.Object3D): 
     }
     case 'digitcopy':
     case 'fullcopy': {
-      g.add(plate(size, 0.4, mat(0x203028, 0, 0)));
+      g.add(plate(size, mirror, 0.4, mat(0x203028, 0, 0)));
       const m = mat(0x102018, c, 1.4);
       const p1 = new THREE.Mesh(new THREE.TetrahedronGeometry(0.3), m);
       p1.position.set(-0.3, 0.75, 0);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { num, toNumber, ZERO } from '../src/core/big';
-import { GOOGOLPLEX, GRAHAM } from '../src/core/defs';
+import { GOOGOLPLEX, GRAHAM, pose } from '../src/core/defs';
 import { OMEGA } from '../src/core/law';
 import {
   costOf,
@@ -45,7 +45,7 @@ function line(tree = V1) {
     if (b.type === 'well') Object.assign(b, { q: 0, r: 0, rot: 0 });
     if (b.type === 'gate') Object.assign(b, { q: 2, r: 0, rot: 0 });
   }
-  const x = place(s, 'smallx', { q: 1, r: 0 }, 0)!;
+  const x = place(s, 'smallx', { q: 1, r: 0 }, pose())!;
   x.built = true;
   return { s, x };
 }
@@ -107,7 +107,7 @@ describe('設備の表示', () => {
   });
   it('対消滅炉の生成の内訳が、実際の生成と合う', () => {
     const { s } = line();
-    const g = place(s, 'generator', { q: 6, r: 0 }, 0)!;
+    const g = place(s, 'generator', { q: 6, r: 0 }, pose())!;
     g.built = true;
     s.tech = { core: 2 };
     expect(derive(s).genPower.get(g.id)).toBeCloseTo(0);
@@ -119,13 +119,13 @@ describe('設備の表示', () => {
     const { s } = line();
     s.unlocked.push('bottle');
     s.bottles.push({ ...makeBottle(s, false), id: 1, upkeep: 2, power: 4 });
-    const it = place(s, 'iterator', { q: 6, r: 0 }, 0)!;
+    const it = place(s, 'iterator', { q: 6, r: 0 }, pose())!;
     it.built = true;
     s.tech = { overdrive: 1 };
     // 瓶がなければ回らない
     expect(text(stats(s, it.id).get('回る速さ')!.value)).toContain('+0 /秒');
     expect(text(stats(s, it.id).get('ドック')!.value)).toContain('瓶がない');
-    const bottle = place(s, 'bottle', { q: 7, r: -1 }, 0, 1)!;
+    const bottle = place(s, 'bottle', { q: 7, r: -1 }, pose(), 1)!;
     bottle.built = true;
     expect(derive(s).docks.get(it.id)?.live).toBe(true);
     const st = stats(s, it.id);
@@ -146,13 +146,13 @@ describe('設備の表示', () => {
     const gate = s.buildings.find((b) => b.type === 'gate')!;
     remove(s, x);
     Object.assign(gate, { q: 3, r: 0 });
-    place(s, 'iterator', { q: 1, r: 0 }, 0)!.built = true;
+    place(s, 'iterator', { q: 1, r: 0 }, pose())!.built = true;
     expect(derive(s).linked).toBe(true);
     expect(text(stats(s, gate.id).get('上流の素通し')!.lines.join(''))).toContain('ドックの瓶');
   });
   it('止まっているテクノロジーが、読み取りの上限の理由に出る', () => {
     const { s } = line(V2_UP);
-    const b = place(s, 'burner', { q: 6, r: 0 }, 0)!;
+    const b = place(s, 'burner', { q: 6, r: 0 }, pose())!;
     b.built = true;
     s.tech = { tower: 1 };
     s.techOff = ['tower'];
@@ -202,8 +202,8 @@ describe('設備の表示', () => {
     remove(s, x);
     const gate = s.buildings.find((b) => b.type === 'gate')!;
     Object.assign(gate, { q: 3, r: 0 });
-    const it = place(s, 'iterator', { q: 1, r: 0 }, 0)!;
-    place(s, 'bottle', { q: 2, r: -1 }, 0, 1)!.built = true;
+    const it = place(s, 'iterator', { q: 1, r: 0 }, pose())!;
+    place(s, 'bottle', { q: 2, r: -1 }, pose(), 1)!.built = true;
     it.built = true;
     it.count = 2;
     const d = derive(s);

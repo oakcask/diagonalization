@@ -25,10 +25,12 @@ import {
   NAMED,
   namedById,
   type PipeKind,
+  type Pose,
   type Size,
   TREE3,
 } from './defs';
 import {
+  canFlip,
   type EvalCtx,
   type EvalResult,
   evalGraph,
@@ -426,6 +428,7 @@ function addFixed(s: GameState, type: BType, at: Hex): Building {
     q: at.q,
     r: at.r,
     rot: 0,
+    mirror: false,
     size: 1,
     built: true,
     progress: 0,
@@ -674,7 +677,7 @@ export function canPlace(
   s: GameState,
   type: BType,
   at: Hex,
-  rot: number,
+  pose: Pose,
   bottleId: number | null,
 ): string | null {
   if (s.status !== 'play') return 'ゲームは終わっています';
@@ -684,7 +687,7 @@ export function canPlace(
   if (max && countOf(s, type) >= max) return `${DEFS[type].name}は ${max} 台までです`;
   const size = sizeFor(s, type, bottleId);
   const occ = occupancy(s);
-  for (const h of cellsOf({ ...at, size, rot })) {
+  for (const h of cellsOf({ ...at, size, ...pose })) {
     if (!hasCell(s.terrain, h)) return 'マップの外です';
     const o = occ.get(hexKey(h));
     if (o && !o.p) return 'ふさがっています'; // パイプの上は置き換えられる
@@ -696,20 +699,21 @@ export function place(
   s: GameState,
   type: BType,
   at: Hex,
-  rot: number,
+  pose: Pose,
   bottleId: number | null = null,
 ): Building | null {
-  if (canPlace(s, type, at, rot, bottleId)) return null;
+  if (canPlace(s, type, at, pose, bottleId)) return null;
   const size = sizeFor(s, type, bottleId);
   // 下にあるパイプは撤去して置き換える
-  for (const h of cellsOf({ ...at, size, rot })) if (s.pipes[hexKey(h)]) remove(s, h);
+  for (const h of cellsOf({ ...at, size, ...pose })) if (s.pipes[hexKey(h)]) remove(s, h);
   const { build, upkeep } = costOf(s, type, bottleId);
   const b: Building = {
     id: s.nextId++,
     type,
     q: at.q,
     r: at.r,
-    rot: turn(rot, 0),
+    rot: turn(pose.rot, 0),
+    mirror: pose.mirror,
     size,
     built: build <= 0,
     progress: 0,
@@ -789,21 +793,34 @@ export function remove(s: GameState, at: Hex): boolean {
   return false;
 }
 
+function fits(s: GameState, b: Building, p: Pose): boolean {
+  const occ = occupancy(s);
+  return cellsOf({ ...b, ...p }).every((h) => {
+    const o = occ.get(hexKey(h));
+    return hasCell(s.terrain, h) && (!o || o.b === b);
+  });
+}
+
 // 60°回す。ふさがっている向きは飛ばす
 export function rotateBuilding(s: GameState, b: Building): boolean {
   if (b.type === 'well') return false; // 6方向とも同じ
-  const occ = occupancy(s);
   for (let t = 1; t < 6; t++) {
     const rot = turn(b.rot, t);
-    const free = cellsOf({ ...b, rot }).every((h) => {
-      const o = occ.get(hexKey(h));
-      return hasCell(s.terrain, h) && (!o || o.b === b);
-    });
-    if (!free) continue;
+    if (!fits(s, b, { rot, mirror: b.mirror })) continue;
     b.rot = rot;
     return true;
   }
   return false;
+}
+
+// 裏返す。主流の入口と出口は動かさない。
+// 裏返した先がふさがっていれば 60°ずらす（占めるマスが変わらないので、必ず置ける）
+export function flipBuilding(s: GameState, b: Building): boolean {
+  if (!canFlip(b.type, b.size)) return false;
+  const mirror = !b.mirror;
+  if (!fits(s, b, { rot: b.rot, mirror })) b.rot = turn(b.rot, mirror ? 1 : -1);
+  b.mirror = mirror;
+  return true;
 }
 
 // 特異点は動かせない。具現化装置は、無料でほかの縁のマスへ移せる
@@ -1340,7 +1357,7 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
     land: Object.keys(s.terrain.cells).map(parseHex),
     mini: s.buildings
       .filter((b) => b.built)
-      .map((b) => ({ type: b.type, q: b.q, r: b.r, rot: b.rot, size: b.size })),
+      .map((b) => ({ type: b.type, q: b.q, r: b.r, rot: b.rot, mirror: b.mirror, size: b.size })),
     pipes: Object.values(s.pipes).map((p) => ({
       q: p.q,
       r: p.r,

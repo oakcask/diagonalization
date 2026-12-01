@@ -1,6 +1,6 @@
 // 検証用のボット：決まった配置で各世代を進め、グラハム数まで到達できるか確かめる。
 import { fmt } from '../src/core/big';
-import { type BType, DEFS } from '../src/core/defs';
+import { type BType, DEFS, pose } from '../src/core/defs';
 import { type Hex, hexKey } from '../src/core/hex';
 import { describeLaw } from '../src/core/law';
 import {
@@ -29,6 +29,7 @@ export function fixLayout(s: GameState) {
   for (const b of s.buildings) {
     Object.assign(b, b.type === 'gate' ? gate : at(0));
     b.rot = 0;
+    b.mirror = false;
   }
 }
 
@@ -43,6 +44,8 @@ export const hooks: {
   buildLimit: number;
   powerLimit: number;
 } = { buildLimit: 600, powerLimit: 300 };
+
+export const GEN_RATIO = 0.9; // 対消滅炉へ分けずに主流に残す割合
 
 export type Block =
   | { t: 'gen' }
@@ -75,7 +78,7 @@ function fillPipes(s: GameState, fromX: number) {
 
 // x に置くリアクターのドック（上側）に瓶を置く
 function plug(s: GameState, x: number, bottle: number | undefined) {
-  must(place(s, 'bottle', at(x + 1, -1), 4, bottle ?? null), 'docked bottle');
+  must(place(s, 'bottle', at(x + 1, -1), pose(4), bottle ?? null), 'docked bottle');
 }
 
 // 建て終わるまで待ち、つないだまま少し流す（特異点の累計とマイルストンを育てる）
@@ -85,12 +88,57 @@ function settle(s: GameState, maxT = hooks.buildLimit, flow = 5) {
   return { d: w.d, t: r.t + w.t };
 }
 
-// ブロックを1つずつ建てる。維持費が供給を超えそうなら、電力が育つまで待つ。
-export function build(s: GameState, blocks: Block[], say: (...a: unknown[]) => void = () => {}) {
+// 設備を実際に置く役。build はいつ置くかだけを決める
+export interface Placer {
+  start(s: GameState): void;
+  block(s: GameState, bl: Block): void;
+}
+
+// 検証用の地形で、東へまっすぐ並べる
+function stripPlacer(): Placer {
   let x = 1;
+  return {
+    start: (s) => fillPipes(s, x),
+    block(s, bl) {
+      clearPipes(s, x);
+      if (bl.t === 'gen') {
+        // 対消滅炉どうしが重ならないように1マス空ける
+        if (s.buildings.some((b) => b.type === 'generator' && b.q === x - 1)) {
+          placePath(s, [at(x - 1), at(x)], 'm');
+          x++;
+        }
+        const sp = must(place(s, 'splitter', at(x), pose()), 'splitter');
+        sp.ratio = GEN_RATIO;
+        must(place(s, 'generator', at(x, 1), pose(1)), 'generator');
+        x++;
+      } else if (bl.t === 'dev') {
+        if (bl.type === 'iterator') plug(s, x, bl.bottle);
+        const b = must(place(s, bl.type, at(x), pose(), bl.bottle ?? null), bl.type);
+        x += b.size === 1 ? 1 : 2;
+      } else if (bl.t === 'diagblk') {
+        const sp = must(place(s, 'splitter', at(x), pose()), 'splitter');
+        sp.ratio = bl.ratio ?? 0.5;
+        must(place(s, 'burner', at(x, 1), pose(1)), 'burner');
+        placePath(s, [at(x, 2)], 'r');
+        plug(s, x + 1, bl.bottle);
+        must(place(s, bl.type, at(x + 1), pose()), bl.type);
+        x += 3;
+      }
+      fillPipes(s, x);
+    },
+  };
+}
+
+// ブロックを1つずつ建てる。維持費が供給を超えそうなら、電力が育つまで待つ。
+export function build(
+  s: GameState,
+  blocks: Block[],
+  say: (...a: unknown[]) => void = () => {},
+  placer: Placer = stripPlacer(),
+) {
   let elapsed = 0;
   lastS = s;
-  fillPipes(s, x);
+  placer.start(s);
   elapsed += settle(s).t;
   for (const bl of blocks) {
     const before = s.time;
@@ -124,31 +172,7 @@ export function build(s: GameState, blocks: Block[], say: (...a: unknown[]) => v
       say(
         `   (power tight: supply ${r.d.supply.toFixed(1)} demand ${r.d.demand.toFixed(1)} need ${add})`,
       );
-    clearPipes(s, x);
-    if (bl.t === 'gen') {
-      // 対消滅炉どうしが重ならないように1マス空ける
-      if (s.buildings.some((b) => b.type === 'generator' && b.q === x - 1)) {
-        placePath(s, [at(x - 1), at(x)], 'm');
-        x++;
-      }
-      const sp = must(place(s, 'splitter', at(x), 0), 'splitter');
-      sp.ratio = 0.9;
-      must(place(s, 'generator', at(x, 1), 1), 'generator');
-      x++;
-    } else if (bl.t === 'dev') {
-      if (bl.type === 'iterator') plug(s, x, bl.bottle);
-      const b = must(place(s, bl.type, at(x), 0, bl.bottle ?? null), bl.type);
-      x += b.size === 1 ? 1 : 2;
-    } else if (bl.t === 'diagblk') {
-      const sp = must(place(s, 'splitter', at(x), 0), 'splitter');
-      sp.ratio = bl.ratio ?? 0.5;
-      must(place(s, 'burner', at(x, 1), 1), 'burner');
-      placePath(s, [at(x, 2)], 'r');
-      plug(s, x + 1, bl.bottle);
-      must(place(s, bl.type, at(x + 1), 0), bl.type);
-      x += 3;
-    }
-    fillPipes(s, x);
+    placer.block(s, bl);
     elapsed += settle(s).t;
   }
   return elapsed;
@@ -227,7 +251,14 @@ export const STD_PLANS: Block[][] = [
 ];
 export const EXTRA_WAIT = [20, 60, 60, 60, 60, 30, 0];
 
-export function playthrough(seed = 1, verbose = true) {
+// 世代ごとの置き方。既定では検証用の地形に差し替えて、まっすぐ並べる
+export type Layouter = (s: GameState, blocks: Block[]) => Placer;
+export const strip: Layouter = (s) => {
+  fixLayout(s);
+  return stripPlacer();
+};
+
+export function playthrough(seed = 1, verbose = true, layout: Layouter = strip) {
   const s = newGame(seed);
   const say = (...a: unknown[]) => verbose && console.log(...a);
   let total = 0;
@@ -237,8 +268,8 @@ export function playthrough(seed = 1, verbose = true) {
         s,
         s.pendingChoice.includes('iterspeed') ? 'iterspeed' : s.pendingChoice[0],
       );
-    fixLayout(s);
-    const bt = build(s, STD_PLANS[g - 1], say);
+    const plan = STD_PLANS[g - 1];
+    const bt = build(s, plan, say, layout(s, plan));
     total += bt;
     say(`  built in ${bt.toFixed(0)}s`);
     const tgt = currentTarget(s);

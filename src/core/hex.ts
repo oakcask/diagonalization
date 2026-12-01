@@ -48,6 +48,11 @@ export function rotateHex(h: Hex, steps: number): Hex {
   return { q, r };
 }
 
+// 東西の軸で裏返す（方向 d は -d になる）
+export function mirrorHex(h: Hex): Hex {
+  return { q: h.q + h.r, r: 0 - h.r };
+}
+
 export function hexDist(a: Hex, b: Hex): number {
   const q = a.q - b.q;
   const r = a.r - b.r;
