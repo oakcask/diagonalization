@@ -12,12 +12,15 @@ import {
   burnTime,
   type Derived,
   type GameState,
+  GEN_FLOOR_INPUT,
   GEN_RATED_SPAN,
+  GEN_START_UTIL,
   type GrowthPart,
   gateOutputAt,
   gateTerms,
   genEfficiency,
   generatorTerms,
+  genFloorUtil,
   genInputAt,
   genRatedInput,
   genUtilization,
@@ -263,17 +266,21 @@ const targetName = (gen: number) => namedById(GENS[gen - 1].target).name;
 
 // 対消滅炉の要求値がどう決まるか、次の世代でどうなるか
 function genScaleLines(gen: number): string[] {
-  const from = gen <= 1 ? '10' : `「${targetName(gen - 1)}」`;
   const span = fmtPct(GEN_RATED_SPAN);
+  const start = fmtPct(GEN_START_UTIL);
+  const prev =
+    gen <= 1
+      ? ''
+      : `${fmtPct(genFloorUtil(gen))} は ${fmt(GEN_FLOOR_INPUT)}。${start} は前の目標「${targetName(gen - 1)}」。`;
   const lines = [
     note(
-      `0% は${gen <= 1 ? '' : '前の目標'}${from}。100% は、そこから今の目標「${targetName(gen)}」までの ${span} の級`,
+      `0% は ${fmt(genInputAt(gen, 0))}。${prev}100% は、そこから今の目標「${targetName(gen)}」までの ${span} の級`,
     ),
     note('間は値そのものではなく、桁数や塔の高さなどの級で測る'),
   ];
   if (gen < MAX_GEN)
     lines.push(
-      line('次の世代の 0%', withIcon('m', esc(fmt(genInputAt(gen + 1, 0))))),
+      line(`次の世代の ${start}`, withIcon('m', esc(fmt(genInputAt(gen + 1, GEN_START_UTIL))))),
       line('次の世代の 100%', withIcon('m', esc(fmt(genInputAt(gen + 1, 1))))),
     );
   return lines;

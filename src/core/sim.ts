@@ -259,10 +259,13 @@ export function baseSupplyTerms(s: GameState): Term[] {
   ];
 }
 
+const RATED_GENERATOR = 9;
+const RATED_GROWTH = 1.6;
+
 function ratedTerms(s: GameState, base: number, st: 'ratedGate' | 'ratedGenerator'): Term[] {
   return [
     { label: '基本の定格', op: 'base', value: base },
-    { label: `第${s.gen}世代`, op: 'mul', value: 1.6 ** (s.gen - 1) },
+    { label: `第${s.gen}世代`, op: 'mul', value: RATED_GROWTH ** (s.gen - 1) },
     ...statFactors(s, st, 'mul'),
   ];
 }
@@ -274,7 +277,7 @@ export function gateTerms(s: GameState, u: number): Term[] {
 
 export function generatorTerms(s: GameState, u: number): Term[] {
   return [
-    ...ratedTerms(s, 9, 'ratedGenerator'),
+    ...ratedTerms(s, RATED_GENERATOR, 'ratedGenerator'),
     { label: '稼働率', op: 'mul', value: u, pct: true },
   ];
 }
@@ -380,25 +383,53 @@ export function gateOutputAt(gen: number, u: number): Big {
   return mindexInv(a + (mindex(hi) - a) * u);
 }
 
-// 反物質炉は前の目標から、今の目標までの道のりのこの割合の級で定格に達する
+// 対消滅炉は前の目標から、今の目標までの道のりのこの割合の級で定格に達する
 export const GEN_RATED_SPAN = 0.35;
+// 前の目標での稼働率。前の世代の瓶が重くて動かせなくても、それより小さい物質で反物質を増やせるようにする
+export const GEN_START_UTIL = 0.3;
+// 物質が少しでも流れていれば（GEN_FLOOR_INPUT 以上）、発散プリズムと合わせた維持費のこの倍数を生む。
+// 稼働率で決めると、定格の大きい後の世代ほど得になりすぎる
+const GEN_FLOOR_RETURN = 1.5;
+export const GEN_FLOOR_INPUT = num(10);
 
-function genScale(gen: number): [number, number] {
+// GEN_FLOOR_INPUT での稼働率
+export function genFloorUtil(gen: number): number {
+  if (gen <= 1) return 0;
+  const upkeep = DEFS.generator.upkeep + DEFS.splitter.upkeep;
+  return (GEN_FLOOR_RETURN * upkeep) / (RATED_GENERATOR * RATED_GROWTH ** (gen - 1));
+}
+
+// 稼働率の折れ線：[級, 稼働率]。第1世代には前の目標がないので、助走の区間もない
+function genCurve(gen: number): [number, number][] {
   const [lo, hi] = genRange(gen);
   const a = mindex(lo);
-  return [a, a + (mindex(hi) - a) * GEN_RATED_SPAN];
+  const rated: [number, number] = [a + (mindex(hi) - a) * GEN_RATED_SPAN, 1];
+  if (gen <= 1) return [[a, 0], rated];
+  return [
+    [mindex(num(1)), 0],
+    [mindex(GEN_FLOOR_INPUT), genFloorUtil(gen)],
+    [a, GEN_START_UTIL],
+    rated,
+  ];
+}
+
+// 折れ線を、from 番目の座標から to 番目の座標へ読む
+function readCurve(pts: [number, number][], x: number, from: 0 | 1, to: 0 | 1): number {
+  const i = pts.findIndex((p) => x <= p[from]);
+  if (i === 0) return pts[0][to];
+  if (i < 0) return pts[pts.length - 1][to];
+  const [p, q] = [pts[i - 1], pts[i]];
+  return p[to] + ((q[to] - p[to]) * (x - p[from])) / (q[from] - p[from]);
 }
 
 export function genUtilization(gen: number, v: Big): number {
-  const [a, b] = genScale(gen);
-  return Math.max(0, Math.min(1, (mindex(v) - a) / (b - a)));
+  return readCurve(genCurve(gen), mindex(v), 0, 1);
 }
 
 // 稼働率がちょうど u になる、対消滅炉の入力
 export function genInputAt(gen: number, u: number): Big {
-  if (u <= 0) return genRange(gen)[0];
-  const [a, b] = genScale(gen);
-  return mindexInv(a + (b - a) * u);
+  if (u <= 0) return gen <= 1 ? genRange(gen)[0] : num(1);
+  return mindexInv(readCurve(genCurve(gen), u, 1, 0));
 }
 
 // 対消滅炉が定格に達する入力
