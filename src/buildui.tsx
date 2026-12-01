@@ -114,6 +114,7 @@ export class BuildPanel {
   open = true;
   private root;
   private pressed = false;
+  private events = new AbortController();
   private displayedRows: BuildRowProps[] = [];
 
   constructor(private handlers: BuildHandlers) {
@@ -121,14 +122,27 @@ export class BuildPanel {
     if (!host) throw new Error('建設パネルの要素がありません');
     host.classList.add(styles.root);
     this.root = createRoot(host);
-    host.addEventListener('pointerdown', () => {
-      this.pressed = true;
-    });
+    host.addEventListener(
+      'pointerdown',
+      () => {
+        this.pressed = true;
+      },
+      { signal: this.events.signal },
+    );
     for (const event of ['pointerup', 'pointercancel']) {
-      window.addEventListener(event, () => {
-        this.pressed = false;
-      });
+      window.addEventListener(
+        event,
+        () => {
+          this.pressed = false;
+        },
+        { signal: this.events.signal },
+      );
     }
+  }
+
+  dispose() {
+    this.events.abort();
+    this.root.unmount();
   }
 
   toggle = () => {

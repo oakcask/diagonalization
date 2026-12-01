@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { strip } from './util.mjs';
 
-// CSS クラスや描画方式に依存せず、移行前の建設パネルの操作・表示を固定する。
+// ゲーム全体との連携と、周囲のパネルを含む配置を E2E に残す。
+// パネル単体の状態更新・押下・スクロールは tests/browser/buildui.test.ts で検証する。
 const buttons = (page) => page.locator('#build [data-build="select"]');
 const head = (page) => page.locator('#build > button');
 const body = (page) => page.locator('#build > div');
@@ -90,121 +91,6 @@ test('配置順・最優先への移動・選択・停止と撤去のキーボ�
   await page.keyboard.press('Delete');
   await expect(selected).toHaveCount(0);
   await expect(page.locator('#inspector')).toBeHidden();
-});
-
-test('進捗・ゲージ・残り時間・研究への配分・完成後の空表示', async ({ page }) => {
-  const [id] = await populate(page, 1);
-  await page.evaluate((id) => {
-    window.game.s.buildings.find((b) => b.id === id).progress = 25;
-  }, id);
-  await expect(page.locator(`#build [data-prog="${id}"]`)).toHaveText('25%');
-  await expect(head(page)).toContainText('25%');
-  await expect(page.locator(`#build [data-bar="${id}"]`)).toHaveCSS('width', /.+px/);
-  expect(
-    await page
-      .locator(`#build [data-bar="${id}"]`)
-      .evaluate(
-        (el) => el.getBoundingClientRect().width / el.parentElement.getBoundingClientRect().width,
-      ),
-  ).toBeCloseTo(0.25, 2);
-  const eta = page.locator('#build [data-eta]');
-  // この fixture の余剰は 10 /秒。残り 75、研究へ半分なら残り時間は倍になる。
-  await expect.poll(() => page.evaluate(() => window.game.d.surplus)).toBe(10);
-  await expect(eta).toHaveText('すべて終わるまで約 0:07');
-  await page.locator('[data-tech="queue"][data-id="teeth"]').click();
-  await page.evaluate(() => {
-    window.game.s.researchShare = 0.5;
-  });
-  await expect(eta).toHaveText('すべて終わるまで約 0:15');
-  await page.evaluate(() => {
-    window.game.s.researchShare = 1;
-  });
-  await expect(eta).toHaveText('余剰はすべて研究へ');
-  await page.evaluate(() => {
-    window.game.s.researchShare = 0;
-    window.game.s.refundPool = 1000;
-  });
-  await expect(eta).toHaveText('すべて終わるまで約 0:00');
-  await page.evaluate(() => {
-    window.game.s.tech.tower = 1;
-  });
-  await expect(eta).toHaveText('余剰がない');
-  await page.evaluate((id) => {
-    window.game.s.buildings.find((b) => b.id === id).built = true;
-  }, id);
-  await expect(buttons(page)).toHaveCount(0);
-  await expect(head(page)).toHaveText('▾ 建設');
-  await expect(body(page)).toContainText('（空き）');
-  await expect(eta).toHaveText('');
-});
-
-test('押下中のキュー更新でもクリックが届く', async ({ page }) => {
-  const initial = await populate(page);
-  const target = page.locator(`#build [data-build="promote"][data-id="${initial[1]}"]`);
-  await target.hover();
-  await page.mouse.down();
-  try {
-    await page.evaluate((id) => {
-      window.game.s.buildings.find((b) => b.id === id).cost = 200;
-    }, initial[3]);
-    // 更新を含む複数フレームを押下状態で通す。
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
-  } finally {
-    await page.mouse.up();
-  }
-  await expect.poll(() => ids(page)).toEqual([initial[1], initial[0], initial[2], initial[3]]);
-});
-
-test('押下中に先頭が完成してもボタンは移動せず、選択が届く', async ({ page }) => {
-  const initial = await populate(page);
-  const target = page.locator(`#build [data-build="select"][data-id="${initial[1]}"]`);
-  await target.hover();
-  const before = await target.boundingBox();
-  await page.mouse.down();
-  try {
-    await page.evaluate((id) => {
-      window.game.s.buildings.find((b) => b.id === id).built = true;
-    }, initial[0]);
-    await page.evaluate(
-      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-    );
-    await expect.poll(async () => (await target.boundingBox())?.y).toBe(before.y);
-  } finally {
-    await page.mouse.up();
-  }
-  await expect(page.locator('#inspector')).toBeVisible();
-  await page.keyboard.press('Delete');
-  await expect.poll(() => ids(page)).toEqual([initial[2], initial[3]]);
-});
-
-test('スクロール維持と折り畳み中の更新', async ({ page }) => {
-  const initial = await populate(page, 20);
-  await expect(buttons(page)).toHaveCount(20);
-  const list = buttons(page).first().locator('../..');
-  const top = await list.evaluate((el) => {
-    el.scrollTop = 100;
-    return el.scrollTop;
-  });
-  expect(top).toBeGreaterThan(0);
-  await page.evaluate((id) => {
-    window.game.s.buildings.find((b) => b.id === id).cost = 200;
-  }, initial[0]);
-  await expect(page.locator(`#build [data-prog="${initial[0]}"]`)).toHaveAttribute(
-    'data-tip',
-    /200/,
-  );
-  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(top);
-  await head(page).click();
-  await expect(body(page)).toBeHidden();
-  await page.evaluate((id) => {
-    window.game.s.buildings.find((b) => b.id === id).built = true;
-  }, initial[0]);
-  await expect(head(page)).toContainText('ほか 18');
-  await page.keyboard.press('b');
-  await expect(buttons(page)).toHaveCount(19);
-  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(top);
 });
 
 test('ツールチップと配置', async ({ page }, testInfo) => {
