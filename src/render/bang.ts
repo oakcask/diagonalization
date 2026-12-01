@@ -36,7 +36,7 @@ function ringTexture(): THREE.CanvasTexture {
 // 世界の群の大きさ。t は弾けた瞬間を 0 とする秒
 export function bangWorldScale(t: number): number {
   if (t < 0) return Math.max(0.001, (1 - ease(1 + t / BANG_CHARGE)) ** 2);
-  // 弾けたあとは、次の世界の粒子が飛び散って広がる
+  // 弾けたあとは、次の世界が1点から広がる
   return Math.max(0.001, 1 - (1 - clamp01((t - 0.3) / (BANG_FADE - 0.3))) ** 3);
 }
 
