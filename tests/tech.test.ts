@@ -6,6 +6,7 @@ import {
   cancelResearch,
   iterRate,
   newGame,
+  promoteResearch,
   queueResearch,
   readLimit,
   startResearch,
@@ -184,6 +185,23 @@ describe('テクノロジーツリー', () => {
     full.tech = { ...full.tech, 'unlock-iterator': 1 };
     expect(queueResearch(full, 'overdrive')).toBe(true);
     expect(queueResearch(full, 'overdrive')).toBe(false); // 1回まで
+  });
+  it('キューの研究を最優先にできる。同じ研究は段の順を保つ', () => {
+    const s = newGame(1, V1);
+    s.tech = { 'unlock-bigx': 1, 'unlock-generator': 1 };
+    for (const id of ['core', 'teeth', 'core', 'teeth', 'teeth']) queueResearch(s, id);
+    s.research![0].progress = 5;
+    expect(promoteResearch(s, 3)).toBe(true);
+    expect(s.research?.map((r) => [r.id, r.cost, r.progress])).toEqual([
+      ['teeth', 30, 0],
+      ['teeth', 60, 0],
+      ['core', 60, 5], // 進みは残る
+      ['core', 150, 0],
+      ['teeth', 90, 0],
+    ]);
+    expect(promoteResearch(s, 0)).toBe(false);
+    expect(promoteResearch(s, 1)).toBe(false); // 前に並ぶのは同じ研究だけ
+    expect(promoteResearch(s, 9)).toBe(false);
   });
   it('過給は維持費がなくても手で止められる', () => {
     const s = newGame(1, V1);

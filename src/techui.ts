@@ -1,6 +1,6 @@
-// 研究パネル：研究の列、割り当て、取れるテクノロジーと維持費の状態
+// 研究パネル：研究キュー、割り当て、取れるテクノロジーと維持費の状態
 import { DEFS, NAMED } from './core/defs';
-import { canQueueResearch, type Derived, type GameState } from './core/sim';
+import { canPromoteResearch, canQueueResearch, type Derived, type GameState } from './core/sim';
 import {
   activeLevel,
   available,
@@ -23,6 +23,7 @@ import { fmtTime } from './ui';
 export interface TechHandlers {
   queue(id: string): void;
   cancel(index: number): void;
+  promote(index: number): void;
   setStop(id: string, stop: boolean): void;
   setShare(v: number): void;
 }
@@ -82,7 +83,7 @@ const RUN_TEXT = {
   on: '<span class="good">効いている</span>',
 };
 
-// 列の i 番目の値段の内訳
+// キューの i 番目の値段の内訳
 function queueTip(s: GameState, q: { id: string }[], i: number): string {
   const n = nodeById(s, q[i].id);
   if (!n) return '';
@@ -105,7 +106,7 @@ export class TechPanel {
   constructor(h: TechHandlers) {
     this.root.innerHTML = `<button class="tech-head" type="button" ${tipText('研究パネルの開閉（T）')}></button>
       <div class="tech-body">
-        <label class="tech-share">余剰のうち研究に回す <b></b><input type="range" min="0" max="100" step="10"></label>
+        <label class="tech-share">余剰のうち研究に回す ${withIcon('a', '反物質')} <b></b><input type="range" min="0" max="100" step="10"></label>
         <div class="tech-note">建設待ちがなければ、余剰はすべて研究に回ります</div>
         <div class="tech-list"></div>
       </div>
@@ -137,6 +138,7 @@ export class TechPanel {
       const id = el.dataset.id ?? '';
       if (el.dataset.tech === 'queue') h.queue(id);
       else if (el.dataset.tech === 'cancel') h.cancel(Number(id));
+      else if (el.dataset.tech === 'promote') h.promote(Number(id));
       else h.setStop(id, el.dataset.tech === 'stop');
     });
   }
@@ -154,10 +156,10 @@ export class TechPanel {
     const q = s.research ?? [];
     const cur = q[0];
     const pct = cur ? Math.floor((cur.progress / cur.cost) * 100) : 0;
-    const headText = `${this.open ? '▾' : '▸'} 研究　${
+    const headText = `${this.open ? '▾' : '▸'} 研究${
       cur
-        ? `${nodeById(s, cur.id)?.name} ${pct}%${q.length > 1 ? ` ほか ${q.length - 1}` : ''}`
-        : '何もしていない'
+        ? `　${nodeById(s, cur.id)?.name} ${pct}%${q.length > 1 ? ` ほか ${q.length - 1}` : ''}`
+        : ''
     }`;
     if (this.head.textContent !== headText) this.head.textContent = headText;
     this.head.classList.toggle('idle', !cur);
@@ -186,15 +188,15 @@ export class TechPanel {
     const rows = (s.research ?? [])
       .map(
         (r, i, q) =>
-          `<div class="tq"><span>${esc(nodeById(s, r.id)?.name ?? r.id)}</span><span class="m" data-prog="${i}" ${queueTip(s, q, i)}></span><button type="button" data-tech="cancel" data-id="${i}" ${tipText('列から外す（進みは失われる）')}>×</button><div class="gauge"><div class="prog" data-bar="${i}"></div></div></div>`,
+          `<div class="tq"><span>${esc(nodeById(s, r.id)?.name ?? r.id)}</span><span class="m" data-prog="${i}" ${queueTip(s, q, i)}></span><button type="button" data-tech="promote" data-id="${i}" ${tipText('最優先にする')} ${canPromoteResearch(s, i) ? '' : 'disabled'}>⤒</button><button type="button" data-tech="cancel" data-id="${i}" ${tipText('キューから外す（進みは失われる）')}>×</button><div class="gauge"><div class="prog" data-bar="${i}"></div></div></div>`,
       )
       .join('');
     const shown = (n: TechNode) => techLevel(s, n.id) > 0 || available(s, n);
     const auto = treeOf(s).nodes.filter((n) => n.via === 'auto' && !techLevel(s, n.id));
     const locked = [...nodes.filter((n) => !shown(n)), ...auto];
-    // 列の長さで一覧が動かないよう、列は高さを固定した別の欄に出す
+    // キューの長さで一覧が動かないよう、キューは高さを固定した別の欄に出す
     const rowsTop = this.queue.querySelector('.tq-rows')?.scrollTop ?? 0;
-    this.queue.innerHTML = `<h3>研究の列<span data-eta></span></h3><div class="tq-rows">${rows || '<span class="dim">研究を選ぶと、ここに並びます</span>'}</div>`;
+    this.queue.innerHTML = `<h3>研究キュー<span data-eta></span></h3><div class="tq-rows">${rows || '<span class="dim">（空き）</span>'}</div>`;
     this.queue.querySelector('.tq-rows')!.scrollTop = rowsTop;
     // カードが増減しても、ポインタの下のカードは動かさない
     const card = (id: string) => this.list.querySelector(`[data-card="${id}"]`);

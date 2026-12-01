@@ -3,6 +3,7 @@ import { type Hex, hexKey, neighbor, parseHex, turn } from '../src/core/hex';
 import {
   ascend,
   type Building,
+  buildQueue,
   canMove,
   canPlace,
   cellsOf,
@@ -17,6 +18,7 @@ import {
   place,
   placePath,
   placePipe,
+  promoteBuild,
   remove,
   rotateBuilding,
   step,
@@ -150,6 +152,26 @@ describe('wiring', () => {
     step(bare, 0.1);
     expect(b.progress).toBeGreaterThan(0);
     expect(b.progress).toBe(c.progress);
+  });
+
+  it('builds the promoted facility first, keeping the placement order otherwise', () => {
+    const s = game();
+    const [a, b, c] = [2, 6, 10].map((q) => put(s, 'bigx', at(q, 2)));
+    const orders = [a, b, c].map((x) => x.order);
+    const ids = () => buildQueue(s).map((x) => x.id);
+    expect(ids()).toEqual([a.id, b.id, c.id]);
+    step(s, 0.1);
+    const kept = a.progress;
+    expect(promoteBuild(s, a.id)).toBe(false);
+    expect(promoteBuild(s, b.id)).toBe(true);
+    expect(promoteBuild(s, c.id)).toBe(true);
+    expect(ids()).toEqual([c.id, b.id, a.id]);
+    expect([a, b, c].map((x) => x.order)).toEqual(orders); // 自動停止などの順は変えない
+    step(s, 0.1);
+    expect(c.progress).toBeGreaterThan(0);
+    expect(a.progress).toBe(kept);
+    c.built = true;
+    expect(promoteBuild(s, c.id)).toBe(false);
   });
 
   it('keeps parallel pipes apart', () => {

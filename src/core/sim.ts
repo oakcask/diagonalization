@@ -95,7 +95,8 @@ export interface Building extends BuildingLike {
   bottleId: number | null; // 瓶だけが持つ。リアクターが使う瓶は docksOf で決まる
   count: number;
   charge?: number; // カウント口に買った進み具合（世代の範囲を 1 として）
-  order: number;
+  order: number; // 置いた順（自動停止と瓶の割り当てに使う）
+  buildPriority?: number; // 建設の優先度。大きいほど先、同じなら置いた順
 }
 
 export type MiniItem = BuildingLike;
@@ -147,7 +148,7 @@ export interface GameState {
   techPaid?: Record<string, number>; // テクノロジーの維持費を払い続けている時間（秒）
   techOff?: string[]; // 反物質不足で止まっているテクノロジー
   techStop?: string[]; // 手で止めているテクノロジー
-  research?: { id: string; cost: number; progress: number }[]; // 研究の列（先頭から進む）
+  research?: { id: string; cost: number; progress: number }[]; // 研究キュー（先頭から進む）
   researchShare?: number; // 余剰反物質のうち研究に回す割合
   milestones: string[];
   graceLeft: number;
@@ -968,7 +969,7 @@ export function startResearch(s: GameState, id: string): boolean {
   return true;
 }
 
-// 同じ研究を続けて列に並べる（値段は並んでいる分だけ上がる）
+// 同じ研究を続けてキューに並べる（値段は並んでいる分だけ上がる）
 export function canQueueResearch(s: GameState, id: string): boolean {
   const n = nodeById(s, id);
   const ahead = (s.research ?? []).filter((r) => r.id === id).length;
@@ -988,7 +989,7 @@ export function queueResearch(s: GameState, id: string): boolean {
   return true;
 }
 
-// 列から外す。進みは失われ、後ろに並ぶ同じ研究は1段ぶん安くなる
+// キューから外す。進みは失われ、後ろに並ぶ同じ研究は1段ぶん安くなる
 export function cancelResearch(s: GameState, index: number) {
   const q = s.research ?? [];
   q.splice(index, 1);
@@ -998,7 +999,37 @@ export function cancelResearch(s: GameState, index: number) {
   });
 }
 
-// 研究の列に反物質を流し込み、余りを返す
+// キューの項目を最優先にする。同じ研究は段の順に進むので、手前に並ぶ同じ研究もまとめて先頭に移す
+export function canPromoteResearch(s: GameState, index: number): boolean {
+  const q = s.research ?? [];
+  return index < q.length && q.slice(0, index).some((r) => r.id !== q[index].id);
+}
+
+export function promoteResearch(s: GameState, index: number): boolean {
+  if (!canPromoteResearch(s, index)) return false;
+  const q = s.research!;
+  const id = q[index].id;
+  const moved = q.filter((r, i) => i <= index && r.id === id);
+  s.research = [...moved, ...q.filter((r) => !moved.includes(r))];
+  return true;
+}
+
+// 建設キュー（先頭から進む）
+export function buildQueue(s: GameState): Building[] {
+  return s.buildings
+    .filter((b) => !b.built)
+    .sort((a, b) => (b.buildPriority ?? 0) - (a.buildPriority ?? 0) || a.order - b.order);
+}
+
+export function promoteBuild(s: GameState, id: number): boolean {
+  const q = buildQueue(s);
+  const b = q.find((o) => o.id === id);
+  if (!b || b === q[0]) return false;
+  b.buildPriority = (q[0].buildPriority ?? 0) + 1;
+  return true;
+}
+
+// 研究キューに反物質を流し込み、余りを返す
 function advanceResearch(s: GameState, budget: number, events: GameEvent[]): number {
   const q = s.research ?? [];
   while (q.length && budget > 0) {
@@ -1204,9 +1235,8 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   budget -= forResearch;
   forResearch = advanceResearch(s, forResearch, events);
   budget += forResearch;
-  // 建設：余剰反物質と返却分を、置いた順に流し込む
-  const queue = s.buildings.filter((b) => !b.built).sort((a, b) => a.order - b.order);
-  for (const item of queue) {
+  // 建設：余剰反物質と返却分を、キューの順に流し込む
+  for (const item of buildQueue(s)) {
     const need = item.cost - item.progress;
     const fromRefund = Math.min(need, s.refundPool);
     s.refundPool -= fromRefund;
