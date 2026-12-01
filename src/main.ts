@@ -38,6 +38,7 @@ import { moveStroke, type Stroke } from './core/stroke';
 import { setTechStop, treeOf } from './core/tech';
 import { hasCell } from './core/terrain';
 import { DEFAULT_TREE, TREE_LABELS, TREES } from './core/trees';
+import { finishLoading, prepare } from './loading';
 import { cellCenter, GameView } from './render/view';
 import { TechPanel } from './techui';
 import {
@@ -74,7 +75,10 @@ let stroke: Stroke | null = null; // パイプのドラッグ
 let lastSave = 0;
 let ended = false;
 
-const view = new GameView(document.getElementById('view')!);
+const view = await prepare(
+  '世界を組み立てています…',
+  () => new GameView(document.getElementById('view')!),
+);
 const ui = new UI({
   setTool,
   togglePause: () => setPaused(!paused),
@@ -569,12 +573,15 @@ function loop(now: number) {
   requestAnimationFrame(loop);
 }
 
-// タイトルの背景用に空の世界を出しておく
-s = newGame(1);
+// タイトルの背景用の空の世界。準備が済むまで s に入れず、キー操作も受け付けない
+const blank = newGame(1);
+await prepare('シェーダーを準備しています…', () => view.warmUp(blank, derive(blank)));
+s = blank;
 d = derive(s);
 if (params.get('autostart')) start(newGame(Number(params.get('seed')) || 1, pickTree(treeId)));
 else showTitle();
 requestAnimationFrame(loop);
+finishLoading();
 
 // デバッグ・ブラウザテスト用（開発時のみ）
 if (import.meta.env.DEV)

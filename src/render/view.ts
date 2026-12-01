@@ -260,6 +260,7 @@ export class GameView {
       3000,
     );
     this.flowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.flowMesh.setColorAt(0, new THREE.Color()); // 粒が流れ始めたときにシェーダーが変わらないようにする
     this.flowMesh.count = 0;
     this.flowMesh.frustumCulled = false;
     this.rockRoot.add(this.flowMesh);
@@ -345,6 +346,53 @@ export class GameView {
     this.composer.addPass(new OutputPass());
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  // 使うシェーダーを先にコンパイルして、1フレーム描いておく。
+  // まだ画面にないもの（設備、瓶、先の段階の世界）の分も済ませ、遊んでいる途中で止まらないようにする
+  async warmUp(s: GameState, d: Derived) {
+    this.sync(s, d, null);
+    const samples = this.samples();
+    const { renderer, bloom } = this;
+    const quads = new THREE.Group();
+    const plane = new THREE.PlaneGeometry();
+    for (const m of [
+      bloom.materialHighPassFilter,
+      ...bloom.separableBlurMaterials,
+      bloom.compositeMaterial,
+      bloom.blendMaterial,
+    ])
+      quads.add(new THREE.Mesh(plane, m));
+    // 出力先の色空間とトーンマッピングでもシェーダーが変わるので、本番と同じ描画先にしておく
+    renderer.setRenderTarget(this.composer.readBuffer);
+    const jobs = [
+      renderer.compileAsync(quads, this.camera),
+      renderer.compileAsync(samples, this.camera, this.scene),
+    ];
+    // 大地は育ちきると不透明な素材に変わる
+    for (const p of [8, 0]) {
+      this.world.update(p, 0, 0, true);
+      jobs.push(renderer.compileAsync(this.scene, this.camera));
+    }
+    renderer.setRenderTarget(null);
+    await Promise.all(jobs);
+    this.frame(0, true);
+  }
+
+  // 遊んでいる途中で初めて現れる素材の見本
+  private samples(): THREE.Group {
+    const g = new THREE.Group();
+    const geo = new THREE.BoxGeometry();
+    for (const type of Object.keys(DEFS) as BType[])
+      g.add(buildingVisual(type, DEFS[type].size, false).group);
+    g.add(
+      glassBottle(1),
+      portMarker('in', 'm'),
+      miniDiorama({ land: [{ q: 0, r: 0 }], mini: [], pipes: [] }),
+      new THREE.Mesh(geo, blueprintMat),
+      new THREE.Mesh(geo, mat(0x201810, AMBER, 0.7, { transparent: true, opacity: 0.85 })),
+    );
+    return g;
   }
 
   resize() {

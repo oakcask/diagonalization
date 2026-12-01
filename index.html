@@ -20,6 +20,70 @@
   <meta name="twitter:card" content="summary_large_image" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    /* スクリプトやスタイルシートの読み込みを待たずに出す */
+    #loading {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 22px;
+      padding: 24px;
+      text-align: center;
+      background: #07040f;
+      color: #e8e2ff;
+      font-family: "Noto Sans JP", "Hiragino Sans", sans-serif;
+      transition: opacity 0.5s;
+    }
+    #loading.done {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #loading .name {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    #loading .label {
+      min-height: 1.6em;
+      font-size: 13px;
+      color: #a59cc8;
+    }
+    #loading .diag {
+      display: grid;
+      grid-template-columns: repeat(5, 12px);
+      gap: 8px;
+    }
+    #loading .diag i {
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      background: #2a2148;
+    }
+    /* 対角線が順に灯る。メインスレッドが止まっていても動くように opacity だけを変える */
+    #loading .diag i:nth-child(6n + 1) {
+      background: #ffb347;
+      box-shadow: 0 0 12px #ffb347;
+      animation: loading-diag 1.5s ease-in-out infinite;
+    }
+    #loading .diag i:nth-child(7) { animation-delay: 0.15s; }
+    #loading .diag i:nth-child(13) { animation-delay: 0.3s; }
+    #loading .diag i:nth-child(19) { animation-delay: 0.45s; }
+    #loading .diag i:nth-child(25) { animation-delay: 0.6s; }
+    #loading.failed .diag { display: none; }
+    #loading.failed .label { color: #ff4a5a; }
+    @keyframes loading-diag {
+      0%, 70%, 100% { opacity: 0.2; }
+      25% { opacity: 1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #loading { transition: none; }
+      #loading .diag i:nth-child(6n + 1) { animation: none; }
+    }
+  </style>
 </head>
 <body>
   <div id="app">
@@ -50,6 +114,11 @@
     <div id="banner"></div>
     <div id="modal" class="hidden"></div>
     <div id="tooltip" class="hidden"></div>
+  </div>
+  <div id="loading" role="status">
+    <div class="name">Diagonalization</div>
+    <div class="diag" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="label">読み込んでいます…</div>
   </div>
   <script type="module" src="/src/main.ts"></script>
 </body>
