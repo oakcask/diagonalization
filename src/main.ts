@@ -49,6 +49,7 @@ import {
   PALETTE_ORDER,
   placeTipHtml,
   resultHtml,
+  SPEEDS,
   type Tool,
   titleHtml,
   tooltipHtml,
@@ -145,6 +146,12 @@ function setTool(t: Tool) {
 function setPaused(p: boolean) {
   paused = p;
   view.setPaused(p);
+}
+
+// 止めている間は、止めたまま段階だけ変える
+function stepSpeed(by: number) {
+  const i = SPEEDS.indexOf(speed) + by;
+  speed = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, i))];
 }
 
 function rotateSelected() {
@@ -460,6 +467,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (!s) return;
   const k = e.key.toLowerCase();
+  if ((e.ctrlKey || e.metaKey) && /^[-+=;]$/.test(k)) return; // ブラウザの拡大・縮小
   if (e.code === 'Space') {
     e.preventDefault();
     setPaused(!paused);
@@ -482,8 +490,9 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'tab') {
     e.preventDefault();
     view.setPanorama(view.zoomTarget < 0.5);
-  } else if (k === '+' || k === '=') speed = Math.min(4, speed * 2);
-  else if (k === '-') speed = Math.max(1, speed / 2);
+  } else if (k === '+' || k === '=' || k === ';')
+    stepSpeed(1); // Shift なしの + キー（US 配列は =、JIS 配列は ;）
+  else if (k === '-') stepSpeed(-1);
   else if (/^[1-9]$/.test(k)) {
     const items = PALETTE_ORDER.filter((t) => s.unlocked.includes(t));
     const t = items[Number(k) - 1];

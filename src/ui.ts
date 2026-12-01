@@ -54,6 +54,9 @@ export interface MapTip {
   place: boolean; // 設備の配置中の操作説明
 }
 
+// 時間の速さの段階
+export const SPEEDS = [1, 2, 4];
+
 export interface UIHandlers {
   setTool(t: Tool): void;
   togglePause(): void;
@@ -170,15 +173,12 @@ export class UI {
   htmlOf = new Map<HTMLElement, string>();
   info: HTMLElement;
   goalEl: HTMLElement;
-  stateEl: HTMLElement;
   msEl: HTMLElement;
   msOpen = false;
   msHtml = '';
   constructor(h: UIHandlers) {
     this.info = document.createElement('div');
     this.info.style.display = 'contents';
-    this.stateEl = document.createElement('div');
-    this.stateEl.style.display = 'contents';
     this.info.innerHTML = `
       <div class="slot" data-slot="left"></div>
       <div class="tb goal">
@@ -186,9 +186,12 @@ export class UI {
         <div class="gauge goal-bar"><div class="lost"></div><div class="prog"></div><div class="light"></div><div class="peak"></div></div>
         <div class="slot" data-slot="num"></div>
       </div>
-      <div class="slot" data-slot="right"></div>`;
+      <div class="tb state">
+        <div class="slot" data-slot="clock"></div>
+        <div class="slot" data-slot="controls"></div>
+      </div>`;
     this.goalEl = this.info.querySelector<HTMLElement>('.goal-bar')!;
-    $('topbar').append(this.info, this.stateEl);
+    $('topbar').append(this.info);
     this.tools.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-tool]') as HTMLElement | null;
       if (!el || el.classList.contains('locked')) return;
@@ -318,16 +321,19 @@ export class UI {
         <div class="lab prog-num"><span class="now">${pg.unit} <b>${esc(pg.cur)}</b> / ${esc(pg.goal)}（${fmtPct(pg.ratio)}）</span>${eta}</div>`,
     );
     this.fill(
-      'right',
-      `<div class="tb"><div class="lab">経過</div><div class="val">${fmtTime(s.time)}</div></div>`,
+      'clock',
+      `<div class="clock"><span class="lab">経過</span><span class="val">${fmtTime(s.time)}</span></div>`,
     );
-    const st = `<div class="tb state">
+    // 毎秒変わる経過時間と分けておく。一緒に描き直すと、押している途中のボタンが消える
+    this.fill(
+      'controls',
+      `<div class="controls">
         <button data-act="pause" class="${paused ? 'on' : ''}" ${tipKey(paused ? '再開' : '一時停止', 'Space')}>${paused ? '▶ 再開' : '⏸ 停止'}</button>
-        ${[1, 2, 4].map((n) => `<button data-act="speed${n}" class="${speed === n && !paused ? 'on' : ''}">×${n}</button>`).join('')}
+        ${SPEEDS.map((n) => `<button data-act="speed${n}" class="${speed === n ? (paused ? 'kept' : 'on') : ''}" ${tipKey('時間の速さ', '-', '+')}>×${n}</button>`).join('')}
         <button data-act="pano" ${tipKey('全景', 'Tab', 'ホイール')}>全景</button>
         <button data-act="help" ${tipKey('ヘルプ', 'H')}>？</button>
-      </div>`;
-    this.setHtml(this.stateEl, st);
+      </div>`,
+    );
   }
 
   // 変わったときだけ描き直す
@@ -913,7 +919,7 @@ export function helpHtml(): string {
     <kbd>T</kbd><span>研究パネルの開閉</span>
     <kbd>B</kbd><span>建設キューの開閉</span>
     <kbd>Space</kbd><span>一時停止（止めている間に設計できる）</span>
-    <kbd>+ / -</kbd><span>時間の速さ</span>
+    <kbd>- / +</kbd><span>時間の速さを1段下げる / 上げる</span>
   </div>
   <div class="btns"><button class="btn primary" data-act="close">閉じる</button></div>`;
 }
