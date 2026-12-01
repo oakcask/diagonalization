@@ -49,7 +49,21 @@ import {
   parseHex,
   turn,
 } from './hex';
-import { accrue, type Law, measureLaw, OMEGA, phi, phiInv } from './law';
+import {
+  accrue,
+  type Ebb,
+  ebbBurn,
+  ebbDelta,
+  ebbFull,
+  ebbGrow,
+  ebbMatter,
+  type Law,
+  measureLaw,
+  OMEGA,
+  phi,
+  phiInv,
+  startEbb,
+} from './law';
 import { hashSeed, rng } from './rng';
 import { hasCell, makeTerrain, rimOf, type Terrain } from './terrain';
 import {
@@ -152,7 +166,7 @@ export interface GameState {
   research?: { id: string; cost: number; progress: number }[]; // 研究キュー（先頭から進む）
   researchShare?: number; // 余剰反物質のうち研究に回す割合
   milestones: string[];
-  graceLeft: number;
+  ebb: Ebb | null; // 燃やされて減った物質（減っていなければ null）
   status: Status;
   targetReached: boolean;
   maxValue: Big;
@@ -173,8 +187,9 @@ export interface Derived {
   matter: Big; // 世界に残っている物質（目標・マイルストーン・世界の段階はこれで決まる）
   linked: boolean; // 特異点から具現化装置まで配線がつながっているか
   supply: number;
-  demand: number;
-  surplus: number;
+  demand: number; // 稼働中の維持費
+  need: number; // 自動停止している設備も動かした場合の維持費
+  surplus: number; // need を払った残り。これがなくなると建設も研究も止まる
   breakdown: {
     base: number;
     gate: number;
@@ -182,7 +197,7 @@ export interface Derived {
     bottles: number;
     milestones: number;
   };
-  deficit: boolean;
+  shortage: number; // 反物質の不足率（止まっている分も含めた維持費のうち、払えない割合）
   warnProjected: boolean;
   projectedDemand: number;
   speed: number;
@@ -198,8 +213,17 @@ export interface Derived {
   closed: Map<string, boolean>; // ドックに挿した瓶の閉じた口 -> そこで流れが切れているか
 }
 
-export function graceMax(s: GameState): number {
-  return stat(s, 'graceMax');
+// 反物質がまったく足りないとき、世界の物質が燃え尽きるまでの秒数
+export function burnTime(s: GameState): number {
+  return stat(s, 'burnTime');
+}
+
+// 自動停止している設備の維持費
+function stoppedUpkeep(s: GameState, docks: Map<number, Dock>): number {
+  return s.buildings.reduce(
+    (a, b) => a + (b.built && !b.manualStop && b.autoStop ? upkeepOf(s, b, docks) : 0),
+    0,
+  );
 }
 
 export function xfactor(s: GameState): number {
@@ -463,7 +487,7 @@ export function newGame(seed: number, tree: TechTree = LEGACY): GameState {
     research: [],
     researchShare: 0.5,
     milestones: [],
-    graceLeft: 60,
+    ebb: null,
     status: 'play',
     targetReached: false,
     maxValue: ZERO,
@@ -473,7 +497,6 @@ export function newGame(seed: number, tree: TechTree = LEGACY): GameState {
     wellType: 0,
     history: [],
   };
-  s.graceLeft = graceMax(s);
   grantAuto(s);
   layoutMap(s);
   return s;
@@ -1197,7 +1220,7 @@ export function derive(s: GameState): Derived {
   const ctx = evalCtx(s);
   const values = evalGraph(topo.graph, num(s.wellCount), ctx);
   const gate = values.gate;
-  const matter = max(s.matter, gate);
+  const matter = s.ebb ? ebbMatter(ebbGrow(s.ebb, s.ebb.peak, gate)) : max(s.matter, gate);
   const linked = wellLinked(topo.graph);
   const byId = new Map(s.buildings.map((b) => [b.id, b]));
   let genP = 0;
@@ -1235,18 +1258,21 @@ export function derive(s: GameState): Derived {
   for (const b of s.buildings) {
     const u = upkeepOf(s, b, topo.docks);
     if (b.built && !b.manualStop && !b.autoStop) demand += u;
-    if (!b.manualStop && !b.autoStop) projected += u;
+    if (!b.manualStop) projected += u;
     // 建設中のリアクターができると、ドックの瓶は発電しなくなる
     const k = topo.docks.get(b.id);
     if (k && !b.built) projected += genPower.get(k.bottle.id) ?? 0;
   }
+  // 維持費のあるテクノロジーは設備より先に止まるので、不足には数えない
+  const idle = stoppedUpkeep(s, topo.docks);
+  const owed = demand + idle;
   for (const n of upkeepNodes(s)) {
     const u = techUpkeep(s, n);
     if (s.techOff?.includes(n.id)) continue;
     demand += u;
     projected += u;
   }
-  const deficit = s.buildings.some((b) => b.autoStop);
+  const need = demand + idle;
   return {
     graph: topo.graph,
     nodeIds: topo.nodeIds,
@@ -1256,10 +1282,11 @@ export function derive(s: GameState): Derived {
     linked,
     supply,
     demand,
-    surplus: Math.max(0, supply - demand),
+    need,
+    surplus: Math.max(0, supply - need),
     breakdown: { base, gate: gateP, generators: genP, bottles: bottleP, milestones: ms },
-    deficit,
-    warnProjected: projected > supply + 1e-9 && projected > demand,
+    shortage: owed > supply + 1e-9 ? 1 - supply / owed : 0,
+    warnProjected: projected > supply + 1e-9 && projected > need + 1e-9,
     projectedDemand: projected,
     speed: evalTerms(speedTerms(s, accelAdd)),
     badNets: topo.badNets,
@@ -1275,9 +1302,33 @@ export function derive(s: GameState): Derived {
   };
 }
 
+// 反物質が足りない間、世界の物質を燃やす。燃やす量が増える量を超えると物質は減り始める。
+// 燃やすものがなくなったら true（まだ何も放出していなければ、燃やすものもない）
+function burnMatter(s: GameState, d: Derived, dt: number, before: Big): boolean {
+  const frac = (d.shortage * dt) / burnTime(s);
+  if (frac > 0 && cmp(s.matter, ZERO) > 0) s.ebb = ebbBurn(s.ebb ?? startEbb(s.matter), frac);
+  if (!s.ebb) return false;
+  if (dt > 0) s.ebb.net = ebbDelta(s.ebb, before) / dt;
+  if (s.ebb.y <= 0) {
+    s.ebb = null;
+    s.matter = d.matter = ZERO;
+    s.status = 'collapsed';
+    return true;
+  }
+  s.matter = ebbMatter(s.ebb);
+  // 流れ込んだ量に追いついたら、もとどおり流量から数える
+  if (ebbFull(s.ebb)) {
+    s.matter = max(s.matter, s.ebb.peak);
+    s.ebb = null;
+  }
+  d.matter = s.matter;
+  return false;
+}
+
 export function step(s: GameState, dt: number, events: GameEvent[] = []): Derived {
   let d = derive(s);
   if (s.status !== 'play') return d;
+  const before = s.matter;
   s.time += dt;
   s.genTime += dt;
   // 具現化装置まで配線が途切れている間は特異点も止まる（つなぎ直すと、切る前の続きから流れる）
@@ -1292,14 +1343,16 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     });
   // 流量が世界にある量より小さくても、時間で伸びた分は物質に加わる。
   // 配線や停止の切り替えで跳ねた分を数えないよう、回路を固定したまま測る
-  if (d.linked && cmp(d.gate, s.matter) < 0) {
+  if (d.linked && cmp(d.gate, s.ebb?.peak ?? s.matter) < 0) {
     const counts = new Map(s.buildings.map((b) => [b.id, b.count]));
     const nodes = d.graph.nodes.map((nd, i) => ({
       ...nd,
       count: counts.get(d.nodeIds[i]) ?? nd.count,
     }));
     const grown = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evalCtx(s)).gate;
-    s.matter = accrue(s.matter, d.gate, grown);
+    if (!s.ebb) s.matter = accrue(s.matter, d.gate, grown);
+    // peak を超えた分は、あとで流量から数える
+    else s.ebb = ebbGrow(s.ebb, d.gate, cmp(grown, s.ebb.peak) > 0 ? s.ebb.peak : grown);
   }
   // 反物質：不足なら新しいものから自動停止、余裕ができたら古いものから再開
   const cands = s.buildings
@@ -1346,24 +1399,9 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     s.techPaid ??= {};
     s.techPaid[n.id] = (s.techPaid[n.id] ?? 0) + dt;
   }
-  const deficit = s.buildings.some((b) => b.autoStop) || demand > d.supply + 1e-9;
-  if (deficit) {
-    s.graceLeft -= dt;
-    if (s.graceLeft <= 0) {
-      s.graceLeft = 0;
-      s.status = 'collapsed';
-      events.push({
-        kind: 'collapse',
-        text: '世界が崩壊した',
-        sub: '反物質の不足が続き、工場が止まった',
-        t: s.time,
-      });
-    }
-  } else {
-    s.graceLeft = Math.min(graceMax(s), s.graceLeft + dt * 0.5);
-  }
   // 回数を買う分を先に取り分け、建設で余った分もあとで回数に回す
-  let budget = Math.max(0, d.supply - demand) * dt;
+  // 自動停止で浮いた分は余剰ではない。不足している間は建設も研究も進まない
+  let budget = Math.max(0, d.supply - demand - stoppedUpkeep(s, d.docks)) * dt;
   const buying = BALANCE.countMode !== 'time';
   let spend = buying ? budget * BALANCE.countShare : 0;
   budget -= spend;
@@ -1406,7 +1444,6 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   }
   const closedBefore = d.closed;
   d = derive(s);
-  d.deficit = deficit;
   // 建設が終わって瓶がドックにつながると、その瓶を通る流れが切れる
   const cut = s.buildings.find((b) =>
     absPorts(b).some(
@@ -1421,6 +1458,16 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     });
   // 物質は世界に残す
   s.matter = d.matter;
+  if (s.ebb) s.ebb = ebbGrow(s.ebb, s.ebb.peak, d.gate);
+  if (burnMatter(s, d, dt, before)) {
+    events.push({
+      kind: 'collapse',
+      text: '世界が崩壊した',
+      sub: '宇宙は始まりまで巻き戻った',
+      t: s.time,
+    });
+    return d;
+  }
   // 記録とマイルストーン
   const g = s.matter;
   if (cmp(g, s.maxValue) > 0) s.maxValue = g;
@@ -1556,7 +1603,7 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
   s.targetReached = false;
   s.genMax = ZERO;
   s.matter = ZERO;
-  s.graceLeft = graceMax(s);
+  s.ebb = null;
   layoutMap(s);
   return bottle;
 }
@@ -1576,7 +1623,6 @@ export function chooseBreakthrough(s: GameState, id: string) {
   s.breakthroughs.push(id);
   const n = nodeById(s, id);
   if (n) applyUnlocks(s, n);
-  if (id === 'grace') s.graceLeft = graceMax(s);
   s.pendingChoice = null;
 }
 

@@ -74,6 +74,47 @@ export function accrue(m: Big, from: Big, to: Big): Big {
   return next > y ? max(m, phiInv(j, num(next))) : m;
 }
 
+// 燃やされて、流れ込んだ量を下回っている物質。peak を測れる座標の上の位置 y で持つ
+// （値に直すと端数が落ちる座標があるので、値のほうは毎回 y から求める）
+export interface Ebb {
+  peak: Big; // すでに数えた分の上限。流量がこれを超えたら、超えた分だけ物質に加わる
+  y: number;
+  net: number; // 正味の増える速さ（y の毎秒の変化）
+}
+
+export function startEbb(m: Big): Ebb {
+  return { peak: m, y: coordAt(lowestCoord(m), m), net: 0 };
+}
+
+export function ebbMatter(e: Ebb): Big {
+  return phiInv(lowestCoord(e.peak), num(e.y));
+}
+
+// 流量が from から to へ伸びた分を加える
+export function ebbGrow(e: Ebb, from: Big, to: Big): Ebb {
+  if (cmp(to, from) <= 0) return e;
+  const peak = max(e.peak, to);
+  const j = lowestCoord(peak);
+  const y = j === lowestCoord(e.peak) ? e.y : coordAt(j, ebbMatter(e));
+  const yt = coordAt(j, to);
+  const near = j === 0 || yt >= y ? 1 : yt / y;
+  return { ...e, peak, y: y + (yt - coordAt(j, from)) * near };
+}
+
+// peak の級に応じた量を燃やす。frac = 1 で peak と同じだけの物質が尽きる
+export function ebbBurn(e: Ebb, frac: number): Ebb {
+  return { ...e, y: e.y - coordAt(lowestCoord(e.peak), e.peak) * frac };
+}
+
+// 前の物質 m からの、座標の上での変化
+export function ebbDelta(e: Ebb, m: Big): number {
+  return e.y - coordAt(lowestCoord(e.peak), m);
+}
+
+export function ebbFull(e: Ebb): boolean {
+  return e.y >= coordAt(lowestCoord(e.peak), e.peak);
+}
+
 function shift(j: number, d: number, x: Big, n: Big): Big {
   if (j >= 1 && isPlain(x) && x.h <= 0) return x;
   if (j >= 2 && isPlain(x) && x.h <= 1.0001) return x;

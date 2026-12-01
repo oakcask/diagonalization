@@ -38,8 +38,17 @@ export function topGeometry(cells: Hex[]): THREE.BufferGeometry {
   return geometry(pos, color);
 }
 
-// 下側の岩。縁から遠いほど深い
-export function rockGeometry(cells: Hex[], depth = 1.5): THREE.BufferGeometry {
+type Vec3 = [number, number, number];
+
+// マスの下の岩。c は底の中心、ring は底の6つの角
+interface RockCell {
+  h: Hex;
+  c: Vec3;
+  ring: Vec3[];
+}
+
+// 縁から遠いほど深い
+function rockCells(cells: Hex[], depth: number): RockCell[] {
   const land = new Map(cells.map((h) => [hexKey(h), h]));
   const dist = new Map<string, number>();
   const queue = cells.filter((h) => neighbors(h).some((n) => !land.has(hexKey(n))));
@@ -54,7 +63,7 @@ export function rockGeometry(cells: Hex[], depth = 1.5): THREE.BufferGeometry {
     }
   }
   // 角は3つのマスで共有するので、位置を鍵にして同じ点にする
-  const point = (x: number, z: number, d: number): [number, number, number] => {
+  const point = (x: number, z: number, d: number): Vec3 => {
     const r = rng(hashSeed(x.toFixed(2), z.toFixed(2), 'rock'));
     const y = -(0.5 + depth * d + r() * depth * 0.55);
     return [x + (r() - 0.5) * 0.25, y, z + (r() - 0.5) * 0.25];
@@ -69,24 +78,48 @@ export function rockGeometry(cells: Hex[], depth = 1.5): THREE.BufferGeometry {
     }
     return min < 0 ? 0 : 0.5 + sum / hs.length;
   };
-  const pos: number[] = [];
-  for (const h of cells) {
-    const c = point(...hexToXY(h), 0.6 + (dist.get(hexKey(h)) ?? 0));
-    const ring = Array.from({ length: 6 }, (_, i) =>
+  return cells.map((h) => ({
+    h,
+    c: point(...hexToXY(h), 0.6 + (dist.get(hexKey(h)) ?? 0)),
+    ring: Array.from({ length: 6 }, (_, i) =>
       point(...corner(h, i), depthAt([h, neighbor(h, i), neighbor(h, i + 1)])),
-    );
-    for (let i = 0; i < 6; i++) {
-      const j = (i + 1) % 6;
-      pos.push(...c, ...ring[i], ...ring[j]);
-      // 外に面した辺は、上面から壁を下ろす
-      if (land.has(hexKey(neighbor(h, j)))) continue;
-      const [ax, az] = corner(h, i);
-      const [bx, bz] = corner(h, j);
-      pos.push(ax, 0, az, bx, 0, bz, ...ring[i]);
-      pos.push(bx, 0, bz, ...ring[j], ...ring[i]);
-    }
+    ),
+  }));
+}
+
+// own に面していない辺には、上面から壁を下ろす
+function rockFaces({ h, c, ring }: RockCell, own: Set<string>): number[] {
+  const pos: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const j = (i + 1) % 6;
+    pos.push(...c, ...ring[i], ...ring[j]);
+    if (own.has(hexKey(neighbor(h, j)))) continue;
+    const [ax, az] = corner(h, i);
+    const [bx, bz] = corner(h, j);
+    pos.push(ax, 0, az, bx, 0, bz, ...ring[i]);
+    pos.push(bx, 0, bz, ...ring[j], ...ring[i]);
   }
-  return geometry(pos);
+  return pos;
+}
+
+// 下側の岩
+export function rockGeometry(cells: Hex[], depth = 1.5): THREE.BufferGeometry {
+  const own = new Set(cells.map(hexKey));
+  return geometry(rockCells(cells, depth).flatMap((r) => rockFaces(r, own)));
+}
+
+// 下側の岩を、マスの組ごとに割ったもの（割れ目にも壁がある）
+export function rockChunks(cells: Hex[], groups: Hex[][], depth = 1.5): THREE.BufferGeometry[] {
+  const rocks = new Map(rockCells(cells, depth).map((r) => [hexKey(r.h), r]));
+  return groups.map((g) => {
+    const own = new Set(g.map(hexKey));
+    return geometry(
+      [...own].flatMap((k) => {
+        const r = rocks.get(k);
+        return r ? rockFaces(r, own) : [];
+      }),
+    );
+  });
 }
 
 // マスの境目の線

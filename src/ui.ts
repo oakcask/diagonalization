@@ -12,7 +12,7 @@ import {
 } from './core/defs';
 import { canFlip, portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
-import { describeLaw, lawClass, OMEGA, phi } from './core/law';
+import { describeLaw, lawClass, lowestCoord, OMEGA, phi } from './core/law';
 import {
   type Bottle,
   type Building,
@@ -24,7 +24,6 @@ import {
   type Derived,
   type DockSpot,
   type GameState,
-  graceMax,
   occupancy,
   pipeFlow,
   placedCut,
@@ -158,6 +157,9 @@ function nextMilestone(s: GameState) {
   return NAMED.find((n) => !s.milestones.includes(n.id)) ?? NAMED[NAMED.length - 1];
 }
 
+// 進捗バーが追いつく時定数（秒）。この3倍ほどでほぼ追いつく
+const GOAL_CHASE = 0.25;
+
 export class UI {
   paletteSig = '';
   tools = $('palette').querySelector<HTMLElement>('.pal-body')!;
@@ -165,9 +167,9 @@ export class UI {
   hintSig = '';
   hintMin = false;
   actionsSig = '';
-  infoHtml = '';
-  stateHtml = '';
+  htmlOf = new Map<HTMLElement, string>();
   info: HTMLElement;
+  goalEl: HTMLElement;
   stateEl: HTMLElement;
   msEl: HTMLElement;
   msOpen = false;
@@ -177,6 +179,15 @@ export class UI {
     this.info.style.display = 'contents';
     this.stateEl = document.createElement('div');
     this.stateEl.style.display = 'contents';
+    this.info.innerHTML = `
+      <div class="slot" data-slot="left"></div>
+      <div class="tb goal">
+        <div class="slot" data-slot="goal"></div>
+        <div class="gauge goal-bar"><div class="lost"></div><div class="prog"></div><div class="light"></div><div class="peak"></div></div>
+        <div class="slot" data-slot="num"></div>
+      </div>
+      <div class="slot" data-slot="right"></div>`;
+    this.goalEl = this.info.querySelector<HTMLElement>('.goal-bar')!;
     $('topbar').append(this.info, this.stateEl);
     this.tools.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-tool]') as HTMLElement | null;
@@ -262,14 +273,14 @@ export class UI {
 
   topbar(s: GameState, d: Derived, paused: boolean, speed: number) {
     const sup = d.supply;
-    const dem = d.demand;
-    const full = Math.max(sup, d.projectedDemand, 1);
+    const dem = d.need;
+    const full = Math.max(sup, dem, d.projectedDemand, 1);
     const tgt = currentTarget(s);
     const next = nextMilestone(s);
     const pg = progressInfo(d.matter, next.value);
     const tgtProg = s.targetReached ? '✓ 到達' : fmtPct(progressInfo(d.matter, tgt.value).ratio);
-    const deficit = d.deficit;
     const growth = this.growth(s, d);
+    const burn = burnText(s, d);
     const eta = this.eta(d, next);
     const tip = powerTip(s, d);
     // 回路を何度も評価するので、指しているときだけ作る
@@ -277,47 +288,99 @@ export class UI {
     const onMatter = p && document.elementFromPoint(p.x, p.y)?.closest('.tb.matter');
     const matter = onMatter ? matterTip(s, d, growth, this.rate?.j ?? null) : '';
     const queue = s.buildings.filter((b) => !b.built).length;
-    const html = `
+    this.fill(
+      'left',
+      `
       <div class="tb power" ${tipAttr(tip)}>
         <div class="lab">${ICON.a} 反物質 供給 / 維持 / 余剰</div>
         <div class="gauge"><div class="dem" style="width:${(Math.min(dem, sup) / full) * 100}%"></div>${dem > sup ? `<div class="over" style="left:${(sup / full) * 100}%;width:${((dem - sup) / full) * 100}%"></div>` : ''}</div>
         <div class="val">${sup.toFixed(1)} / ${dem.toFixed(1)} / <span style="color:${d.surplus > 0 ? 'var(--green)' : 'var(--red)'}">${(sup - dem).toFixed(1)}</span>${queue ? ` <span class="warn">建設待ち ${queue}</span>` : ''}</div>
         ${d.warnProjected ? `<div class="warn">⚠ 建設中のものが完成すると不足（見込み ${d.projectedDemand.toFixed(1)}）</div>` : ''}
       </div>
-      <div class="tb matter" ${tipAttr(matter)}>
+      <div class="tb matter${burn ? ' burn' : ''}" ${tipAttr(matter)}>
         <div class="lab">${ICON.m} 具現化された物質 <span class="badge">${esc(growth.label)}</span></div>
         <div class="val">${esc(fmt(d.matter))}</div>
-        <div class="lab">${d.linked ? '' : '<span class="warn">途絶 ― 具現化装置が止まっています</span> ・ '}最大 ${esc(fmt(s.maxValue))}</div>
+        <div class="lab">${burn ?? `${d.linked ? '' : '<span class="warn">途絶 ― 具現化装置が止まっています</span> ・ '}最大 ${esc(fmt(s.maxValue))}`}</div>
       </div>
-      <div class="tb goal">
+`,
+    );
+    this.fill(
+      'goal',
+      `
         <div class="lab goal-head"><span class="${s.targetReached ? 'ok' : ''}" ${tipText(s.gen === MAX_GEN ? 'クリア条件' : 'アセンション（瓶詰め）の条件')}>第${s.gen}世代 / ${MAX_GEN} ・ ${s.gen === MAX_GEN ? 'クリア' : '瓶詰め'}：${esc(tgt.name)} ${tgtProg}</span><button class="ms-open ${this.msOpen ? 'on' : ''}" data-act="milestones">一覧 ${this.msOpen ? '▴' : '▾'}</button></div>
         <div class="val"><span class="dim">次 ▸</span> ${esc(next.name)} <span class="badge">${esc(next.note)}</span></div>
-        <div class="gauge"><div class="prog" style="width:${pg.ratio * 100}%"></div></div>
-        <div class="lab prog-num"><span class="now">${pg.unit} <b>${esc(pg.cur)}</b> / ${esc(pg.goal)}（${fmtPct(pg.ratio)}）</span>${eta}</div>
-      </div>
-      ${deficit ? `<div class="tb grace"><div class="lab">反物質不足 ― 崩壊まで</div><div class="val">${Math.ceil(s.graceLeft)} 秒</div></div>` : s.graceLeft < graceMax(s) - 0.5 ? `<div class="tb"><div class="lab">猶予の回復</div><div class="val">${Math.floor(s.graceLeft)} / ${graceMax(s)}</div></div>` : ''}
-      <div class="tb"><div class="lab">経過</div><div class="val">${fmtTime(s.time)}</div></div>
-`;
-    if (html !== this.infoHtml) {
-      this.infoHtml = html;
-      this.info.innerHTML = html;
-    }
+`,
+    );
+    this.goalBar(s, next.id, pg.ratio, progressInfo(s.genMax, next.value).ratio, paused);
+    this.fill(
+      'num',
+      `
+        <div class="lab prog-num"><span class="now">${pg.unit} <b>${esc(pg.cur)}</b> / ${esc(pg.goal)}（${fmtPct(pg.ratio)}）</span>${eta}</div>`,
+    );
+    this.fill(
+      'right',
+      `<div class="tb"><div class="lab">経過</div><div class="val">${fmtTime(s.time)}</div></div>`,
+    );
     const st = `<div class="tb state">
         <button data-act="pause" class="${paused ? 'on' : ''}" ${tipKey(paused ? '再開' : '一時停止', 'Space')}>${paused ? '▶ 再開' : '⏸ 停止'}</button>
         ${[1, 2, 4].map((n) => `<button data-act="speed${n}" class="${speed === n && !paused ? 'on' : ''}">×${n}</button>`).join('')}
         <button data-act="pano" ${tipKey('全景', 'Tab', 'ホイール')}>全景</button>
         <button data-act="help" ${tipKey('ヘルプ', 'H')}>？</button>
       </div>`;
-    if (st !== this.stateHtml) {
-      this.stateHtml = st;
-      this.stateEl.innerHTML = st;
+    this.setHtml(this.stateEl, st);
+  }
+
+  // 変わったときだけ描き直す
+  setHtml(el: HTMLElement, html: string) {
+    if (this.htmlOf.get(el) === html) return;
+    this.htmlOf.set(el, html);
+    el.innerHTML = html;
+  }
+
+  fill(slot: string, html: string) {
+    this.setHtml(this.info.querySelector<HTMLElement>(`[data-slot="${slot}"]`)!, html);
+  }
+
+  // 次の目標への進捗。描き直すとアニメーションが頭に戻るので、要素は使い回す。
+  // 巻き戻って減った分は、最大に到達した位置まで残像で見せる
+  goalBar(s: GameState, goal: string, ratio: number, peak: number, paused: boolean) {
+    const el = this.goalEl;
+    const at = this.chaseGoal(s, goal, ratio);
+    const state = this.rewinding ? 'back' : this.stuck ? 'stall' : this.rate ? 'up' : '';
+    const fell = peak - ratio > 0.003;
+    const cls = [
+      'gauge',
+      'goal-bar',
+      state,
+      fell && 'fell',
+      (paused || s.status !== 'play') && 'still',
+    ];
+    const name = cls.filter(Boolean).join(' ');
+    if (el.className !== name) el.className = name;
+    el.style.setProperty('--at', `${at * 100}%`);
+    el.style.setProperty('--peak', `${peak * 100}%`);
+  }
+
+  // バーの表示位置。効率が急に変わっても飛ばず、実時間で速やかに追いつく。
+  // 目標が次に移ったら 0 から伸ばし直し、世代や世界が変わったら飛ばす
+  goalShown: { s: GameState; gen: number; goal: string; at: number; t: number } | null = null;
+  chaseGoal(s: GameState, goal: string, ratio: number): number {
+    const t = performance.now() / 1000;
+    const last = this.goalShown;
+    let at = ratio;
+    if (last && last.s === s && last.gen === s.gen) {
+      const from = last.goal === goal ? last.at : 0;
+      at = ratio + (from - ratio) * Math.exp(-(t - last.t) / GOAL_CHASE);
     }
+    this.goalShown = { s, gen: s.gen, goal, at, t };
+    return at;
   }
 
   // 物質の増え方。グーゴルまではそのまま毎秒の増分、その先は時間に対してほぼ一定の速さで伸びる座標で測る
   matterSamples: { t: number; v: Big }[] = [];
   rate: { j: number; d: number } | null = null; // 今の増え方（座標 φ_j で毎秒 d）
   stuck = false; // 増えていない
+  rewinding = false; // 減っている
   matterKey = '';
   growth(s: GameState, d: Derived): { label: string; title: string } {
     const k = `${s.gen}:${s.bottles.length}`;
@@ -329,9 +392,24 @@ export class UI {
     const last = sm[sm.length - 1];
     if (!last || s.time - last.t >= 0.5) sm.push({ t: s.time, v: d.matter });
     else if (s.time < last.t) sm.length = 0;
+    // 増減の向きが変わったら、変わる前の分は捨てる
+    const [x, y, z] = sm.slice(-3);
+    if (z && cmp(z.v, y.v) * cmp(y.v, x.v) < 0) sm.splice(0, sm.length - 2);
     while (sm.length > 3 && s.time - sm[0].t > 6) sm.shift();
     this.rate = null;
     this.stuck = !d.linked;
+    const first = sm[0];
+    const end = sm[sm.length - 1];
+    this.rewinding = d.shortage > 0 && first && end.t > first.t && cmp(end.v, first.v) < 0;
+    if (this.rewinding) {
+      this.stuck = true;
+      const j = cmp(first.v, GOOGOL) < 0 ? 0 : lowestCoord(first.v, 1);
+      const at = (v: Big) => (j === 0 ? toNumber(v) : (plainPhi(j, v) ?? 0));
+      return {
+        label: rateLabel(j, (at(end.v) - at(first.v)) / (end.t - first.t)),
+        title: '反物質の不足で燃える量が、増える量を上回っています',
+      };
+    }
     if (!d.linked)
       return { label: '停止', title: '配線がつながっていないので、具現化装置が止まっています' };
     const a = sm[0];
@@ -342,7 +420,7 @@ export class UI {
     this.stuck = cmp(c.v, a.v) <= 0;
     if (this.stuck)
       return {
-        label: '伸びていない',
+        label: '停滞',
         title: '流量が伸びていないか、世界にある量に比べて小さすぎます',
       };
     if (cmp(c.v, GOOGOL) < 0) {
@@ -376,7 +454,10 @@ export class UI {
   // 次の目標までの見込み。一覧と同じ見積もりと単位で表す（growth の後に呼ぶ）
   eta(d: Derived, next: Named): string {
     const f = next.id === 'tree3' ? null : this.waitText(d.matter, next.value);
-    if (!f) return this.stuck ? '<span class="wait">・ 伸びていない</span>' : '';
+    if (!f)
+      return this.stuck
+        ? `<span class="wait">・ ${this.rewinding ? '遠ざかっている' : '停滞'}</span>`
+        : '';
     const tip = f.years
       ? tipText(f.text === f.years ? f.text : `${f.text}（${f.years}）`)
       : `${tipText(f.text)} data-tip-clipped`;
@@ -422,9 +503,11 @@ export class UI {
     }).join('');
     const head = this.rate
       ? '今の増え方のまま待った場合の見込み'
-      : d.linked
-        ? '増え方を測っています…'
-        : '具現化装置が止まっています';
+      : this.rewinding
+        ? '宇宙が巻き戻っています'
+        : d.linked
+          ? '増え方を測っています…'
+          : '具現化装置が止まっています';
     const html = `<div class="ms-head">マイルストーン<span>${head}</span></div><div class="ms-list">${rows}</div>`;
     if (html === this.msHtml) return;
     this.msHtml = html;
@@ -771,6 +854,18 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
   return `<div class="tn">${def.name}</div><div class="te">${esc(def.en)}</div>${rows.join('')}`;
 }
 
+// 物質が燃えている間の表示（燃えていなければ null）。増える量のほうが多ければ、燃え尽きることはない
+function burnText(s: GameState, d: Derived): string | null {
+  if (s.status === 'collapsed') return '<b class="left">燃え尽きた</b>';
+  if (d.shortage <= 0 || !s.ebb) return null;
+  const cut = d.linked ? '' : ' ・ 途絶';
+  const { y, net } = s.ebb;
+  if (net >= 0) return `<b class="left">燃焼中</b> 増える速さが落ちています${cut}`;
+  const sec = y / -net;
+  const left = sec < 600 ? `約 ${Math.ceil(sec)} 秒` : fmtWait(num(sec)).text;
+  return `燃え尽きるまで <b class="left">${left}</b>${cut}`;
+}
+
 export function titleHtml(
   saveNote: string | null,
   seed: number,
@@ -780,7 +875,7 @@ export function titleHtml(
   return `<h1>DIAGONALIZATION<small>Beyond Graham</small></h1>
   <p>虚無に開いた特異点から、毎秒ひと粒の物質が湧く。世界の外側に浮かぶ岩の上に工場を建て、物質を増幅して煙突から下の世界へ撒こう。<br>
   世代の大目標に届いたら、工場ごと<b>瓶に詰めて</b>（アセンション）次の世代の部品にする。瓶を回し、数え上げ、対角化して、増え方の段を一つずつ駆け上がる。</p>
-  <p><b>グラハム数</b>を超えればクリア。反物質の不足が <b>60秒</b> 続くと世界は崩壊する。</p>
+  <p><b>グラハム数</b>を超えればクリア。反物質が不足すると世界の物質が燃え、宇宙は巻き戻る。<b>物質が尽きると</b>世界は崩壊する。</p>
   <div class="btns">
     <button class="btn primary" data-act="new">新しく始める</button>
     ${saveNote != null ? `<button class="btn" data-act="continue" ${tipText(saveNote)}>続きから</button>` : ''}
@@ -795,7 +890,7 @@ export function helpHtml(): string {
   <div class="help-grid">
     <span>目的</span><span>具現化装置に届く物質を大きくする。世代の大目標に届いたらアセンションして、工場を瓶にする。第7世代でグラハム数を超えればクリア。</span>
     <span>${ICON.a} 反物質</span><span>毎秒の予算（貯められない）。稼働中の設備が維持費を食い、余った分（余剰）で建設が進む。具現化装置・対消滅炉・瓶が反物質を生む。具現化装置の生成は回路の増幅力で、対消滅炉の生成は流し込んだ物質の級で決まる。</span>
-    <span>崩壊</span><span>維持費が供給を超えると、新しい設備から自動停止する。自動停止が続くと猶予が減り、0 で崩壊。手動停止（F）や撤去で需要を下げて立て直す。</span>
+    <span>崩壊</span><span>維持費が供給を超えると、新しい設備から自動停止し、建設と研究も止まる（撤去で戻った分の建設は進む）。さらに、足りない割合と世界の級に応じて、放出した物質が燃える。燃える分だけ増え方が遅くなり、増える量を上回ると宇宙が巻き戻って、溜まった物質も減る。物質が尽きると崩壊。手動停止（F）や撤去で維持費を下げて立て直す。到達したマイルストーンと大目標は、巻き戻っても失われない。</span>
     <span>配線</span><span>設備の三角が口（内向き＝入口、外向き＝出口）。口が向かい合えば直結、離れていればパイプでつなぐ。パイプは無料で、建設を待たずにすぐ使える。パイプはドラッグした順につながり、隣に並べただけではつながらない。余った端は、向かいの口に自動でつながる。出口どうし・入口どうしをつなぐと赤くなる。物質（${ICON.m} 琥珀）とカウント（${ICON.r} シアン）は別のパイプ。</span>
     <span>コピー禁止</span><span>物質は複製できない。分けたいときは発散プリズム（量が分かれるだけ）。</span>
     <span>瓶</span><span>アセンションで工場全体が1つの関数（瓶）になる。再帰的リアクターのドックに接して置くと、何度も適用できる。1つの瓶が動かせるのは1台だけで、挿した瓶は発電しない。置くほど次の瓶の建設費は上がる。時間で回った回数は瓶に閉じ込められる。待つほど強い瓶になる。</span>
@@ -885,7 +980,7 @@ export function resultHtml(s: GameState): string {
   const jars = s.bottles
     .map((b) => `<div class="jar"><div class="orb"></div>#${b.id}<br>${esc(lawClass(b.law))}</div>`)
     .join('');
-  return `<h1>${cleared ? 'CLEAR' : '崩壊'}<small>${cleared ? 'グラハム数を超えた' : '反物質の不足が続き、世界は闇に沈んだ'}</small></h1>
+  return `<h1>${cleared ? 'CLEAR' : '崩壊'}<small>${cleared ? 'グラハム数を超えた' : '物質が燃え尽き、宇宙は始まりまで巻き戻った'}</small></h1>
   <p>到達した最大の数</p>
   <div class="big">${esc(fmt(s.maxValue))}</div>
   <p>強さ：<span class="badge" style="font-size:14px">${strength(s.maxValue)}</span>　第${s.gen}世代で終了 ・ 瓶 ${s.bottles.length} 個 ・ 経過 ${fmtTime(s.time)}</p>

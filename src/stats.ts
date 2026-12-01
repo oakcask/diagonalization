@@ -9,6 +9,7 @@ import {
   baseSupplyTerms,
   bottleAtDock,
   buildTerms,
+  burnTime,
   type Derived,
   type GameState,
   GEN_RATED_SPAN,
@@ -645,8 +646,12 @@ export function powerTip(s: GameState, d: Derived): string {
     if (!s.techOff?.includes(n.id)) demand.push(row(esc(n.name), techUpkeep(s, n).toFixed(1)));
   const off = upkeepNodes(s).filter((n) => s.techOff?.includes(n.id));
   for (const n of off) demand.push(line(esc(n.name), '反物質不足で停止中', 'bad'));
-  if (stopped) demand.push(line(`設備 ${stopped}台`, '反物質不足で停止中', 'bad'));
-  return `<div class="tn">${ICON.a} 供給 ${d.supply.toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.demand.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}`;
+  if (stopped)
+    demand.push(
+      row(`自動停止中の設備 ${stopped}台`, bad((d.need - d.demand).toFixed(1))),
+      line('不足している間', '建設と研究が止まる', 'bad'),
+    );
+  return `<div class="tn">${ICON.a} 供給 ${d.supply.toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.need.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}`;
 }
 
 // 物質の流れを変える設備1台の働き（流れる順に並べる）
@@ -709,6 +714,16 @@ export function matterTip(
       rows.push(line('今の流量', withIcon('m', esc(fmt(d.gate))), 'bad'));
     rows.push(...growthRows(s, d, j));
   }
+  if (d.shortage > 0)
+    rows.push(
+      row('反物質の不足で燃える物質', bad(`不足 ${fmtPct(d.shortage)}`)),
+      line(
+        'このまま燃え尽きるまで（増える分を除く）',
+        `${short(burnTime(s) / d.shortage)} 秒`,
+        'bad',
+      ),
+      ...idleLines(s, 'burnTime'),
+    );
   // 速さを決めているもの
   const used = d.graph.edges.filter((e) => d.nodeIds[e.from] === well.id).length;
   rows.push(

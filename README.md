@@ -13,7 +13,7 @@ pnpm build      # Output static files to dist/
 ```
 
 - Progress through seven generations. Ascend when you reach each generation's main goal, sealing your factory in a bottle.
-- Win by exceeding Graham's number in Generation 7. Your factory collapses if an antimatter shortage (the game's economic resource) lasts for 60 seconds.
+- Win by exceeding Graham's number in Generation 7. During a shortage of antimatter (the game's economic resource), the matter you have released burns away, in proportion to its class. Growth slows, then the universe rewinds, and it collapses when no matter is left.
 - Add `?seed=123` to the URL to fix the starting conditions: the terrain of each generation, the starting position of the materializer, and breakthrough candidates.
 
 | Generation | Main goal           | Key tools                                                                          |
@@ -32,7 +32,7 @@ pnpm build      # Output static files to dist/
 - `src/core/law.ts`: Detection of a bottle's growth law and closed-form expressions for iteration
 - `src/core/hex.ts`, `src/core/terrain.ts`: Hex coordinates and terrain generation (by seed and generation; the singularity is always at the center)
 - `src/core/wiring.ts`: Pipe links and how they attach to ports
-- `src/core/sim.ts`: Map state, antimatter, construction, collapse, and ascension
+- `src/core/sim.ts`: Map state, antimatter, construction, burning and collapse, and ascension
 - `src/render/`: three.js rendering (floating islands, wells, chimneys, a sea of clouds, the world below, constellations, and bottle shelves)
 - `src/core/tech.ts`, `src/core/trees.ts`: Technology tree rules and the trees (start with another one via `?tree=<id>`)
 - `src/ui.ts`: HUD and dialogs

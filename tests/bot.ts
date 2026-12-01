@@ -196,7 +196,7 @@ export function runUntil(
     for (const e of ev) log?.(e);
     if (process.env.BOTDBG && Math.floor(s.time * 4) % 20 === 0)
       console.log(
-        `t=${s.time.toFixed(0)} gate=${fmt(d.gate)} sup=${d.supply.toFixed(1)} dem=${d.demand.toFixed(1)} grace=${s.graceLeft.toFixed(0)} q=${s.buildings.filter((b) => !b.built).length} stop=${s.buildings.filter((b) => b.autoStop).length}`,
+        `t=${s.time.toFixed(0)} gate=${fmt(d.gate)} sup=${d.supply.toFixed(1)} dem=${d.demand.toFixed(1)} short=${d.shortage.toFixed(2)} q=${s.buildings.filter((b) => !b.built).length} stop=${s.buildings.filter((b) => b.autoStop).length}`,
       );
     t += h;
   }

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { footprint, orientPort, pose } from '../src/core/defs';
+import { cmp, hyper, num } from '../src/core/big';
+import { footprint, G2, GOOGOL, GOOGOLPLEX, GRAHAM, orientPort, pose } from '../src/core/defs';
 import { canFlip, portsOf } from '../src/core/graph';
 import { HEX_DIRS, type Hex, hexKey, mirrorHex, neighbor, parseHex, turn } from '../src/core/hex';
 import {
   ascend,
   type Building,
   buildQueue,
+  burnTime,
   canMove,
   canPlace,
   cellsOf,
@@ -29,10 +31,12 @@ import {
   promoteBuild,
   remove,
   rotateBuilding,
+  startResearch,
   step,
   upkeepOf,
 } from '../src/core/sim';
 import { hasCell, rimOf } from '../src/core/terrain';
+import { DEFAULT_TREE } from '../src/core/trees';
 import { fixLayout } from './bot';
 
 const at = (q: number, r = 0): Hex => ({ q, r });
@@ -243,6 +247,150 @@ describe('materialized matter', () => {
     remove(s, at(2));
     for (let i = 0; i < 10; i++) step(s, 0.1);
     expect(s.matter.h).toBe(peak);
+  });
+});
+
+describe('antimatter shortage', () => {
+  // 流れは素通しの1本だけ（毎秒 1）。反物質が払えない設備を流れの外に置く
+  const setup = (matter = 0) => {
+    const s = game();
+    placePath(s, row(0, 15), 'm');
+    s.wellCount = matter;
+    step(s, 0);
+    const x = put(s, 'bigx', at(4, 2));
+    built(s);
+    const supply = derive(s).supply;
+    return { s, x, short: (r: number) => (x.upkeep = supply / (1 - r)) };
+  };
+  const run = (s: GameState, t: number, events: GameEvent[] = []) => {
+    for (let i = 0; i < t * 10; i++) step(s, 0.1, events);
+  };
+
+  it('slows the growth of matter', () => {
+    const { s, short } = setup(10);
+    short(0.5); // 毎秒 10 × 0.5 / 60 ほど燃える
+    run(s, 2);
+    expect(s.matter.h).toBeGreaterThan(11.5);
+    expect(s.matter.h).toBeLessThan(11.9);
+    // 足りるようになっても、燃えた分は戻らない
+    const lost = derive(s).gate.h - s.matter.h;
+    short(0);
+    run(s, 2);
+    expect(derive(s).gate.h - s.matter.h).toBeCloseTo(lost);
+  });
+
+  it('rewinds, then collapses when no matter is left', () => {
+    const { s, short } = setup(6000);
+    short(0.5);
+    const events: GameEvent[] = [];
+    run(s, 60, events); // 正味で毎秒 −50 ほど
+    expect(s.status).toBe('play');
+    expect(s.matter.h).toBeGreaterThan(2900);
+    expect(s.matter.h).toBeLessThan(3200);
+    expect(s.milestones).toContain('hyaku');
+    run(s, 65, events);
+    expect(s.status).toBe('collapsed');
+    expect(s.matter.h).toBe(0);
+    expect(events.filter((e) => e.kind === 'collapse')).toHaveLength(1);
+  });
+
+  it('does not bring burned matter back by switching facilities or wiring', () => {
+    const { s, short } = setup(6000);
+    short(0.5);
+    run(s, 10);
+    const m = s.matter.h;
+    short(0);
+    for (let i = 0; i < 10; i++) {
+      remove(s, at(5));
+      step(s, 0);
+      placePath(s, row(4, 6), 'm');
+      step(s, 0);
+    }
+    expect(s.matter.h).toBeCloseTo(m);
+  });
+
+  it('counts the flow exceeding its peak', () => {
+    const { s, short } = setup(6000);
+    short(0.5);
+    run(s, 10);
+    const m = s.matter.h;
+    short(0);
+    s.wellCount += 1000;
+    step(s, 0);
+    expect(s.matter.h).toBeCloseTo(m + 1000);
+  });
+
+  it('does not collapse while nothing has been released', () => {
+    const { s, short } = setup();
+    remove(s, at(5));
+    short(0.9);
+    run(s, 10);
+    expect(s.status).toBe('play');
+  });
+
+  it('stops building and research before matter burns', () => {
+    const s = newGame(1, DEFAULT_TREE);
+    s.unlocked.push('bigx', 'merge');
+    const spot = (type: 'bigx' | 'merge') => {
+      for (const k in s.terrain.cells) {
+        const b = place(s, type, parseHex(k), pose());
+        if (b) return b;
+      }
+      throw new Error('no room');
+    };
+    const used = spot('bigx');
+    used.built = true;
+    const item = spot('merge');
+    startResearch(s, 'slowburn');
+    used.upkeep = derive(s).supply / 2;
+    step(s, 0.1);
+    const halfway = [item.progress, s.research?.[0].progress ?? 0];
+    expect(Math.min(...halfway)).toBeGreaterThan(0);
+    // 余剰がちょうど 0：建設も研究も止まるが、まだ燃えない
+    used.upkeep = derive(s).supply;
+    step(s, 0.1);
+    expect(derive(s).shortage).toBe(0);
+    expect([item.progress, s.research?.[0].progress]).toEqual(halfway);
+    // 不足：自動停止しても余剰は生まれない
+    used.upkeep *= 2;
+    run(s, 2);
+    expect(used.autoStop).toBe(true);
+    expect(derive(s).surplus).toBe(0);
+    expect(derive(s).shortage).toBeGreaterThan(0);
+    expect([item.progress, s.research?.[0].progress]).toEqual(halfway);
+    // 手動で止めれば立て直せる
+    used.manualStop = true;
+    used.autoStop = false;
+    run(s, 1);
+    expect(item.progress).toBeGreaterThan(halfway[0]);
+  });
+
+  it('is slowed by research', () => {
+    const s = newGame(1, DEFAULT_TREE);
+    expect(burnTime(s)).toBe(60);
+    expect(startResearch(s, 'slowburn')).toBe(true);
+    run(s, 6);
+    expect(burnTime(s)).toBe(70);
+  });
+
+  it('burns out in the same time at any class', () => {
+    for (const v of [num(1e6), GOOGOL, GOOGOLPLEX, hyper(3, num(10)), G2, GRAHAM]) {
+      const { s, x } = setup();
+      remove(s, at(5));
+      if (v !== GRAHAM) s.matter = v;
+      else s.matter = { ...GRAHAM, n: 62 };
+      step(s, 0); // 到達したマイルストーンで供給が増える
+      x.upkeep = derive(s).supply * 2;
+      let last = s.matter;
+      let t = 0;
+      for (; s.status === 'play' && t < 200; t += 0.1) {
+        step(s, 0.1);
+        expect(cmp(s.matter, last)).toBeLessThanOrEqual(0);
+        last = s.matter;
+      }
+      expect(t).toBeGreaterThan(115);
+      expect(t).toBeLessThan(125);
+    }
   });
 });
 

@@ -10,7 +10,7 @@ export type Stat =
   | 'iterUpkeep' // 再帰的リアクター自体の維持費の倍率
   | 'accelCap' // 時間圧縮機の上限
   | 'baseSupply' // 基本供給への上乗せ
-  | 'graceMax' // 崩壊までの猶予
+  | 'burnTime' // 反物質がまったく足りないとき、世界の物質が燃え尽きるまでの秒数
   | 'ratedGate' // 具現化装置の定格の倍率
   | 'ratedGenerator' // 対消滅炉の定格の倍率
   | 'copyGrowth' // 2台目以降の建設費の倍率 = 1 + これ
@@ -26,7 +26,7 @@ export const STAT_BASE: Record<Stat, number> = {
   iterUpkeep: 1,
   accelCap: 5,
   baseSupply: 0,
-  graceMax: 60,
+  burnTime: 60,
   ratedGate: 1,
   ratedGenerator: 1,
   copyGrowth: 1,
@@ -129,7 +129,6 @@ export const LEGACY: TechTree = {
     choice('power', '反物質の泉', [{ kind: 'add', stat: 'baseSupply', by: 12 }]),
     choice('accelcap', '時間加速の上限', [{ kind: 'add', stat: 'accelCap', by: 3 }]),
     choice('iterspeed', '速い再帰', [{ kind: 'add', stat: 'iterRate', by: 0.5 }]),
-    choice('grace', '崩壊の猶予', [{ kind: 'add', stat: 'graceMax', by: 30 }]),
   ],
 };
 
