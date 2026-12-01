@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { mulNum, num, toNumber, ZERO } from '../src/core/big';
-import { GENS, namedById } from '../src/core/defs';
+import { DEFS, GENS, NAMED, namedById } from '../src/core/defs';
 import {
+  GEN_START_UTIL,
   gateOutputAt,
   genEfficiency,
+  generatorTerms,
   genInputAt,
   genRatedInput,
   genUtilization,
+  newGame,
   utilization,
 } from '../src/core/sim';
+import { evalTerms } from '../src/core/terms';
 import { gapText, generatorRates } from '../src/stats';
 
 describe('対消滅炉の稼働率と効率', () => {
@@ -40,6 +44,33 @@ describe('対消滅炉の稼働率と効率', () => {
       }
     expect(genUtilization(1, genInputAt(1, 0))).toBe(0);
     expect(toNumber(genInputAt(1, 0.5))).toBeCloseTo(75, 0);
+  });
+  it('前の目標に届かない物質でも、少しは動く', () => {
+    for (let g = 2; g <= GENS.length; g++) {
+      const prev = namedById(GENS[g - 2].target).value;
+      expect(genUtilization(g, prev), `${g}`).toBeCloseTo(GEN_START_UTIL, 3);
+      // 瓶なしで作れる程度の物質
+      expect(genUtilization(g, num(1e5)), `${g}`).toBeGreaterThan(0.01);
+      expect(genUtilization(g, num(1)), `${g}`).toBe(0);
+      expect(genUtilization(g, ZERO), `${g}`).toBe(0);
+    }
+  });
+  it('わずかな物質でも、発散プリズムと合わせた維持費を上回る', () => {
+    const upkeep = DEFS.generator.upkeep + DEFS.splitter.upkeep;
+    const s = newGame(1);
+    for (s.gen = 2; s.gen <= GENS.length; s.gen++)
+      for (const v of [10, 100, 1e4, 1e6]) {
+        const p = evalTerms(generatorTerms(s, genUtilization(s.gen, num(v))));
+        expect(p, `${s.gen}:${v}`).toBeGreaterThanOrEqual(upkeep * 1.5 - 1e-9);
+        expect(p, `${s.gen}:${v}`).toBeLessThan(upkeep * 5);
+      }
+  });
+  it('大きい物質ほど、よく動く', () => {
+    for (let g = 1; g <= GENS.length; g++) {
+      const us = NAMED.map((n) => genUtilization(g, n.value));
+      for (let i = 1; i < us.length; i++)
+        expect(us[i], `${g}:${i}`).toBeGreaterThanOrEqual(us[i - 1]);
+    }
   });
   it('足りない量', () => {
     expect(gapText(num(100), num(800))).toBe('×8.00');
