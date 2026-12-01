@@ -179,7 +179,7 @@ test('押下中に先頭が完成してもボタンは移動せず、選択が�
   await expect.poll(() => ids(page)).toEqual([initial[2], initial[3]]);
 });
 
-test('スクロール維持、折り畳み中の更新、ツールチップと配置', async ({ page }, testInfo) => {
+test('スクロール維持と折り畳み中の更新', async ({ page }) => {
   const initial = await populate(page, 20);
   await expect(buttons(page)).toHaveCount(20);
   const list = buttons(page).first().locator('../..');
@@ -205,10 +205,11 @@ test('スクロール維持、折り畳み中の更新、ツールチップと�
   await page.keyboard.press('b');
   await expect(buttons(page)).toHaveCount(19);
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(top);
-  await list.evaluate((el) => {
-    el.scrollTop = 0;
-  });
-  const progress = page.locator(`#build [data-prog="${initial[1]}"]`);
+});
+
+test('ツールチップと配置', async ({ page }, testInfo) => {
+  const [id] = await populate(page, 1);
+  const progress = page.locator(`#build [data-prog="${id}"]`);
   await progress.hover();
   const tooltip = page.locator('#tooltip');
   await expect(tooltip).toBeVisible();
