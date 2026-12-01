@@ -38,7 +38,7 @@ const STATS: Record<Stat, [string, (x: number) => string]> = {
   iterUpkeep: ['再帰的リアクター自体の維持費', times],
   accelCap: ['時間圧縮機の上限', times],
   baseSupply: ['基本供給への上乗せ', (x) => `+${short(x)}`],
-  graceMax: ['崩壊までの猶予', (x) => `${short(x)}秒`],
+  burnTime: ['物質が燃え尽きるまでの基本時間', (x) => `${short(x)}秒`],
   ratedGate: ['具現化装置の定格', times],
   ratedGenerator: ['対消滅炉の定格', times],
   copyGrowth: ['2台目以降の建設費', (x) => `1台ごとに ×${short(1 + x)}`],

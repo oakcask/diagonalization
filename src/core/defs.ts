@@ -379,7 +379,6 @@ export const BREAKTHROUGHS: Breakthrough[] = [
     name: '速い再帰',
     desc: '時間で回る再帰的リアクターの基本の速さが 0.5/秒 から +0.5/秒。',
   },
-  { id: 'grace', name: '崩壊の猶予', desc: '崩壊までの猶予が +30 秒。' },
 ];
 
 export const UNLOCKS_BY_ASC: Record<number, BType[]> = {

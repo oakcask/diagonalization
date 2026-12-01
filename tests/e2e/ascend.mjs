@@ -63,7 +63,6 @@ await page.waitForTimeout(400);
 await page.screenshot({ path: `${out}/9-gen2-play.png` });
 // 崩壊を起こす
 await page.evaluate(() => {
-  window.game.s.graceLeft = 0.05;
   for (let i = 0; i < 6; i++) window.game.place('accel', 2 + (i % 3) * 3, i < 3 ? -3 : 2);
   for (const b of window.game.s.buildings) {
     b.built = true;
@@ -75,6 +74,10 @@ await page.evaluate(() => {
   s.unlocked.push('accel');
   for (let i = 0; i < 6; i++) window.game.place('accel', 2 + (i % 3) * 3, i < 3 ? -3 : 2);
   for (const b of s.buildings) b.built = true;
+  // 物質を燃え尽きる寸前にする
+  s.matter = { n: 0, k: 0, h: 1e6 };
+  s.ebb = { peak: s.matter, y: 1, net: 0 };
+  s.wellCount = 0;
 });
 await page.waitForTimeout(2500);
 await page.screenshot({ path: `${out}/10-collapse.png` });

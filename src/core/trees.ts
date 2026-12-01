@@ -40,6 +40,7 @@ const UPGRADES: TechNode[] = [
     [{ kind: 'mul', stat: 'ratedGenerator', by: 1.2 }],
     hasGenerator,
   ),
+  up('slowburn', '遅い燃焼', lin(20), [{ kind: 'add', stat: 'burnTime', by: 10 }]),
   up('parallel', '並列建造', exp(50, 1.7), [{ kind: 'mul', stat: 'copyGrowth', by: 0.9 }]),
   {
     ...up(
@@ -125,7 +126,7 @@ const COPIERS: TechNode[] = [
 export const V1 = patchTree(LEGACY, {
   id: 'v1',
   start: [],
-  drop: ['digitcopy', 'fullcopy', 'xgrade', 'power', 'accelcap', 'iterspeed', 'grace'],
+  drop: ['digitcopy', 'fullcopy', 'xgrade', 'power', 'accelcap', 'iterspeed'],
   set: [...BASIC_UNLOCKS, ...ASC_UNLOCKS, ...COPIERS, ...UPGRADES],
 });
 // デジタイザーの読み取りに上限。はじめは世代の範囲の 20%

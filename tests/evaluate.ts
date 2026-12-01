@@ -146,9 +146,9 @@ export function runGen(s: GameState, blocks: Block[], buy: Buy): GenResult {
     fixLayout(s);
     build(s, blocks);
     phase = 'run';
-    if (s.graceLeft <= 0) throw new Error('collapsed');
     runUntil(s, () => s.targetReached || s.status !== 'play', IDLE_LIMIT);
-    if (!s.targetReached) throw new Error(s.graceLeft <= 0 ? 'collapsed' : 'stuck');
+    if (s.status === 'collapsed') throw new Error('collapsed');
+    if (!s.targetReached) throw new Error('stuck');
     r.ready = s.genTime;
     if (Number.isNaN(r.target)) r.target = s.genTime;
     r.ok = true;
