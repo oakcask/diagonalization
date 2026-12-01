@@ -293,14 +293,13 @@ export class UI {
     const p = this.pointer;
     const onMatter = p && document.elementFromPoint(p.x, p.y)?.closest('.tb.matter');
     const matter = onMatter ? matterTip(s, d, growth, this.rate?.j ?? null) : '';
-    const queue = s.buildings.filter((b) => !b.built).length;
     this.fill(
       'left',
       `
       <div class="tb power" ${tipAttr(tip)}>
         <div class="lab">${ICON.a} 反物質 供給 / 維持 / 余剰</div>
         <div class="gauge"><div class="dem" style="width:${(Math.min(dem, sup) / full) * 100}%"></div>${dem > sup ? `<div class="over" style="left:${(sup / full) * 100}%;width:${((dem - sup) / full) * 100}%"></div>` : ''}</div>
-        <div class="val">${sup.toFixed(1)} / ${dem.toFixed(1)} / <span style="color:${d.surplus > 0 ? 'var(--green)' : 'var(--red)'}">${(sup - dem).toFixed(1)}</span>${queue ? ` <span class="warn">建設待ち ${queue}</span>` : ''}</div>
+        <div class="val">${sup.toFixed(1)} / ${dem.toFixed(1)} / <span style="color:${d.surplus > 0 ? 'var(--green)' : 'var(--red)'}">${(sup - dem).toFixed(1)}</span></div>
         ${d.warnProjected ? `<div class="warn">⚠ 建設中のものが完成すると不足（見込み ${d.projectedDemand.toFixed(1)}）</div>` : ''}
       </div>
       <div class="tb matter${burn ? ' burn' : ''}" ${tipAttr(matter)}>
