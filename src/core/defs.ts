@@ -178,7 +178,7 @@ export const DEFS: Record<BType, BDef> = {
     size: 1,
     build: 0,
     upkeep: 0,
-    desc: '前の世代の工場を1つの関数として使う。定格で反物質を生む。リアクターのドックに接すると、その1台の部品になり、発電も物質の変換もしなくなる。',
+    desc: '前の世代の工場を1つの関数として使う。定格で反物質を生む。リアクターのドックに接すると、その1台の部品になり、発電せず、入出力の口も閉じる。',
     ports: [inW(), outE()],
     color: 0xbfe8ff,
     generates: true,

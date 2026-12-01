@@ -138,6 +138,8 @@ describe('設備の表示', () => {
     expect(text(bs.get('維持費')!.value)).toContain('0.0');
     expect(text(bs.get('維持費')!.lines.join(''))).toContain('リアクターが払う');
     expect(text(bs.get('ドック')!.value)).toContain('再帰的リアクター');
+    expect(text(bs.get('状態')!.value)).toContain('リアクターの部品');
+    expect(text(bs.get('状態')!.lines.join(''))).toContain('閉鎖');
     it.manualStop = true;
     expect(text(stats(s, it.id).get('回る速さ')!.value)).toContain('+0 /秒');
   });

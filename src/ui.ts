@@ -14,7 +14,6 @@ import { canFlip, portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
 import { describeLaw, lawClass, OMEGA, phi } from './core/law';
 import {
-  absPorts,
   type Bottle,
   type Building,
   bestBottleLevel,
@@ -23,11 +22,13 @@ import {
   costOf,
   currentTarget,
   type Derived,
+  type DockSpot,
   type GameState,
   graceMax,
   occupancy,
+  pipeFlow,
+  placedCut,
   plainPhi,
-  portFront,
 } from './core/sim';
 import { available, expireGenTech, obtainable, techLevel, treeOf } from './core/tech';
 import { fmtWait, type Wait } from './core/wait';
@@ -666,7 +667,12 @@ export class UI {
 }
 
 // 設備の配置中に、ポインタのそばに出す操作の説明
-export function placeTipHtml(s: GameState, tool: Extract<Tool, { kind: 'build' }>): string {
+export function placeTipHtml(
+  s: GameState,
+  d: Derived,
+  tool: Extract<Tool, { kind: 'build' }>,
+  spots: DockSpot[],
+): string {
   const size =
     tool.type === 'bottle'
       ? (s.bottles.find((b) => b.id === tool.bottleId)?.size ?? 1)
@@ -677,7 +683,44 @@ export function placeTipHtml(s: GameState, tool: Extract<Tool, { kind: 'build' }
   ];
   if (canFlip(tool.type, size)) keys.push(['V', '反転']);
   keys.push(['右クリック / Esc', '取消']);
-  return keys.map(([k, label]) => `<kbd>${k}</kbd><span>${label}</span>`).join('');
+  return (
+    keys.map(([k, label]) => `<kbd>${k}</kbd><span>${label}</span>`).join('') +
+    dockNotes(s, d, tool.type, spots)
+      .map(([cls, text]) => `<span class="dock ${cls}">${text}</span>`)
+      .join('')
+  );
+}
+
+const CUT_NOTE: [string, string] = ['bad', 'この瓶を通る流れが切れる'];
+
+// 置くとドックがどうなるか
+function dockNotes(s: GameState, d: Derived, type: BType, spots: DockSpot[]): [string, string][] {
+  const hit = spots.find((x) => x.state === 'hit');
+  if (!hit)
+    return spots.length === 0
+      ? []
+      : type === 'bottle'
+        ? [['', '光っているマスに重ねるとドックにつながる']]
+        : spots[0].state === 'blocked'
+          ? [['warn', 'ドックの向かいが塞がっていて、瓶をつなげない']]
+          : [['', 'ドックに瓶がないと素通しになる。光っているマスに瓶を置く']];
+  const cut = placedCut(s, hit);
+  if (type === 'bottle')
+    return [
+      ['hit', `${DEFS[hit.reactor.type].name}のドックにつながる`],
+      ['warn', 'この瓶は部品になる：発電せず、入出力の口が閉じる'],
+      ...(cut ? [CUT_NOTE] : []),
+    ];
+  const bottle = hit.bottle!;
+  const power = d.genPower.get(bottle.id);
+  return [
+    ['hit', `瓶 #${bottle.bottleId} がドックにつながる`],
+    [
+      'warn',
+      `瓶 #${bottle.bottleId} は部品になる：発電${power ? `（${antimatter(power)}）` : ''}が止まり、入出力の口が閉じる`,
+    ],
+    ...(cut ? [CUT_NOTE] : []),
+  ];
 }
 
 export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
@@ -694,21 +737,15 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
         ),
       );
     else {
-      // 同じ網につながる出口の値を流量として出す
-      const net = d.netOf.get(hexKey(cell));
-      let flow: Big | null = null;
-      d.nodeIds.forEach((id, i) => {
-        const b = s.buildings.find((q) => q.id === id);
-        if (!b) return;
-        for (const ap of absPorts(b)) {
-          if (ap.io !== 'out' || ap.kind !== p.kind) continue;
-          if (d.netOf.get(hexKey(portFront(ap))) === net) flow = d.values.outs[i][ap.pi];
-        }
-      });
+      const { flow, cut } = pipeFlow(s, d, cell);
       rows.push(
         row(
           '流れ',
-          flow ? withIcon(p.kind, esc(fmt(flow))) : '<span style="color:var(--dim)">なし</span>',
+          cut
+            ? '<span class="bad">瓶の閉じた口で切れている</span>'
+            : flow
+              ? withIcon(p.kind, esc(fmt(flow)))
+              : '<span style="color:var(--dim)">なし</span>',
         ),
       );
     }
@@ -722,6 +759,7 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
     ({ port }) =>
       port == null ||
       ports[port].kind === 'b' ||
+      d.closed.get(`${b.id}:${port}`) ||
       (d.connected.get(`${b.id}:${port}`) &&
         (ports[port].io === 'out' || ports.every((q) => q.io === 'in'))),
   );

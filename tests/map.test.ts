@@ -12,15 +12,20 @@ import {
   costOf,
   derive,
   docksOf,
+  emptyDock,
   flipBuilding,
+  type GameEvent,
   type GameState,
   linkLoose,
   makeBottle,
   moveBuilding,
   newGame,
+  pipeFlow,
   place,
+  placedCut,
   placePath,
   placePipe,
+  placingDocks,
   promoteBuild,
   remove,
   rotateBuilding,
@@ -409,6 +414,62 @@ describe('wiring', () => {
       expect(docksOf(s).get(r.id)?.live).toBe(false);
     });
 
+    it('closes the ports of a docked bottle', () => {
+      const s = withBottle();
+      s.bottles[0].size = 1;
+      placePath(s, row(1, 1), 'm');
+      const b = place(s, 'bottle', at(2), pose(), 1)!;
+      placePath(s, row(3, 15), 'm');
+      built(s);
+      expect(derive(s).linked).toBe(true);
+      expect(derive(s).closed.size).toBe(0);
+      const pos = at(1, 1); // ドックの向かいが瓶
+      const [spot] = placingDocks(s, 'iterator', pos, pose(), null);
+      expect(spot).toMatchObject({ state: 'hit', bottle: { id: b.id } });
+      expect(placedCut(s, spot)).toBe(true);
+      const r = put(s, 'iterator', pos);
+      expect(derive(s).linked).toBe(true); // 建設中はまだ通す
+      r.progress = r.cost;
+      const events: GameEvent[] = [];
+      step(s, 0.1, events);
+      const d = derive(s);
+      expect(r.built).toBe(true);
+      expect(events.some((e) => e.text.includes('口が閉じた'))).toBe(true);
+      expect(d.linked).toBe(false);
+      expect([...d.closed]).toEqual([
+        [`${b.id}:0`, true],
+        [`${b.id}:1`, true],
+      ]);
+      expect(d.connected.get(`${b.id}:0`)).toBeFalsy();
+      remove(s, r);
+      expect(derive(s).linked).toBe(true); // 外すと元どおり通る
+    });
+
+    it('reports a cut only on pipes joined to a closed port', () => {
+      const s = withBottle();
+      s.bottles[0].size = 1;
+      // 瓶の出口 (4,-1) の前を、特異点から別の設備へ向かうパイプが通る
+      const b = place(s, 'bottle', at(3, -1), pose(), 1)!;
+      put(s, 'iterator', at(2));
+      placePath(
+        s,
+        [...row(1, 1), at(1, -1), at(2, -2), at(3, -2), at(4, -2), at(4, -1), at(4)],
+        'm',
+      );
+      put(s, 'smallx', at(5));
+      placePath(s, [at(4), at(5)], 'm');
+      placePath(s, row(6, 15), 'm');
+      const d = built(s);
+      expect(d.docks.size).toBe(1);
+      expect([...d.closed]).toEqual([
+        [`${b.id}:0`, false],
+        [`${b.id}:1`, false],
+      ]);
+      expect(d.linked).toBe(true);
+      expect(pipeFlow(s, d, at(4, -1))).toMatchObject({ cut: false });
+      expect(pipeFlow(s, d, at(4, -1)).flow).not.toBeNull();
+    });
+
     it('lets one bottle drive only the reactor placed first', () => {
       const s = withBottle();
       const r1 = put(s, 'iterator', at(1, 2));
@@ -432,6 +493,48 @@ describe('wiring', () => {
         built(s);
         expect(docksOf(s).get(r.id)?.live).toBe(true);
       }
+    });
+
+    it('shows where a bottle would dock', () => {
+      const s = withBottle();
+      const spots = (h: Hex | null) =>
+        placingDocks(s, 'bottle', h, pose(4), 1).map((x) => [x.reactor.id, x.state]);
+      expect(spots(null)).toEqual([]);
+      const r = put(s, 'iterator', at(1));
+      expect(emptyDock(s, r)).toMatchObject({ cell: at(2, -1), state: 'open' });
+      expect(spots(null)).toEqual([[r.id, 'open']]); // マップの外を指していても出す
+      expect(spots(at(8))).toEqual([[r.id, 'open']]);
+      expect(spots(at(2, -1))).toEqual([[r.id, 'hit']]);
+      expect(s.buildings).not.toContainEqual(expect.objectContaining({ type: 'bottle' }));
+      bottle(s, at(2, -1));
+      expect(emptyDock(s, r)).toBeNull();
+      expect(spots(at(8))).toEqual([]);
+    });
+
+    it('hides blocked docks from bottles but shows them on reactors', () => {
+      const s = withBottle();
+      const r = put(s, 'iterator', at(1));
+      put(s, 'smallx', at(2, -1));
+      expect(emptyDock(s, r)?.state).toBe('blocked');
+      expect(placingDocks(s, 'bottle', at(8), pose(), 1)).toEqual([]);
+    });
+
+    it('previews the dock of the reactor being placed', () => {
+      const s = withBottle();
+      const spot = (h: Hex, rot = 0) => placingDocks(s, 'iterator', h, pose(rot), null)[0];
+      expect(spot(at(1))).toMatchObject({ cell: at(2, -1), state: 'open' });
+      const b = bottle(s, at(2, -1));
+      expect(spot(at(1))).toMatchObject({ state: 'hit', bottle: { id: b.id } });
+      expect(placingDocks(s, 'smallx', at(1), pose(), null)).toEqual([]);
+    });
+
+    it('does not preview a bottle that another reactor uses', () => {
+      const s = withBottle();
+      const spot = () => placingDocks(s, 'iterator', at(4, -1), pose(3), null)[0];
+      const b = bottle(s, at(2, 1));
+      expect(spot()).toMatchObject({ state: 'hit', bottle: { id: b.id } });
+      put(s, 'iterator', at(1, 2));
+      expect(spot()).toMatchObject({ state: 'blocked', bottle: null });
     });
 
     it('doubles the price for every bottle placed, whichever it is', () => {

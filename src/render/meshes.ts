@@ -8,6 +8,8 @@ import { boundsOf, centroid, HEX_R, rockGeometry, topGeometry } from './island';
 export const AMBER = 0xffb347;
 export const CYAN = 0x3ddcff;
 export const GLASS = 0xbfe8ff;
+// ドックでつながる・つながったリアクターと瓶（物質の琥珀、カウントのシアンと区別する）
+export const DOCKED = 0x6be07a;
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
 export function mat(
@@ -70,6 +72,8 @@ export interface BuildingVisual {
   flicker?: THREE.MeshStandardMaterial;
   // 発光の揺らぎ：base を中心に amp だけ、speed（ラジアン/秒）で揺れる
   pulse?: { base: number; amp: number; speed: number };
+  // 瓶の土台を台座に変える（0=土台、1=台座）
+  setDocked?: (t: number) => void;
 }
 
 // 設備の土台（占めるマスの形）。重心が原点
@@ -95,6 +99,25 @@ function plate(
     p.rotation.y = Math.PI / 6;
     g.add(p);
   }
+  return g;
+}
+
+// ドックにつながった瓶を載せる台座（高さ s * 0.5）
+function pedestal(s: number): THREE.Group {
+  const g = new THREE.Group();
+  const stone = mat(0x3a4252, 0, 0);
+  g.add(
+    cyl(s * 0.5, s * 0.56, s * 0.1, stone, 32),
+    cyl(s * 0.2, s * 0.36, s * 0.32, stone, 32, s * 0.24),
+    cyl(s * 0.42, s * 0.24, s * 0.12, stone, 32, s * 0.44),
+  );
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(s * 0.42, s * 0.03, 8, 40),
+    mat(0x10241a, DOCKED, 1.2),
+  );
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = s * 0.5;
+  g.add(ring);
   return g;
 }
 
@@ -198,7 +221,18 @@ export function buildingVisual(
       break;
     }
     case 'bottle': {
-      g.add(plate(size, mirror, 0.15, mat(0x30383f, 0, 0)));
+      const base = plate(size, mirror, 0.15, mat(0x30383f, 0, 0));
+      const stand = pedestal(s);
+      const upper = new THREE.Group(); // 台座の上に載る部分
+      g.add(base, stand, upper);
+      res.setDocked = (t) => {
+        base.visible = t < 0.99;
+        base.scale.set(1 - 0.5 * t, Math.max(0.01, 1 - t), 1 - 0.5 * t);
+        stand.visible = t > 0.01;
+        stand.scale.y = Math.max(0.01, t);
+        upper.position.y = s * 0.42 * t;
+      };
+      res.setDocked(0);
       const glass = new THREE.Mesh(
         new THREE.SphereGeometry(s * 0.46, 32, 16),
         new THREE.MeshPhysicalMaterial({
@@ -213,13 +247,13 @@ export function buildingVisual(
         }),
       );
       glass.position.y = s * 0.55;
-      g.add(glass);
+      upper.add(glass);
       const cork = cyl(s * 0.1, s * 0.12, 0.16, mat(0x8a6a40, 0, 0), 12, s * 1.02);
-      g.add(cork);
+      upper.add(cork);
       if (mini) {
         mini.position.y = s * 0.5;
         mini.scale.setScalar(s * 0.55);
-        g.add(mini);
+        upper.add(mini);
         res.spin = mini;
         res.spinAxis = 'y';
       }

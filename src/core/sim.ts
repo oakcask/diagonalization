@@ -196,6 +196,7 @@ export interface Derived {
   pipeEnds: Map<string, HexDir[]>;
   routes: Map<string, Hex[]>;
   docks: Map<number, Dock>; // リアクターの id -> ドックの瓶
+  closed: Map<string, boolean>; // ドックに挿した瓶の閉じた口 -> そこで流れが切れているか
 }
 
 export function graceMax(s: GameState): number {
@@ -577,7 +578,89 @@ export function docksOf(s: GameState): Map<number, Dock> {
   return out;
 }
 
-function liveBottles(docks: Map<number, Dock>): Set<number> {
+// ドックの向かいのマスの状態。open=瓶を置ける hit=瓶がつながる blocked=塞がっている
+export interface DockSpot {
+  reactor: Building;
+  port: AbsPort<Building>;
+  cell: Hex; // ドックの向かい
+  state: 'open' | 'hit' | 'blocked';
+  bottle: Building | null; // つながる瓶
+}
+
+function dockSpot(s: GameState, docks: Map<number, Dock>, reactor: Building): DockSpot | null {
+  const port = absPorts(reactor).find((p) => p.kind === 'b');
+  if (!port) return null;
+  const cell = portFront(port);
+  const bottle = docks.get(reactor.id)?.bottle ?? null;
+  const key = hexKey(cell);
+  const taken = s.buildings.some((b) => cellsOf(b).some((h) => hexKey(h) === key));
+  const state = bottle ? 'hit' : taken || !hasCell(s.terrain, cell) ? 'blocked' : 'open';
+  return { reactor, port, cell, state, bottle };
+}
+
+// 設備を置こうとしているときに示すドック。瓶なら空いているドックすべて、リアクターなら自分のドック
+export function placingDocks(
+  s: GameState,
+  type: BType,
+  at: Hex | null,
+  pose: Pose,
+  bottleId: number | null,
+): DockSpot[] {
+  const ghost: Building | null = at && {
+    ...at,
+    ...pose,
+    id: -1,
+    type,
+    size: sizeFor(s, type, bottleId),
+    built: false,
+    progress: 0,
+    cost: 0,
+    upkeep: 0,
+    manualStop: false,
+    autoStop: false,
+    ratio: 0.5,
+    bottleId: type === 'bottle' ? bottleId : null,
+    count: 0,
+    order: s.orderCounter,
+  };
+  const valid = ghost && !canPlace(s, type, ghost, pose, bottleId);
+  if (type !== 'bottle') {
+    if (!ghost || !valid) return [];
+    const after = { ...s, buildings: [...s.buildings, ghost] };
+    const spot = dockSpot(after, docksOf(after), ghost);
+    return spot ? [spot] : [];
+  }
+  const before = docksOf(s);
+  const after = valid ? { ...s, buildings: [...s.buildings, ghost] } : s;
+  const docks = docksOf(after);
+  return s.buildings.flatMap((b) => {
+    const spot = before.has(b.id) ? null : dockSpot(after, docks, b);
+    // ゴーストが重なっていても、先に置いたリアクターに取られるドックは塞がっている扱い
+    return spot && spot.state !== 'blocked' ? [spot] : [];
+  });
+}
+
+// 瓶がドックにつながったら、その瓶を通る流れが切れるか（瓶とリアクターは建設予定でもよい）
+export function placedCut(s: GameState, { reactor, bottle }: DockSpot): boolean {
+  if (!bottle) return false;
+  const buildings = s.buildings
+    .filter((b) => b.id !== reactor.id && b.id !== bottle.id)
+    .concat({ ...reactor, built: true }, { ...bottle, built: true, manualStop: false });
+  // 置くマスにあるパイプは撤去される
+  const pipes = { ...s.pipes };
+  for (const b of [reactor, bottle]) for (const h of cellsOf(b)) delete pipes[hexKey(h)];
+  const { closed } = buildTopology({ ...s, buildings, pipes });
+  return absPorts(bottle).some((p) => closed.get(`${bottle.id}:${p.pi}`));
+}
+
+// 置いてあるリアクターの、空いているドック
+export function emptyDock(s: GameState, b: Building): DockSpot | null {
+  const docks = docksOf(s);
+  return docks.has(b.id) ? null : dockSpot(s, docks, b);
+}
+
+// 挿して使っている瓶（口は閉じている）
+export function liveBottles(docks: Map<number, Dock>): Set<number> {
   return new Set([...docks.values()].filter((k) => k.live).map((k) => k.bottle.id));
 }
 
@@ -662,7 +745,7 @@ export function growthParts(
   return { total, parts };
 }
 
-// 上流（出力がここに流れ込む設備）のうち、素通しになっているもの（停止中、ドックの部品、瓶のないリアクター）
+// 上流（出力がここに流れ込む設備）のうち、素通しになっているもの（停止中、瓶のないリアクター）
 export function stalledUpstream(s: GameState, d: Derived, id: number): Building[] {
   const seen = upstreamOf(d, id);
   return s.buildings.filter((b) => {
@@ -852,6 +935,7 @@ export interface Topology {
   pipeEnds: Map<string, HexDir[]>; // パイプが実際につながっている向き
   routes: Map<string, Hex[]>; // "to:toPort" -> 通るパイプのマス（出口から入口の順）
   docks: Map<number, Dock>;
+  closed: Map<string, boolean>;
 }
 
 // 建設中の設備も配線には含め、素通しとして扱う（opts.builtOnly で除外）
@@ -869,7 +953,20 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
   const edges: GEdge[] = [];
   const connected = new Map<string, boolean>();
   const routes = new Map<string, Hex[]>();
+  const docks = docksOf(s);
+  const docked = liveBottles(docks);
+  // 挿した瓶の口は閉じる
+  const closed = new Map<string, boolean>();
+  for (const b of live)
+    if (docked.has(b.id)) for (const p of absPorts(b)) closed.set(`${b.id}:${p.pi}`, false);
   const connect = (a: AbsPort<Building>, c: AbsPort<Building>, route: Hex[]) => {
+    const ends = [a, c].map((p) => `${p.b.id}:${p.pi}`);
+    if (ends.some((k) => closed.has(k))) {
+      for (const k of ends)
+        if (closed.has(k)) closed.set(k, true);
+        else connected.set(k, true);
+      return;
+    }
     const to = idx.get(c.b.id) as number;
     edges.push({ from: idx.get(a.b.id) as number, fromPort: a.pi, to, toPort: c.pi });
     routes.set(`${to}:${c.pi}`, route);
@@ -895,7 +992,7 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
       const first = hexKey(portFront(out)) === hexKey(net.cells[0]);
       connect(out, into, first ? net.cells : [...net.cells].reverse());
     } else if (net.ports.length < 2)
-      for (const p of net.ports) connected.set(`${p.b.id}:${p.pi}`, true);
+      for (const p of net.ports) if (!docked.has(p.b.id)) connected.set(`${p.b.id}:${p.pi}`, true);
   }
   const netOf = wiring.netOf;
   // 入口に2本入るのを防ぐ（直結とパイプの両方）
@@ -909,14 +1006,11 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
     seen.add(k2);
     dedup.push(e);
   }
-  const docks = docksOf(s);
-  const docked = liveBottles(docks);
   for (const [id, k] of docks)
     if (k.live) {
       const b = live.find((x) => x.id === id) as Building;
       connected.set(`${id}:${absPorts(b).find((p) => p.kind === 'b')?.pi}`, true);
     }
-  // 挿した瓶は、止まった設備と同じく素通し
   const bottleOf = (b: Building): number | null => {
     const k = docks.get(b.id);
     return k ? (k.live ? k.bottle.bottleId : null) : b.bottleId;
@@ -961,7 +1055,26 @@ export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}):
     pipeEnds: wiring.ends,
     routes,
     docks,
+    closed,
   };
+}
+
+// パイプの流れ。flow はつながっている出口の値、cut は瓶の閉じた口につながっているか
+export function pipeFlow(s: GameState, d: Derived, cell: Hex): { flow: Big | null; cut: boolean } {
+  const net = d.netOf.get(hexKey(cell));
+  const kind = s.pipes[hexKey(cell)]?.kind;
+  let flow: Big | null = null;
+  let cut = false;
+  for (const b of s.buildings)
+    for (const p of absPorts(b)) {
+      const front = hexKey(portFront(p));
+      // 口の前を通るだけで、その口につながっていないパイプもある
+      if (p.kind !== kind || d.netOf.get(front) !== net) continue;
+      if (!d.pipeEnds.get(front)?.includes(turn(p.dir, 3))) continue;
+      if (d.closed.has(`${b.id}:${p.pi}`)) cut = true;
+      else if (p.io === 'out') flow = d.values.outs[d.nodeIds.indexOf(b.id)]?.[p.pi] ?? null;
+    }
+  return { flow, cut };
 }
 
 export function lawMap(s: GameState): Map<number, Law> {
@@ -1163,6 +1276,7 @@ export function derive(s: GameState): Derived {
     pipeEnds: topo.pipeEnds,
     routes: topo.routes,
     docks: topo.docks,
+    closed: topo.closed,
   };
 }
 
@@ -1284,8 +1398,21 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
       else b.count += (share / (BALANCE.countPrice * k)) * d.speed;
     }
   }
+  const closedBefore = d.closed;
   d = derive(s);
   d.deficit = deficit;
+  // 建設が終わって瓶がドックにつながると、その瓶を通る流れが切れる
+  const cut = s.buildings.find((b) =>
+    absPorts(b).some(
+      (p) => d.closed.get(`${b.id}:${p.pi}`) && !closedBefore.has(`${b.id}:${p.pi}`),
+    ),
+  );
+  if (cut)
+    events.push({
+      kind: 'warn',
+      text: `瓶 #${cut.bottleId} がドックにつながり、入出力の口が閉じた（流れが切れています）`,
+      t: s.time,
+    });
   // 物質は世界に残す
   s.matter = d.matter;
   // 記録とマイルストーン

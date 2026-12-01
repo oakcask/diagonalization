@@ -12,7 +12,9 @@ import {
   canSubBottle,
   chooseBreakthrough,
   type Derived,
+  type DockSpot,
   derive,
+  emptyDock,
   flipBuilding,
   type GameEvent,
   type GameState,
@@ -24,6 +26,7 @@ import {
   occupancy,
   place,
   placePath,
+  placingDocks,
   promoteBuild,
   promoteResearch,
   queueResearch,
@@ -483,13 +486,22 @@ window.addEventListener('keydown', (e) => {
 });
 
 // マップに出すツールチップ。設備の配置中は操作の説明、パイプ・移動とドラッグ中は出さない
-function mapTip(): MapTip | null {
+function mapTip(spots: DockSpot[]): MapTip | null {
   if (!hover || busy || dragging) return null;
   if (tool.kind === 'build')
-    return s.status === 'play' ? { html: placeTipHtml(s, tool), place: true } : null;
+    return s.status === 'play' ? { html: placeTipHtml(s, d, tool, spots), place: true } : null;
   if (tool.kind === 'select' || tool.kind === 'remove')
     return { html: tooltipHtml(s, d, hover), place: false };
   return null;
+}
+
+// 強調するドック。瓶やリアクターを置こうとしているときと、空のリアクターを選んでいるときに出す
+function dockSpots(): DockSpot[] {
+  if (busy || s.status !== 'play') return [];
+  if (tool.kind === 'build') return placingDocks(s, tool.type, hover, placePose, tool.bottleId);
+  const b = sel();
+  const spot = tool.kind === 'select' && b ? emptyDock(s, b) : null;
+  return spot ? [spot] : [];
 }
 
 // ---- ループ ----
@@ -515,6 +527,8 @@ function loop(now: number) {
     if (selected != null && !sel()) selected = null;
     const hp = selected != null ? ui.hoveredPort() : null;
     view.sync(s, d, selected, hp != null ? `${selected}:${hp}` : null);
+    const spots = dockSpots();
+    view.setDocks(spots);
     // ゴースト
     if (hover && !busy && s.status === 'play') {
       if (tool.kind === 'build')
@@ -543,7 +557,7 @@ function loop(now: number) {
     techPanel.update(s, d);
     buildPanel.update(s, d, selected);
     ui.compass(view.heading);
-    ui.tooltip(mapTip(), mouse.x, mouse.y);
+    ui.tooltip(mapTip(spots), mouse.x, mouse.y);
     if (now - lastSave > 5000 && s.status === 'play') {
       lastSave = now;
       save();
