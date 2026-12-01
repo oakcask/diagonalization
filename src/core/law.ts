@@ -56,7 +56,7 @@ function coordAt(j: number, x: Big): number {
 
 // 物質 m より小さい流量の伸びが、物質に加わる割合。級が近いほど 1 に近い。
 // 普通の数なら足し算そのものなので 1
-export function closeness(m: Big, flow: Big): number {
+function closeness(m: Big, flow: Big): number {
   if (cmp(flow, m) >= 0) return 1;
   const j = lowestCoord(m);
   if (j === 0) return 1;

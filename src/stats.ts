@@ -2,7 +2,7 @@
 import { type Big, cmp, fmt, isPlain, num, pow10, ZERO } from './core/big';
 import { type BType, DEFS, GENS, genRange, MAX_GEN, namedById, type PortDef } from './core/defs';
 import { portsOf } from './core/graph';
-import { closeness, describeLaw, lowestCoord, OMEGA } from './core/law';
+import { describeLaw, lowestCoord, OMEGA } from './core/law';
 import {
   BALANCE,
   type Building,
@@ -706,11 +706,7 @@ export function matterTip(
   if (!d.linked) rows.push(line('特異点から具現化装置までの配線', '途切れている', 'bad'));
   else {
     if (cmp(d.gate, d.matter) < 0)
-      rows.push(
-        line('今の流量', withIcon('m', esc(fmt(d.gate))), 'bad'),
-        row('流量の伸びが物質に加わる割合', fmtPct(closeness(d.matter, d.gate))),
-        note('流量が世界にある量より小さい間は、流量の伸びた分が加わる。級が近いほど多く加わる'),
-      );
+      rows.push(line('今の流量', withIcon('m', esc(fmt(d.gate))), 'bad'));
     rows.push(...growthRows(s, d, j));
   }
   // 速さを決めているもの
