@@ -725,6 +725,18 @@ export function isTurning(nd: GNode): boolean {
   return nd.type === 'iterator' && nd.active && nd.bottleId != null && !nd.rotWired;
 }
 
+// 時間で回るリアクターの回転が、具現化装置の流量を伸ばすか（読み取りの上限などで効かないこともある）。
+// 小さな伸びが丸めで消えないよう、長く回してみる
+export function turningGrows(s: GameState, d: Derived): boolean {
+  if (!d.graph.nodes.some(isTurning)) return false;
+  const turns = iterRate(s) * 3600;
+  const nodes = d.graph.nodes.map((nd) =>
+    isTurning(nd) ? { ...nd, count: nd.count + turns } : nd,
+  );
+  const gate = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evalCtx(s)).gate;
+  return cmp(gate, d.gate) > 0;
+}
+
 // 座標 φ_j での値。j = 0 は値そのもの
 function growthCoord(j: number, x: Big): number | null {
   if (j > 0) return plainPhi(j, x);

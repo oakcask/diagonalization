@@ -1,5 +1,5 @@
 // DOM の HUD：上部バー、建設パレット、詳細、ヒント、通知、ダイアログ
-import { type Big, cmp, fmt, isPlain, mulNum, num, strength, toNumber } from './core/big';
+import { type Big, cmp, fmt, isPlain, num, strength, toNumber } from './core/big';
 import {
   BREAKTHROUGHS,
   type BType,
@@ -12,7 +12,8 @@ import {
 } from './core/defs';
 import { canFlip, portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
-import { describeLaw, lawClass, lowestCoord, OMEGA, phi } from './core/law';
+import { describeLaw, lawClass, lowestCoord, phi } from './core/law';
+import { measurePace, type Pace, PaceMeter, waitFor } from './core/pace';
 import {
   type Bottle,
   type Building,
@@ -28,6 +29,8 @@ import {
   pipeFlow,
   placedCut,
   plainPhi,
+  turningGrows,
+  wellRate,
 } from './core/sim';
 import { available, expireGenTech, obtainable, techLevel, treeOf } from './core/tech';
 import { fmtWait, type Wait } from './core/wait';
@@ -383,25 +386,13 @@ export class UI {
   }
 
   // 物質の増え方。グーゴルまではそのまま毎秒の増分、その先は時間に対してほぼ一定の速さで伸びる座標で測る
-  matterSamples: { t: number; v: Big }[] = [];
-  rate: { j: number; d: number } | null = null; // 今の増え方（座標 φ_j で毎秒 d）
+  meter = new PaceMeter();
+  rate: Pace | null = null; // 今の増え方
   stuck = false; // 増えていない
   rewinding = false; // 減っている
-  matterKey = '';
   growth(s: GameState, d: Derived): { label: string; title: string } {
-    const k = `${s.gen}:${s.bottles.length}`;
-    if (k !== this.matterKey) {
-      this.matterKey = k;
-      this.matterSamples = [];
-    }
-    const sm = this.matterSamples;
-    const last = sm[sm.length - 1];
-    if (!last || s.time - last.t >= 0.5) sm.push({ t: s.time, v: d.matter });
-    else if (s.time < last.t) sm.length = 0;
-    // 増減の向きが変わったら、変わる前の分は捨てる
-    const [x, y, z] = sm.slice(-3);
-    if (z && cmp(z.v, y.v) * cmp(y.v, x.v) < 0) sm.splice(0, sm.length - 2);
-    while (sm.length > 3 && s.time - sm[0].t > 6) sm.shift();
+    this.meter.record(s, d);
+    const sm = this.meter.samples;
     this.rate = null;
     this.stuck = !d.linked;
     const first = sm[0];
@@ -418,11 +409,9 @@ export class UI {
     }
     if (!d.linked)
       return { label: '停止', title: '配線がつながっていないので、具現化装置が止まっています' };
-    const a = sm[0];
-    const b = sm[Math.floor(sm.length / 2)];
-    const c = sm[sm.length - 1];
-    if (!a || c.t - a.t < 2 || b === a || b === c)
-      return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
+    const span = this.meter.span();
+    if (!span) return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
+    const [a, , c] = span;
     this.stuck = cmp(c.v, a.v) <= 0;
     if (this.stuck)
       return {
@@ -431,23 +420,16 @@ export class UI {
       };
     if (cmp(c.v, GOOGOL) < 0) {
       const rate = (toNumber(c.v) - toNumber(a.v)) / (c.t - a.t);
-      this.rate = { j: 0, d: rate };
+      this.rate = { j: 0, d: rate, a: rate };
       return {
         label: rateLabel(0, rate),
         title: `毎秒の増分（値の大きさの目安 ${strength(d.matter)}）`,
       };
     }
-    for (let j = 1; j <= OMEGA; j++) {
-      const ya = plainPhi(j, a.v);
-      const yb = plainPhi(j, b.v);
-      const yc = plainPhi(j, c.v);
-      if (ya === null || yb === null || yc === null) continue;
-      const d1 = (yb - ya) / (b.t - a.t);
-      const d2 = (yc - yb) / (c.t - b.t);
-      // 加速しているなら、もっと上の座標で一定の速さになっている
-      if (j < OMEGA && d2 > d1 * 1.05 + 1e-9) continue;
-      const rate = (yc - ya) / (c.t - a.t);
-      this.rate = { j, d: rate };
+    const clock = s.wellCount / wellRate(s) - (s.time - c.t);
+    this.rate = measurePace(span, clock, turningGrows(s, d));
+    if (this.rate) {
+      const { j, d: rate } = this.rate;
       const cls = lawClass({ kind: 'shift', j, d: rate });
       return {
         label: rateLabel(j, rate),
@@ -524,18 +506,8 @@ export class UI {
     if (nl) nl.scrollTop = top;
   }
 
-  // 今の増え方（座標 φ_j で一定の速さ）のまま target に届くまでの秒数
-  waitFor(cur: Big, target: Big): Big | null {
-    const r = this.rate;
-    if (!r || r.d <= 1e-12) return null;
-    const yt = phi(r.j, target);
-    const yc = phi(r.j, cur);
-    if (isPlain(yt) && isPlain(yc)) return num(Math.max(0, yt.h - yc.h) / r.d);
-    return mulNum(yt, 1 / r.d);
-  }
-
   waitText(cur: Big, target: Big): Wait | null {
-    const w = this.waitFor(cur, target);
+    const w = this.rate && waitFor(this.rate, cur, target);
     return w ? fmtWait(w) : null;
   }
 
