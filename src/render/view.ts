@@ -52,6 +52,7 @@ import {
   portMarker,
 } from './meshes';
 import { chasePhase, layerStart, stageAt, worldPhase } from './phase';
+import { Shatter } from './shatter';
 import { cloudTexture, diskTexture, glowTexture, labelTexture } from './textures';
 import { STAGE_NAMES, WorldView } from './world';
 
@@ -192,6 +193,8 @@ export class GameView {
     roughness: 0.95,
     flatShading: true,
   });
+  private islandTop!: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  private islandGrid!: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   time = 0;
   stageChanged: ((name: string, layer: number, newLayer: boolean) => void) | null = null;
 
@@ -497,16 +500,17 @@ export class GameView {
     const cells = Object.keys(t.cells).map(parseHex);
     this.bounds = boundsOf(cells);
     this.islandG.clear();
-    const top = new THREE.Mesh(
+    this.islandTop = new THREE.Mesh(
       topGeometry(cells),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
     );
-    const grid = new THREE.LineSegments(
+    this.islandGrid = new THREE.LineSegments(
       gridGeometry(cells),
       new THREE.LineBasicMaterial({ color: 0xaa96ff, transparent: true, opacity: 0.2 }),
     );
-    grid.position.y = 0.004;
-    this.islandG.add(new THREE.Mesh(rockGeometry(cells), this.rockMat), top, grid);
+    this.islandGrid.position.y = 0.004;
+    const rock = new THREE.Mesh(rockGeometry(cells), this.rockMat);
+    this.islandG.add(rock, this.islandTop, this.islandGrid);
   }
 
   // ---- 同期 ----
@@ -1357,23 +1361,36 @@ export class GameView {
     });
   }
 
-  playCollapse() {
+  playCollapse(s: GameState) {
     this.collapsed = true;
     this.bang.cancel();
     // 追いつく途中でも、今見えている姿から崩れ始める
     this.worldTarget = Math.min(this.worldTarget, this.worldShown);
     const worldFloor = layerStart(this.worldShown);
     this.zoomTarget = 0.6;
-    const parts = [...this.buildingsG.children, ...this.pipesG.children, ...this.portsG.children];
-    const vel = parts.map(
-      () =>
-        new THREE.Vector3((Math.random() - 0.5) * 3, Math.random() * 2, (Math.random() - 0.5) * 3),
-    );
-    const spin = parts.map(
-      () => new THREE.Vector3(Math.random() * 3, Math.random() * 3, Math.random() * 3),
-    );
-    const rockMat = this.rockMat;
+    const { rockMat } = this;
     const base = this.rockRoot.position.clone();
+    const grid = this.islandGrid.material;
+    const cells = Object.keys(s.terrain.cells).map(parseHex);
+    this.islandG.clear();
+    this.islandG.add(this.islandGrid);
+    const shatter = new Shatter(
+      cells,
+      s.buildings.map(cellsOf),
+      this.islandG,
+      rockMat,
+      this.islandTop.material,
+    );
+    const { buildingsG, pipesG, portsG, linksG } = this;
+    for (const g of [buildingsG, pipesG, portsG, linksG]) shatter.carry([...g.children]);
+    for (const o of [this.ghost, this.docksG, this.selRing, this.portRing, this.hoverBox])
+      o.visible = false;
+    for (const v of this.vis.values()) v.status.visible = false;
+    this.vis.clear();
+    this.flows = [];
+    this.terrain = null;
+    const gate = s.buildings.find((b) => b.type === 'gate');
+    const gateFalls = gate ? shatter.fallTime(gate) : 0;
     this.anims.push({
       t: 0,
       dur: 7,
@@ -1383,17 +1400,14 @@ export class GameView {
         const shake = T < 2 ? 0.25 * (1 - T / 2) : 0;
         this.rockRoot.position.set(
           base.x + (Math.random() - 0.5) * shake,
-          base.y - Math.max(0, T - 1.5) * Math.max(0, T - 1.5) * 1.2,
+          base.y,
           base.z + (Math.random() - 0.5) * shake,
         );
-        if (T > 0.8) {
-          parts.forEach((p, i) => {
-            vel[i].y -= 9.8 * dt;
-            p.position.addScaledVector(vel[i], dt);
-            p.rotation.x += spin[i].x * dt;
-            p.rotation.z += spin[i].z * dt;
-          });
-        }
+        // マスの境目が割れ目として赤く光り、砕け始めると消える
+        grid.color.lerp(new THREE.Color(0xff5a3c), Math.min(1, dt * 4));
+        grid.opacity = T < 1 ? 0.2 + 0.7 * T : Math.max(0, 0.9 - (T - 1) * 3);
+        if (T >= gateFalls) this.gateActive = 0;
+        shatter.update(T, dt);
         rockMat.color.lerp(new THREE.Color(0x0a0608), dt * 0.6);
         this.lights.hemi.intensity = 0.9 * (1 - t * 0.7);
         this.worldTarget = Math.max(worldFloor, this.worldTarget - dt * 1.5); // 世界が風化して崩れていく
