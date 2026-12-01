@@ -38,7 +38,6 @@ function game(): GameState {
 
 function built(s: GameState) {
   for (const b of s.buildings) b.built = true;
-  for (const k in s.pipes) s.pipes[k].built = true;
   return derive(s);
 }
 
@@ -132,8 +131,25 @@ describe('wiring', () => {
     expect(links(s)).toEqual(['well.0>gate.0']);
     const d = derive(s);
     expect(d.routes.get('1:0')?.map(hexKey)).toEqual(row(1, 14).map(hexKey));
-    s.pipes['7,0'].built = false;
+    remove(s, at(7));
     expect(derive(s).linked).toBe(false);
+  });
+
+  it('builds pipes at once, for free, without joining the build queue', () => {
+    const s = game();
+    const b = put(s, 'bigx', at(4, 2));
+    placePath(s, row(0, 15), 'm');
+    expect(derive(s).linked).toBe(true);
+    expect(b.built).toBe(false);
+    remove(s, at(7));
+    expect(s.refundPool).toBe(0);
+    // 設備の建設は、パイプを敷いていないときと同じだけ進む
+    const bare = game();
+    const c = put(bare, 'bigx', at(4, 2));
+    step(s, 0.1);
+    step(bare, 0.1);
+    expect(b.progress).toBeGreaterThan(0);
+    expect(b.progress).toBe(c.progress);
   });
 
   it('keeps parallel pipes apart', () => {

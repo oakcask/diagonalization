@@ -80,11 +80,7 @@ function plug(s: GameState, x: number, bottle: number | undefined) {
 
 // 建て終わるまで待ち、つないだまま少し流す（特異点の累計とマイルストンを育てる）
 function settle(s: GameState, maxT = hooks.buildLimit, flow = 5) {
-  const r = runUntil(
-    s,
-    () => s.buildings.every((b) => b.built) && Object.values(s.pipes).every((p) => p.built),
-    maxT,
-  );
+  const r = runUntil(s, () => s.buildings.every((b) => b.built), maxT);
   const w = runUntil(s, () => false, flow);
   return { d: w.d, t: r.t + w.t };
 }
@@ -176,7 +172,7 @@ export function runUntil(
     for (const e of ev) log?.(e);
     if (process.env.BOTDBG && Math.floor(s.time * 4) % 20 === 0)
       console.log(
-        `t=${s.time.toFixed(0)} gate=${fmt(d.gate)} sup=${d.supply.toFixed(1)} dem=${d.demand.toFixed(1)} grace=${s.graceLeft.toFixed(0)} q=${s.buildings.filter((b) => !b.built).length}+${Object.values(s.pipes).filter((p) => !p.built).length} stop=${s.buildings.filter((b) => b.autoStop).length}`,
+        `t=${s.time.toFixed(0)} gate=${fmt(d.gate)} sup=${d.supply.toFixed(1)} dem=${d.demand.toFixed(1)} grace=${s.graceLeft.toFixed(0)} q=${s.buildings.filter((b) => !b.built).length} stop=${s.buildings.filter((b) => b.autoStop).length}`,
       );
     t += h;
   }

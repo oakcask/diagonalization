@@ -7,10 +7,6 @@ import { type Hex, type HexDir, hexAdd, hexKey, neighbor, turn } from './hex';
 export interface Pipe extends Hex {
   kind: PipeKind;
   ends: HexDir[]; // つなぐと決めた向き（2つまで）
-  built: boolean;
-  progress: number;
-  cost: number;
-  order: number;
 }
 
 export interface AbsPort<B extends BuildingLike = BuildingLike> {
@@ -40,7 +36,6 @@ export function cellsOf(b: Pick<BuildingLike, 'q' | 'r' | 'size' | 'rot'>): Hex[
 export interface Net<B extends BuildingLike> {
   cells: Hex[]; // 端から順に並ぶ
   ports: AbsPort<B>[];
-  built: boolean; // 全部できているか
   bad: boolean; // 出口どうし・入口どうしをつないでいる
 }
 
@@ -146,7 +141,6 @@ export function resolveWiring<B extends BuildingLike>(pipes: Pipes, buildings: B
     nets.push({
       cells: cells.map(({ q, r }) => ({ q, r })),
       ports,
-      built: cells.every((c) => c.built),
       bad: outs > 1 || ports.length - outs > 1,
     });
   }

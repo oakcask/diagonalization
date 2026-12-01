@@ -256,8 +256,7 @@ export class TechPanel {
       if (r) el.style.width = `${(r.progress / r.cost) * 100}%`;
     });
     each('[data-eta]', (el) => {
-      const building =
-        s.buildings.some((b) => !b.built) || Object.values(s.pipes).some((p) => !p.built);
+      const building = s.buildings.some((b) => !b.built);
       const rate = d.surplus * (building ? (s.researchShare ?? 0.5) : 1);
       const rest = q.reduce((a, r) => a + r.cost - r.progress, 0);
       el.textContent = !q.length

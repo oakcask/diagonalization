@@ -118,15 +118,11 @@ export function runGen(s: GameState, blocks: Block[], buy: Buy): GenResult {
       startResearch(st, list.shift() as string);
     }
     // 級の維持費は、建て終わってから払う
-    const building =
-      st.buildings.some((b) => !b.built) || Object.values(st.pipes).some((p) => !p.built);
+    const building = st.buildings.some((b) => !b.built);
     if (phase === 'run' && !building)
       for (const id of [...(st.techStop ?? [])]) setTechStop(st, id, false);
     if (s.targetReached && Number.isNaN(r.target)) r.target = s.genTime;
-    const busy =
-      !!st.research?.length ||
-      st.buildings.some((b) => !b.built) ||
-      Object.values(st.pipes).some((p) => !p.built);
+    const busy = !!st.research?.length || st.buildings.some((b) => !b.built);
     if (!busy && Number.isNaN(r.ready)) idle += dt;
   };
   hooks.need = (st, types) => {

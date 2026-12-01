@@ -98,12 +98,6 @@ const blueprintMat = new THREE.MeshBasicMaterial({
   wireframe: false,
   depthWrite: false,
 });
-const blueprintWire = new THREE.MeshBasicMaterial({
-  color: 0x88ccff,
-  transparent: true,
-  opacity: 0.5,
-  wireframe: true,
-});
 
 const BANG_AT = 3.4; // 昇格の演出で、瓶に栓をしたあと下の世界が弾ける時刻（秒）
 
@@ -573,7 +567,7 @@ export class GameView {
       Object.values(s.pipes)
         .map(
           (p) =>
-            `${hexKey(p)},${p.kind},${p.built ? 1 : 0},${d.badNets.has(hexKey(p)) ? 1 : 0},${d.pipeEnds.get(hexKey(p))?.join('')}`,
+            `${hexKey(p)},${p.kind},${d.badNets.has(hexKey(p)) ? 1 : 0},${d.pipeEnds.get(hexKey(p))?.join('')}`,
         )
         .join(';') +
       '|' +
@@ -715,9 +709,7 @@ export class GameView {
     for (const p of Object.values(s.pipes)) {
       const bad = d.badNets.has(hexKey(p));
       const color = bad ? 0xff2030 : p.kind === 'm' ? AMBER : CYAN;
-      const m = p.built
-        ? mat(0x201810, color, bad ? 1.5 : 0.7, { transparent: true, opacity: 0.85 })
-        : blueprintMat;
+      const m = mat(0x201810, color, bad ? 1.5 : 0.7, { transparent: true, opacity: 0.85 });
       const c = cellCenter(p).setY(0.12);
       const center = new THREE.Mesh(geoC, m);
       center.position.copy(c);
@@ -727,11 +719,6 @@ export class GameView {
         arm.position.copy(c).add(dirVec(dd, 0.25));
         arm.rotation.y = -dd * (Math.PI / 3);
         this.pipesG.add(arm);
-      }
-      if (!p.built) {
-        const w = new THREE.Mesh(geoC, blueprintWire);
-        w.position.copy(c);
-        this.pipesG.add(w);
       }
     }
     this.computeFlows(s, d);

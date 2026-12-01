@@ -226,8 +226,6 @@ export const DEFS: Record<BType, BDef> = {
   },
 };
 
-export const PIPE_BUILD = 1;
-
 export function rotatePort(p: PortDef, rot: number): Hex & { dir: HexDir } {
   return { ...rotateHex(p, rot), dir: turn(p.dir, rot) };
 }
