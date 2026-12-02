@@ -65,6 +65,10 @@ export const GLOSSARY: Record<string, Entry> = {
   },
   millillion: { name: 'ミリリオン', body: `10³⁰⁰³。${ILLION} n = 1000。` },
   micrillion: { name: 'マイクリリオン', body: `10³⁰⁰⁰⁰⁰³。${ILLION} n = 10⁶。` },
+  fukasetsu: {
+    name: '不可説不可説転',
+    body: '華厳経（阿僧祇品）に出てくる数の単位。倶胝（10⁷）から始めて、前の単位の 2 乗を次の単位とする操作をくり返した 123 番目の単位で、10^(7×2¹²²) ≈ 10^(3.7×10³⁷)。仏典に現れる数としては最大級。',
+  },
   muryo: { name: '無量大数', body: '10⁶⁸。日本の命数法で最大の単位（万進）。' },
   skewes: {
     name: 'スキューズ数',
@@ -119,6 +123,7 @@ const PATTERNS: [string, string | null][] = [
   ['センティリオン', 'centillion'],
   ['ミリリオン', 'millillion'],
   ['マイクリリオン', 'micrillion'],
+  ['不可説不可説転', 'fukasetsu'],
   ['無量大数', 'muryo'],
   ['スキューズ数', 'skewes'],
   ['TREE\\(3\\)', 'tree3'],

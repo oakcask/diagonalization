@@ -260,6 +260,12 @@ export const NAMED: Named[] = [
   { id: 'centillion', name: 'センティリオン', value: norm(0, 1, 303), note: '10³⁰³' },
   { id: 'millillion', name: 'ミリリオン', value: norm(0, 1, 3003), note: '10³⁰⁰³' },
   { id: 'micrillion', name: 'マイクリリオン', value: norm(0, 1, 3000003), note: '10³⁰⁰⁰⁰⁰³' },
+  {
+    id: 'fukasetsu',
+    name: '不可説不可説転',
+    value: pow10(pow10(num(Math.log10(7) + 122 * Math.log10(2)))),
+    note: '10^(7×2¹²²)',
+  },
   { id: 'googolplex', name: 'グーゴルプレックス', value: GOOGOLPLEX, note: '10^10^100' },
   { id: 'skewes', name: 'スキューズ数', value: pow10(pow10(pow10(num(34)))), note: '10^10^10^34' },
   {
