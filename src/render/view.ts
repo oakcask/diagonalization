@@ -53,8 +53,8 @@ import {
   portMarker,
 } from './meshes';
 import { chasePhase, layerStart, stageAt, worldPhase } from './phase';
-import { Shatter } from './shatter';
 import { cloudTexture, diskTexture, glowTexture, labelTexture } from './textures';
+import { Vortex } from './vortex';
 import { WorldView } from './world';
 
 const HOLE_Y = 7.8; // 天体の高さ（マップの特異点の真上）
@@ -62,6 +62,7 @@ const HOLE_MIN_Y = 2.5;
 const HOLE_MARGIN = 135; // 画面の上端から天体の中心まで、これだけ空ける（px）
 const HOLE_SCALE = 0.22;
 const HOLE_DIM = 0.38;
+const HOLE_FLOOR = 0.4; // 崩壊で天体が降りてくる高さ（原点の真上）
 const RADIUS = 11; // 岩のおよその半径（まわりの物の配置に使う）
 export const cellCenter = (h: Hex) => {
   const [x, z] = hexToXY(h);
@@ -161,6 +162,8 @@ export class GameView {
   jet = new Jet();
   jetDots: THREE.InstancedMesh;
   holeNear = 1; // 1 で定位置、0 で空の高みに退いている
+  jetPower = 1; // 0 でジェットが止まる
+  holeDrop = 0; // 1 で天体が原点（マップの特異点）まで降りている
   chimney: THREE.Points;
   chimneyState: { p: THREE.Vector3; v: THREE.Vector3; life: number; seed: number; hue: number }[] =
     [];
@@ -1218,10 +1221,14 @@ export class GameView {
     if (d2 && !paused) d2.rotation.x += dt * 0.8;
     const near = this.holeNear * this.holeNear * (3 - 2 * this.holeNear);
     this.holeY += (this.visibleHoleY() - this.holeY) * Math.min(1, dt * 6);
-    this.hole.position.y = this.holeY + (1 - near) * 30;
+    this.hole.position.y = THREE.MathUtils.lerp(
+      this.holeY + (1 - near) * 30,
+      HOLE_FLOOR,
+      this.holeDrop,
+    );
     if (!paused) this.jetTime += dt;
-    this.jet.update(this.jetTime, 0.8 * near ** 3, this.holeY);
-    this.jetDots.visible = near > 0.9;
+    this.jet.update(this.jetTime, 0.8 * near ** 3 * this.jetPower, this.holeY);
+    this.jetDots.visible = near > 0.9 && this.jetPower > 0.9;
     for (let i = 0; i < this.jetDots.count; i++) {
       // 先へ行くほど速く、少し広がりながら落ちる
       const u = (this.jetTime * 0.55 + i / this.jetDots.count) % 1;
@@ -1431,14 +1438,14 @@ export class GameView {
     // 追いつく途中でも、今見えている姿から崩れ始める
     this.worldTarget = Math.min(this.worldTarget, this.worldShown);
     const worldFloor = layerStart(this.worldShown);
-    this.zoomTarget = 0.6;
+    this.zoomTarget = 0.2;
     const { rockMat } = this;
     const base = this.rockRoot.position.clone();
     const grid = this.islandGrid.material;
     const cells = Object.keys(s.terrain.cells).map(parseHex);
     this.islandG.clear();
     this.islandG.add(this.islandGrid);
-    const shatter = new Shatter(
+    const vortex = new Vortex(
       cells,
       s.buildings.map(cellsOf),
       this.islandG,
@@ -1446,7 +1453,7 @@ export class GameView {
       this.islandTop.material,
     );
     const { buildingsG, pipesG, portsG, linksG } = this;
-    for (const g of [buildingsG, pipesG, portsG, linksG]) shatter.carry([...g.children]);
+    for (const g of [buildingsG, pipesG, portsG, linksG]) vortex.carry([...g.children]);
     for (const o of [this.ghost, this.docksG, this.selRing, this.portRing, this.hoverBox])
       o.visible = false;
     for (const v of this.vis.values()) v.status.visible = false;
@@ -1454,26 +1461,44 @@ export class GameView {
     this.flows = [];
     this.terrain = null;
     const gate = s.buildings.find((b) => b.type === 'gate');
-    const gateFalls = gate ? shatter.fallTime(gate) : 0;
+    const gateGoes = gate ? vortex.startTime(gate) : 0;
+    const end = vortex.end;
+    const { hemi, sun } = this.lights;
+    const hemi0 = hemi.intensity;
+    const sun0 = sun.intensity;
+    const exposure0 = this.renderer.toneMappingExposure;
     this.anims.push({
       t: 0,
       dur: 7,
       fn: (t, dt) => {
         const T = t * 7;
-        this.holeNear = Math.max(0, 1 - t * 2);
+        // ジェットが止まり、天体は岩を呑み込みながら原点へ降りてきて、最後は一点に縮んで消える
+        this.jetPower = 1 - THREE.MathUtils.smoothstep(T, 0.3, 1.2);
+        this.holeDrop = THREE.MathUtils.smoothstep(T, 1, end - 0.4);
+        this.hole.scale.setScalar(
+          Math.max(1e-3, HOLE_SCALE * (1 - THREE.MathUtils.smoothstep(T, end - 0.4, end + 0.3))),
+        );
         const shake = T < 2 ? 0.25 * (1 - T / 2) : 0;
         this.rockRoot.position.set(
           base.x + (Math.random() - 0.5) * shake,
           base.y,
           base.z + (Math.random() - 0.5) * shake,
         );
-        // マスの境目が割れ目として赤く光り、砕け始めると消える
+        // マスの境目が割れ目として赤く光り、剥がれ始めると消える
         grid.color.lerp(new THREE.Color(0xff5a3c), Math.min(1, dt * 4));
         grid.opacity = T < 1 ? 0.2 + 0.7 * T : Math.max(0, 0.9 - (T - 1) * 3);
-        if (T >= gateFalls) this.gateActive = 0;
-        shatter.update(T, dt);
-        rockMat.color.lerp(new THREE.Color(0x0a0608), dt * 0.6);
-        this.lights.hemi.intensity = 0.9 * (1 - t * 0.7);
+        if (T >= gateGoes) this.gateActive = 0;
+        vortex.update(
+          T,
+          dt,
+          THREE.MathUtils.lerp(this.holeY, HOLE_FLOOR, this.holeDrop) - this.rockRoot.position.y,
+        );
+        rockMat.color.lerp(new THREE.Color(0x0a0608), dt * 0.25);
+        // 光も特異点に呑まれ、すべてが吸い込まれるころには真っ暗になる
+        const dark = THREE.MathUtils.smoothstep(T, end - 1.8, end + 0.2);
+        hemi.intensity = hemi0 * (1 - dark);
+        sun.intensity = sun0 * (1 - dark);
+        this.renderer.toneMappingExposure = exposure0 * (1 - 0.97 * dark);
         this.worldTarget = Math.max(worldFloor, this.worldTarget - dt * 1.5); // 世界が風化して崩れていく
         this.scene.background = (this.scene.background as THREE.Color)
           .clone()
