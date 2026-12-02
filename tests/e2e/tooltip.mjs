@@ -8,9 +8,9 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 const errs = [];
-page.on('pageerror', (e) => errs.push('pageerror: ' + e.stack));
+page.on('pageerror', (e) => errs.push(`pageerror: ${e.stack}`));
 await page.goto(url);
-await page.waitForFunction(() => window.game && window.game.s);
+await page.waitForFunction(() => window.game?.s);
 await page.evaluate(strip);
 await page.evaluate(() => {
   const g = window.game;
@@ -34,7 +34,7 @@ for (const [name, c] of [
   });
   console.log(
     name,
-    await page.evaluate(() => document.getElementById('tooltip').innerText.replace(/\n/g, ' | ')),
+    await page.evaluate(() => document.getElementById('tooltip').textContent.replace(/\n/g, ' | ')),
   );
 }
 console.log(errs.join('\n') || 'no errors');

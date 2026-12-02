@@ -7,7 +7,7 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 const errs = [];
-page.on('pageerror', (e) => errs.push('pageerror: ' + e.stack));
+page.on('pageerror', (e) => errs.push(`pageerror: ${e.stack}`));
 page.on('console', (m) => {
   if (m.type() === 'error') errs.push(m.text());
 });

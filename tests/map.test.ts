@@ -37,6 +37,7 @@ import {
 } from '../src/core/sim';
 import { hasCell, rimOf } from '../src/core/terrain';
 import { DEFAULT_TREE } from '../src/core/trees';
+import { requireValue } from '../src/required';
 import { fixLayout } from './bot';
 
 const at = (q: number, r = 0): Hex => ({ q, r });
@@ -609,7 +610,7 @@ describe('wiring', () => {
       const s = withBottle();
       s.bottles[0].size = 1;
       placePath(s, row(1, 1), 'm');
-      const b = place(s, 'bottle', at(2), pose(), 1)!;
+      const b = requireValue(place(s, 'bottle', at(2), pose(), 1));
       placePath(s, row(3, 15), 'm');
       built(s);
       expect(derive(s).linked).toBe(true);
@@ -640,7 +641,7 @@ describe('wiring', () => {
       const s = withBottle();
       s.bottles[0].size = 1;
       // 瓶の出口 (4,-1) の前を、特異点から別の設備へ向かうパイプが通る
-      const b = place(s, 'bottle', at(3, -1), pose(), 1)!;
+      const b = requireValue(place(s, 'bottle', at(3, -1), pose(), 1));
       put(s, 'iterator', at(2));
       placePath(
         s,

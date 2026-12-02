@@ -62,7 +62,7 @@ const tip = async (name) => {
       if (t.classList.contains('hidden')) return '(hidden)';
       const r = t.getBoundingClientRect();
       if (r.top < 0 || r.bottom > innerHeight) throw new Error('tooltip is off screen');
-      return t.innerText.replace(/\n+/g, ' | ');
+      return t.textContent.replace(/\n+/g, ' | ');
     }),
   );
 };

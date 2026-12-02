@@ -9,9 +9,9 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 const errs = [];
-page.on('pageerror', (e) => errs.push('pageerror: ' + e.stack));
+page.on('pageerror', (e) => errs.push(`pageerror: ${e.stack}`));
 await page.goto(url);
-await page.waitForFunction(() => window.game && window.game.s);
+await page.waitForFunction(() => window.game?.s);
 await page.evaluate(strip);
 await page.evaluate(() => {
   const g = window.game;
@@ -32,12 +32,12 @@ for (const [name, c] of [
   console.log(
     'tip',
     name,
-    await page.evaluate(() => document.getElementById('tooltip').innerText.replace(/\n/g, ' | ')),
+    await page.evaluate(() => document.getElementById('tooltip').textContent.replace(/\n/g, ' | ')),
   );
   await page.mouse.click(p.x, p.y);
   await page.waitForTimeout(300);
   const rows = await page.$$eval('#inspector [data-port]', (els) =>
-    els.map((e) => e.innerText.replace(/\s+/g, ' ')),
+    els.map((e) => e.textContent.replace(/\s+/g, ' ')),
   );
   console.log('insp', name, rows.join(' | '));
   for (let i = 0; i < rows.length; i++) {
@@ -48,7 +48,7 @@ for (const [name, c] of [
     await page.mouse.move(r.x, r.y);
     await page.waitForTimeout(300);
     const st = await page.evaluate(
-      ([x, y, i]) => {
+      ([x, y, _i]) => {
         const s = window.game.s;
         const b = s.buildings.find((q) => q.q === x && q.r === y);
         const v = window.game.view.vis.get(b.id);

@@ -11,7 +11,7 @@ const errs = [];
 page.on('console', (m) => {
   if (m.type() === 'error') errs.push(m.text());
 });
-page.on('pageerror', (e) => errs.push('pageerror: ' + e.stack));
+page.on('pageerror', (e) => errs.push(`pageerror: ${e.stack}`));
 await page.goto(url);
 await page.waitForTimeout(1500);
 // 特異点から東へ、大型設備を置いて先をパイプでつなぐ（2 は大型の倍積エンジン）

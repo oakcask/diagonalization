@@ -148,7 +148,7 @@ export function applyLifted(law: Law, x: Big, m: Big): Big {
 
 function plainVal(a: Big): number | null {
   if (!isPlain(a)) return null;
-  if (!isFinite(a.h)) return null;
+  if (!Number.isFinite(a.h)) return null;
   return a.h;
 }
 

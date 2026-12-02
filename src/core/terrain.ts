@@ -1,3 +1,4 @@
+import { requireValue } from '../required';
 // 地形の生成。シードと世代だけで決まる。特異点は原点に固定する
 import { type Hex, hexDisc, hexDist, hexKey, hexToXY, neighbors, parseHex } from './hex';
 import { hashSeed, rng } from './rng';
@@ -162,7 +163,7 @@ function grow(area: number, score: (h: Hex) => number): Map<string, Hex> {
         best = k;
         bv = f.v;
       }
-    const h = frontier.get(best)!.h;
+    const h = requireValue(frontier.get(best)).h;
     frontier.delete(best);
     cells.set(best, h);
     expand(h);
@@ -190,7 +191,7 @@ export function rimOf(t: Pick<Terrain, 'cells'>): Hex[] {
   const stack = [start];
   const rim = new Map<string, Hex>();
   while (stack.length) {
-    for (const n of neighbors(stack.pop()!)) {
+    for (const n of neighbors(requireValue(stack.pop()))) {
       const k = hexKey(n);
       if (k in t.cells) rim.set(k, n);
       else if (!seen.has(k) && hexDist(n, { q: 0, r: 0 }) <= bound) {
@@ -207,7 +208,7 @@ export function walkDist(t: Pick<Terrain, 'cells'>): Map<string, number> {
   const out = new Map([['0,0', 0]]);
   const queue: Hex[] = [{ q: 0, r: 0 }];
   for (let i = 0; i < queue.length; i++) {
-    const d = out.get(hexKey(queue[i]))!;
+    const d = requireValue(out.get(hexKey(queue[i])));
     for (const n of neighbors(queue[i])) {
       const k = hexKey(n);
       if (!(k in t.cells) || out.has(k)) continue;
@@ -236,8 +237,8 @@ export function makeTerrain(seed: number, gen: number): Terrain {
   // 具現化装置は、いちばん遠い縁のあたりから1つ選ぶ
   const dist = walkDist({ cells });
   const rim = rimOf({ cells });
-  const far = Math.max(...rim.map((h) => dist.get(hexKey(h))!));
-  const ends = rim.filter((h) => dist.get(hexKey(h))! >= far - 1);
+  const far = Math.max(...rim.map((h) => requireValue(dist.get(hexKey(h)))));
+  const ends = rim.filter((h) => requireValue(dist.get(hexKey(h))) >= far - 1);
   const pick = rng(hashSeed(seed, gen, 'gate'));
   return { shape, cells, gate: ends[Math.floor(pick() * ends.length)] };
 }
