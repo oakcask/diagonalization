@@ -170,10 +170,6 @@ export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
         o[1] = x;
         o[2] = digits(x, ctx.readLimit);
         break;
-      case 'fullcopy':
-        o[1] = x;
-        o[2] = x;
-        break;
       default:
         break;
     }

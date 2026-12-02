@@ -96,7 +96,6 @@ export const PALETTE_ORDER: BType[] = [
   'accel',
   'diag',
   'digitcopy',
-  'fullcopy',
 ];
 
 export interface Progress {

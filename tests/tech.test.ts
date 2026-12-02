@@ -76,9 +76,7 @@ describe('テクノロジーツリー', () => {
     expect(s.pendingChoice).toBeNull();
     for (let i = 0; i < 400; i++) step(s, 0.25);
     const types = Object.values(UNLOCKS_BY_ASC).flat();
-    for (const type of [...types, 'digitcopy', 'fullcopy'] as const)
-      expect(s.unlocked).not.toContain(type);
-    expect(queueResearch(s, 'unlock-fullcopy')).toBe(false); // 階数的複製器が先
+    for (const type of [...types, 'digitcopy'] as const) expect(s.unlocked).not.toContain(type);
     expect(queueResearch(s, 'unlock-iterator')).toBe(false); // 封印宇宙が先
     expect(obtainable(s, 'diag')).toBe(true);
     expect(obtainable(newGame(1, DEFAULT_TREE), 'diag')).toBe(false);
@@ -86,11 +84,8 @@ describe('テクノロジーツリー', () => {
     for (let i = 0; i < 4000; i++) step(s, 0.25);
     for (const type of [...types.filter((t) => t !== 'bottle'), 'digitcopy'])
       expect(queueResearch(s, `unlock-${type}`), type).toBe(true);
-    for (let i = 0; i < 8000; i++) step(s, 0.25); // 供給 34/秒で待つ
-    expect(queueResearch(s, 'unlock-fullcopy')).toBe(true);
-    for (let i = 0; i < 4000; i++) step(s, 0.25);
-    for (const type of [...types, 'digitcopy', 'fullcopy'] as const)
-      expect(s.unlocked).toContain(type);
+    for (let i = 0; i < 12000; i++) step(s, 0.25); // 供給 34/秒で待つ
+    for (const type of [...types, 'digitcopy'] as const) expect(s.unlocked).toContain(type);
   });
   it('施設はアセンションで失い、研究し直す。詰め直しでは失わない', () => {
     const s = newGame(1, DEFAULT_TREE);
