@@ -44,6 +44,42 @@ const SUN_ANGLE = -1.05; // 銀河の中での太陽系の向き。黄道面の�
 const GALAXY_SPEED = 0.08;
 const GALAXY_OUT = 3.2; // 銀河が1つの粒になるまでの引き具合（対数）
 
+// 銀河の腕。phase は太陽系の腕からの角度、wind は巻きの強さの比、from〜to は中心からの比、width は腕の太さ（半径に対する比）
+type ArmSpec = {
+  phase: number;
+  wind: number;
+  from: number;
+  to: number;
+  n: number;
+  width: number;
+  bright: number;
+};
+const GALAXY_DISK = 5000; // 腕のあいだの星の数
+const GALAXY_CLUMP = 0.2; // 腕の星のうち、塊に集まる割合
+const GALAXY_WOBBLE = 0.2; // 腕のうねり（ラジアン）
+const BULGE_N = 1400;
+const BULGE_R = 3.8;
+
+// 短い腕のかけらがたくさん並ぶ羊毛状の渦巻。先頭が太陽系のある腕
+function galaxyArms(): ArmSpec[] {
+  const arms: ArmSpec[] = [
+    { phase: 0, wind: 1, from: 0.2, to: 0.85, n: 1800, width: 0.042, bright: 1 },
+  ];
+  for (let i = 0; i < 16; i++) {
+    const from = 0.12 + rnd() * 0.65;
+    arms.push({
+      phase: rnd() * Math.PI * 2,
+      wind: 0.75 + rnd() * 0.5,
+      from,
+      to: from + 0.12 + rnd() * 0.22,
+      n: 260 + Math.floor(rnd() * 260),
+      width: 0.027 + rnd() * 0.015,
+      bright: 0.6 + rnd() * 0.4,
+    });
+  }
+  return arms;
+}
+
 // 宇宙の網目。全景で見える広がりを覆う
 const WEB = { n: 80000, radius: 108, half: 12, cell: 25 };
 const WEB_SIZE = 0.9;
@@ -69,12 +105,13 @@ function animatePoints(
   uniforms: Record<string, THREE.IUniform>,
   head: string,
   body: string,
+  size = 'size',
 ) {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = `${head}\nvarying float vGrow;\n${sh.vertexShader}`
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${body}`)
-      .replace('gl_PointSize = size;', 'gl_PointSize = size * (0.4 + 0.6 * vGrow);');
+      .replace('gl_PointSize = size;', `gl_PointSize = ${size} * (0.4 + 0.6 * vGrow);`);
     sh.fragmentShader = `varying float vGrow;\n${sh.fragmentShader}`.replace(
       '#include <color_fragment>',
       '#include <color_fragment>\nif (vGrow < 0.004) discard;\ndiffuseColor.a *= vGrow;',
@@ -470,6 +507,7 @@ export class WorldView {
 
   private makeGalaxy(): THREE.Group {
     seedA = 99;
+    const galaxy = galaxyArms();
     const group = new THREE.Group();
     const points = (n: number, size: number, f: (i: number, c: THREE.Color) => THREE.Vector3) => {
       const pos = new Float32Array(n * 3);
@@ -496,40 +534,110 @@ export class WorldView {
       group.add(p);
       return { g, m };
     };
+    const gauss = () => (rnd() + rnd() + rnd() + rnd() - 2) * 1.732; // 標準偏差 1
 
-    // 腕。position は (中心からの比, 厚みの方向, 腕の中での角度のずれ)
-    const n = 9000;
-    const arm = new Float32Array(n * 2); // 腕の番号、現れる順の乱れ
-    const arms = points(n, 0.9, (i, c) => {
-      arm.set([i % 3, rnd()], i * 2);
-      const t = 0.05 + 0.95 * rnd() ** 0.8;
-      c.setHSL(0.6 + rnd() * 0.15, 0.5, 0.55 + rnd() * 0.35);
-      const off = rnd() + rnd() + rnd() - 1.5; // 腕の芯ほど濃い
-      return new THREE.Vector3(t, (rnd() - 0.5) * (3 - t * 2), off * (0.45 + (1 - t) * 0.35));
+    // 腕と円盤の星を1つずつ作る。position は (中心からの比, 厚みの方向, 腕の中での角度のずれ)
+    type Star = { t: number; y: number; off: number; own: number; arm: ArmSpec | null; sz: number };
+    const stars: Star[] = [];
+    const c0 = new THREE.Color();
+    const colors: number[] = [];
+    galaxy.forEach((a, k) => {
+      const own = k === 0 ? 1 : 0;
+      // 星の生まれる塊。腕にそって点々と並ぶ
+      const clumps = Array.from({ length: Math.max(3, Math.round(a.n / 200)) }, () => ({
+        t: a.from + (a.to - a.from) * rnd(),
+        off: gauss() * 0.6,
+      }));
+      for (let i = 0; i < a.n; i++) {
+        const inClump = rnd() < GALAXY_CLUMP;
+        let t: number;
+        let off: number;
+        if (inClump) {
+          const cl = clumps[Math.floor(rnd() * clumps.length)];
+          t = cl.t + gauss() * 0.01;
+          off = cl.off + gauss() * 0.3;
+        } else {
+          t = a.from + (a.to - a.from) * rnd() ** 0.9;
+          off = gauss();
+          if (off < 0) off *= 0.6; // 腕の内側の縁はくっきり、外側はぼんやり
+        }
+        t = Math.max(0.04, t);
+        // 腕の太さは中心からの距離によらずほぼ同じにする
+        off *= (a.width / Math.max(t, 0.1)) * (1 + 0.35 * Math.sin(t * 23 + k * 2));
+        // 腕の端は薄れる
+        const taper = Math.max(0, Math.min(1, (t - a.from) / 0.08, (a.to - t) / 0.15)) * a.bright;
+        if (inClump) {
+          if (rnd() < 0.5) c0.setHSL(0.93 + rnd() * 0.04, 0.7, 0.45 + rnd() * 0.1);
+          else c0.setHSL(0.58 + rnd() * 0.04, 0.75, 0.55 + rnd() * 0.15);
+        } else if (rnd() > (t - 0.08) / 0.3) {
+          c0.setHSL(0.08 + rnd() * 0.05, 0.6, 0.5 + rnd() * 0.25); // 内側は年老いた星で黄色い
+        } else {
+          c0.setHSL(0.57 + rnd() * 0.08, 0.5, 0.5 + rnd() * 0.35);
+        }
+        c0.multiplyScalar(0.25 + 0.75 * taper);
+        colors.push(c0.r, c0.g, c0.b);
+        stars.push({
+          t,
+          y: gauss() * (inClump ? 0.3 : 0.55 - 0.3 * t),
+          off,
+          own,
+          arm: a,
+          sz: inClump ? 0.7 + rnd() * 0.5 : 0.5 + rnd() ** 6 * 1.6,
+        });
+      }
     });
-    arms.g.setAttribute('arm', new THREE.BufferAttribute(arm, 2));
+    // 腕のあいだにも広がる、指数関数的に薄れる円盤
+    for (let i = 0; i < GALAXY_DISK; i++) {
+      let t = 2;
+      while (t > 1.15) t = 0.05 - Math.log(1 - rnd()) * 0.3;
+      c0.setHSL(0.08 + rnd() * 0.06, 0.35, 0.22 + rnd() * 0.22);
+      colors.push(c0.r, c0.g, c0.b);
+      stars.push({
+        t,
+        y: gauss() * 0.5,
+        off: (rnd() * 2 - 1) * Math.PI,
+        own: 0,
+        arm: null,
+        sz: 0.45 + rnd() * 0.3,
+      });
+    }
+    const n = stars.length;
+    const arm = new Float32Array(n * 4); // 太陽系の腕か、現れる順の乱れ、腕の向き、巻きの強さ
+    const sz = new Float32Array(n);
+    const arms = points(n, 0.9, (i, c) => {
+      const s = stars[i];
+      arm.set([s.own, rnd(), s.arm?.phase ?? 0, s.arm?.wind ?? 1], i * 4);
+      sz[i] = s.sz;
+      c.setRGB(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]);
+      return new THREE.Vector3(s.t, s.y, s.off);
+    });
+    arms.g.setAttribute('arm', new THREE.BufferAttribute(arm, 4));
+    arms.g.setAttribute('sz', new THREE.BufferAttribute(sz, 1));
     this.galaxyMat = arms.m;
     animatePoints(
       arms.m,
       'galaxy',
       { uGrow: this.galaxyGrow, uWind: this.galaxyWind },
-      'attribute vec2 arm; uniform float uGrow; uniform float uWind;',
-      // 太陽系のある腕は太陽系から両側へ伸び、中心に届くと、残りの腕が中心から外へ伸びる
-      `float own = 1.0 - step(0.5, arm.x);
+      'attribute vec4 arm; attribute float sz; uniform float uGrow; uniform float uWind;',
+      // 太陽系のある腕は太陽系から両側へ伸び、中心に届くと、残りの腕が中心から外へ伸びる。
+      // 腕はところどころでうねる（太陽系のところではうねらない）
+      `float own = arm.x;
       float from = own * ${SUN_T.toFixed(3)};
       float wait = mix(0.36 + 0.2 * position.x, 0.5 * abs(position.x - from), own) + 0.14 * arm.y;
       vGrow = smoothstep(wait, wait + 0.3, uGrow);
       float t = mix(from, position.x, vGrow);
-      float ang = ${SUN_ANGLE.toFixed(3)} + arm.x * 2.0943951
-        - (t - ${SUN_T.toFixed(3)}) * 5.0 * uWind + position.z * (0.25 + 0.75 * vGrow);
+      float ang = ${SUN_ANGLE.toFixed(3)} + arm.z
+        - (t - ${SUN_T.toFixed(3)}) * 5.0 * uWind * arm.w
+        + ${GALAXY_WOBBLE.toFixed(3)} * uWind * sin((t - ${SUN_T.toFixed(3)}) * 9.0 + arm.z * 3.0)
+        + position.z * (0.25 + 0.75 * vGrow);
       transformed = vec3(cos(ang) * t * ${GALAXY_R.toFixed(1)}, position.y, sin(ang) * t * ${GALAXY_R.toFixed(1)});`,
+      'size * sz',
     );
 
     // バルジ
-    const gauss = () => rnd() + rnd() + rnd() + rnd() - 2;
-    this.bulgeMat = points(1600, 0.9, (_, c) => {
+    this.bulgeMat = points(BULGE_N, 0.9, (_, c) => {
       c.setHSL(0.08 + rnd() * 0.06, 0.8, 0.5 + rnd() * 0.25);
-      return new THREE.Vector3(gauss() * 6.5, gauss() * 4, gauss() * 6.5);
+      return new THREE.Vector3(gauss() * BULGE_R, gauss() * BULGE_R * 0.65, gauss() * BULGE_R);
     }).m;
     const light = (color: number, w: number, h: number) => {
       const m = new THREE.SpriteMaterial({
@@ -545,7 +653,7 @@ export class WorldView {
       group.add(sprite);
       return sprite;
     };
-    this.haloMat = light(0xffb870, 26, 16).material;
+    this.haloMat = light(0xffb870, 24, 15).material;
     this.core = light(0xffe2b0, 9, 6.5);
     return group;
   }
