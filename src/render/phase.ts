@@ -1,15 +1,16 @@
-// 下の世界の進み具合（pf）。連続値で、12 で宇宙が1つ育ちきり、次の層へ移る。
+// 下の世界の進み具合（pf）。連続値で、16 で宇宙が1つ育ちきり、次の層へ移る。
 import type { Big } from '../core/big';
 import { mindex } from '../core/sim';
 
-const STAGES = 12; // 1つの層の段階の数
+const STAGES = 16; // 1つの層の段階の数（STAGE_NAMES の数）
+const SPAN = 8; // 1つの層が育ちきるまでの、物質の名前つきの桁（mindex）の幅
 
 // 表示の追いつき方。近づくと減速する
 const RISE = 0.5; // 育つ速さの上限（段階 / 秒）：1段階に2秒ほどかけて見せる
 const GAIN = 1.2;
 
 export function worldPhase(v: Big): number {
-  return Math.max(0, (mindex(v) + 1) * 1.5);
+  return Math.max(0, ((mindex(v) + 1) * STAGES) / SPAN);
 }
 
 export function stageAt(pf: number): { layer: number; stage: number; s: number; local: number } {

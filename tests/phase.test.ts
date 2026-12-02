@@ -28,7 +28,7 @@ describe('下の世界の表示の追いつき', () => {
   });
 
   it('層の境目で次の層の始まりに移る', () => {
-    expect(stageAt(11.9)).toMatchObject({ layer: 0, stage: 11 });
-    expect(stageAt(12)).toMatchObject({ layer: 1, stage: 0, local: 0 });
+    expect(stageAt(15.9)).toMatchObject({ layer: 0, stage: 15 });
+    expect(stageAt(16)).toMatchObject({ layer: 1, stage: 0, local: 0 });
   });
 });
