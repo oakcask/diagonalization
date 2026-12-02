@@ -27,11 +27,7 @@ const STAGE_LINES: readonly (readonly string[])[] = [
     'ひと粒にとっては小さな一歩だが、下の世界にとっては偉大な飛躍だ',
     '我思う、ゆえに我あり。粒子はまだ何も思っていない',
   ],
-  [
-    '塵も積もれば山となる',
-    '世界で塵が舞いはじめた',
-    '塵が舞う。塵にすぎない、とは言わせない',
-  ],
+  ['塵も積もれば山となる', '世界で塵が舞いはじめた', '塵が舞う。塵にすぎない、とは言わせない'],
   [
     '雨降って地固まる。物質が降って、大地が固まった',
     '大地ができた。ここをキャンプ地とする',
@@ -286,7 +282,7 @@ export class LogPanel {
   private row(e: LogEntry, fresh: boolean) {
     const r = document.createElement('div');
     r.className = `log-row log-${e.kind}${fresh ? ' fresh' : ''}`;
-    r.innerHTML = `<span class="t">${fmtTime(e.t)}</span><span class="x">${esc(e.text)}</span>`;
+    r.innerHTML = `<span class="log-time">${fmtTime(e.t)}</span><span class="x">${esc(e.text)}</span>`;
     return r;
   }
 }

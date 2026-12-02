@@ -1,5 +1,7 @@
+import { requireValue } from './required';
+
 // ロード画面。index.html に最初から出ていて、準備が済んだら消す
-const el = document.getElementById('loading')!;
+const el = requireValue(document.getElementById('loading'));
 
 // ここまでの DOM の変更が画面に出るのを待つ
 const painted = () =>
@@ -9,7 +11,7 @@ const painted = () =>
 
 // 時間のかかる準備をする。メインスレッドを止めても、先に label が見えているようにする
 export async function prepare<T>(label: string, work: () => T | Promise<T>): Promise<T> {
-  const text = el.querySelector('.label')!;
+  const text = requireValue(el.querySelector('.label'));
   text.textContent = label;
   await painted();
   try {

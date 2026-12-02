@@ -8,9 +8,9 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 const errs = [];
-page.on('pageerror', (e) => errs.push('pageerror: ' + e.stack));
+page.on('pageerror', (e) => errs.push(`pageerror: ${e.stack}`));
 await page.goto(url);
-await page.waitForFunction(() => window.game && window.game.s);
+await page.waitForFunction(() => window.game?.s);
 await page.waitForTimeout(1000);
 const tip = () =>
   page.evaluate(() => {
@@ -18,8 +18,8 @@ const tip = () =>
     if (t.classList.contains('hidden')) return '(hidden)';
     const r = t.getBoundingClientRect();
     if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight)
-      throw new Error('tooltip is off screen: ' + t.innerText);
-    return t.innerText.replace(/\n+/g, ' | ');
+      throw new Error(`tooltip is off screen: ${t.textContent}`);
+    return t.textContent.replace(/\n+/g, ' | ');
   });
 const targets = {
   power: '.tb.power',

@@ -42,7 +42,7 @@ check('連打で6つ並ぶ', (await page.evaluate(() => window.game.s.research.l
 check('ボタンが動かない', now.y === at.y);
 // 値段の内訳。ボタンを隠さない
 await page.waitForTimeout(400);
-const tip = await page.locator('#tooltip').innerText();
+const tip = await page.locator('#tooltip').textContent();
 check('値段の内訳', /先にキューにある × 6/.test(tip) && /次の段/.test(tip));
 const tipBox = await page.locator('#tooltip').boundingBox();
 check(

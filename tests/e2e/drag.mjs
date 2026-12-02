@@ -9,9 +9,9 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 const errs = [];
-page.on('pageerror', (e) => errs.push('pageerror: ' + e.stack));
+page.on('pageerror', (e) => errs.push(`pageerror: ${e.stack}`));
 await page.goto(url);
-await page.waitForFunction(() => window.game && window.game.s);
+await page.waitForFunction(() => window.game?.s);
 await page.evaluate(strip);
 await page.waitForTimeout(800);
 const screen = (q, r) => page.evaluate(([q, r]) => window.game.screen(q, r), [q, r]);

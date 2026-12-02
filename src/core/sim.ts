@@ -1,3 +1,4 @@
+import { requireValue } from '../required';
 // ゲーム状態とシミュレーション。描画から独立していて、テストやボットからも動かせる。
 import {
   type Big,
@@ -1184,7 +1185,7 @@ export function canResearch(s: GameState, id: string): boolean {
 export function startResearch(s: GameState, id: string): boolean {
   if (!canResearch(s, id)) return false;
   s.research ??= [];
-  s.research.push({ id, cost: researchCost(s, nodeById(s, id)!), progress: 0 });
+  s.research.push({ id, cost: researchCost(s, requireValue(nodeById(s, id))), progress: 0 });
   return true;
 }
 
@@ -1204,7 +1205,7 @@ export function queueResearch(s: GameState, id: string): boolean {
   if (!canQueueResearch(s, id)) return false;
   s.research ??= [];
   const ahead = s.research.filter((r) => r.id === id).length;
-  s.research.push({ id, cost: researchCost(s, nodeById(s, id)!, ahead), progress: 0 });
+  s.research.push({ id, cost: researchCost(s, requireValue(nodeById(s, id)), ahead), progress: 0 });
   return true;
 }
 
@@ -1214,7 +1215,7 @@ export function cancelResearch(s: GameState, index: number) {
   q.splice(index, 1);
   q.forEach((r, i) => {
     const ahead = q.slice(0, i).filter((o) => o.id === r.id).length;
-    r.cost = researchCost(s, nodeById(s, r.id)!, ahead);
+    r.cost = researchCost(s, requireValue(nodeById(s, r.id)), ahead);
   });
 }
 
@@ -1226,7 +1227,7 @@ export function canPromoteResearch(s: GameState, index: number): boolean {
 
 export function promoteResearch(s: GameState, index: number): boolean {
   if (!canPromoteResearch(s, index)) return false;
-  const q = s.research!;
+  const q = requireValue(s.research);
   const id = q[index].id;
   const moved = q.filter((r, i) => i <= index && r.id === id);
   s.research = [...moved, ...q.filter((r) => !moved.includes(r))];
@@ -1258,7 +1259,7 @@ function advanceResearch(s: GameState, budget: number, events: GameEvent[]): num
     budget -= use;
     if (r.progress < r.cost - 1e-9) break;
     q.shift();
-    const n = nodeById(s, r.id)!;
+    const n = requireValue(nodeById(s, r.id));
     gainTech(s, n);
     // 何段も取れるものは、取った段も添える（研究パネルの Lv 表示と同じ条件）
     const lv = n.max === 1 ? '' : ` Lv${techLevel(s, n.id)}`;
@@ -1273,7 +1274,7 @@ function wellLinked(g: Graph): boolean {
   const seen = new Set([from]);
   const stack = [from];
   while (stack.length) {
-    const v = stack.pop()!;
+    const v = requireValue(stack.pop());
     if (g.nodes[v].type === 'gate') return true;
     for (const e of g.edges)
       if (e.from === v && !seen.has(e.to)) {
@@ -1302,7 +1303,7 @@ export function derive(s: GameState): Derived {
   const genPower = new Map<number, number>();
   const docked = liveBottles(topo.docks);
   topo.graph.nodes.forEach((nd, i) => {
-    const b = byId.get(topo.nodeIds[i])!;
+    const b = requireValue(byId.get(topo.nodeIds[i]));
     if (nd.type === 'generator' && b.built && !b.manualStop) {
       const p = evalTerms(generatorTerms(s, genUtilization(s.gen, values.ins[i][0])));
       genPower.set(b.id, p);
@@ -1410,7 +1411,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   if (BALANCE.countMode !== 'buy')
     d.graph.nodes.forEach((nd, i) => {
       if (isTurning(nd)) {
-        const b = s.buildings.find((x) => x.id === d.nodeIds[i])!;
+        const b = requireValue(s.buildings.find((x) => x.id === d.nodeIds[i]));
         b.count += evalTerms(iterRateTerms(s, d.speed)) * dt;
       }
     });
@@ -1510,7 +1511,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
         ([nd]) => nd.active && nd.bottleId != null && (nd.rotWired || nd.type === 'iterator'),
       );
     for (const [nd, i] of users) {
-      const b = s.buildings.find((x) => x.id === d.nodeIds[i])!;
+      const b = requireValue(s.buildings.find((x) => x.id === d.nodeIds[i]));
       const share = spend / users.length;
       const k = 1.6 ** (s.gen - 1);
       if (nd.rotWired) b.charge = (b.charge ?? 0) + share / (BALANCE.rangePrice * k);

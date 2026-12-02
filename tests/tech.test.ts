@@ -24,6 +24,7 @@ import {
   validateTree,
 } from '../src/core/tech';
 import { DEFAULT_TREE, TREE_LABELS, TREES, V1, V1_CAP, V2_UP } from '../src/core/trees';
+import { requireValue } from '../src/required';
 
 const node = (id: string, rest: Partial<TechNode> = {}): TechNode => ({
   id,
@@ -185,7 +186,7 @@ describe('テクノロジーツリー', () => {
     const s = newGame(1, V1);
     s.tech = { 'unlock-bigx': 1, 'unlock-generator': 1 };
     for (const id of ['core', 'teeth', 'core', 'teeth', 'teeth']) queueResearch(s, id);
-    s.research![0].progress = 5;
+    requireValue(s.research)[0].progress = 5;
     expect(promoteResearch(s, 3)).toBe(true);
     expect(s.research?.map((r) => [r.id, r.cost, r.progress])).toEqual([
       ['teeth', 30, 0],

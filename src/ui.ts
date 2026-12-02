@@ -35,6 +35,7 @@ import {
 import { available, expireGenTech, obtainable, techLevel, treeOf } from './core/tech';
 import { fmtWait, type Wait } from './core/wait';
 import { antimatter, esc, fmtPct, ICON, row, tipAttr, tipText, withIcon } from './html';
+import { requireValue } from './required';
 import {
   buildCostLines,
   facilityStats,
@@ -76,14 +77,14 @@ export interface UIHandlers {
   togglePanorama(): void;
 }
 
-const $ = (id: string) => document.getElementById(id)!;
+const $ = (id: string) => requireValue(document.getElementById(id));
 const tipKey = (label: string, ...keys: string[]) =>
   tipAttr(`${esc(label)}${keys.map((k) => ` <kbd>${esc(k)}</kbd>`).join('')}`);
 const tipDef = (name: string, en: string, desc: string, extra = '') =>
   tipAttr(
     `<div class="tn">${esc(name)}</div>${en ? `<div class="te">${esc(en)}</div>` : ''}<div class="td">${esc(desc)}</div>${extra}`,
   );
-const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
+const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 export const PALETTE_ORDER: BType[] = [
   'merge',
@@ -124,9 +125,9 @@ export function progressInfo(cur: Big, target: Big): Progress {
   const mk = (unit: string, v: number, t: number, show: (x: number) => string): Progress => {
     const ratio = Math.max(0, Math.min(1, v / t));
     return {
-      ratio: isFinite(ratio) ? ratio : v === Infinity ? 1 : 0,
+      ratio: Number.isFinite(ratio) ? ratio : v === Infinity ? 1 : 0,
       unit,
-      cur: isFinite(v) ? show(v) : '—',
+      cur: Number.isFinite(v) ? show(v) : '—',
       goal: show(t),
     };
   };
@@ -170,7 +171,7 @@ const GOAL_CHASE = 0.25;
 
 export class UI {
   paletteSig = '';
-  tools = $('palette').querySelector<HTMLElement>('.pal-body')!;
+  tools = requireValue($('palette').querySelector<HTMLElement>('.pal-body'));
   inspSig = '';
   hintSig = '';
   hintMin = false;
@@ -195,12 +196,12 @@ export class UI {
         <div class="slot" data-slot="clock"></div>
         <div class="slot" data-slot="controls"></div>
       </div>`;
-    this.goalEl = this.info.querySelector<HTMLElement>('.goal-bar')!;
+    this.goalEl = requireValue(this.info.querySelector<HTMLElement>('.goal-bar'));
     $('topbar').append(this.info);
     this.tools.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-tool]') as HTMLElement | null;
       if (!el || el.classList.contains('locked')) return;
-      const t = el.dataset.tool!;
+      const t = requireValue(el.dataset.tool);
       if (t === 'select') h.setTool({ kind: 'select' });
       else if (t === 'remove') h.setTool({ kind: 'remove' });
       else if (t === 'pipe-m') h.setTool({ kind: 'pipe', pipe: 'm' });
@@ -212,7 +213,7 @@ export class UI {
     $('topbar').addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
       if (!el) return;
-      const a = el.dataset.act!;
+      const a = requireValue(el.dataset.act);
       if (a === 'pause') h.togglePause();
       else if (a.startsWith('speed')) h.setSpeed(Number(a.slice(5)));
       else if (a === 'help') h.showHelp();
@@ -234,7 +235,7 @@ export class UI {
     $('inspector').addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
       if (!el) return;
-      const a = el.dataset.act!;
+      const a = requireValue(el.dataset.act);
       if (a === 'rot') h.rotateSelected();
       else if (a === 'flip') h.flipSelected();
       else if (a === 'move') h.startMove();
@@ -348,7 +349,7 @@ export class UI {
   }
 
   fill(slot: string, html: string) {
-    this.setHtml(this.info.querySelector<HTMLElement>(`[data-slot="${slot}"]`)!, html);
+    this.setHtml(requireValue(this.info.querySelector<HTMLElement>(`[data-slot="${slot}"]`)), html);
   }
 
   // 次の目標への進捗。描き直すとアニメーションが頭に戻るので、要素は使い回す。
@@ -599,7 +600,7 @@ export class UI {
   tooltip(map: MapTip | null, mx: number, my: number) {
     const el = $('tooltip');
     const target = this.tipTarget();
-    const html = target ? target.dataset.tip! : (map?.html ?? '');
+    const html = target ? requireValue(target.dataset.tip) : (map?.html ?? '');
     if (!html) {
       el.classList.add('hidden');
       this.tipHtml = '';
@@ -702,7 +703,7 @@ export class UI {
 
   toast(text: string, warn = false) {
     const t = document.createElement('div');
-    t.className = 'toast' + (warn ? ' warn' : '');
+    t.className = `toast${warn ? ' warn' : ''}`;
     t.textContent = text;
     $('toasts').appendChild(t);
     setTimeout(() => t.remove(), 4000);
@@ -719,7 +720,7 @@ export class UI {
     m.classList.remove('hidden');
     m.onclick = (e) => {
       const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;
-      if (el && onClick) onClick(el.dataset.act!, el);
+      if (el && onClick) onClick(requireValue(el.dataset.act), el);
     };
   }
 
@@ -778,7 +779,7 @@ function dockNotes(s: GameState, d: Derived, type: BType, spots: DockSpot[]): [s
       ['warn', 'この瓶は部品になる：発電せず、入出力の口が閉じる'],
       ...(cut ? [CUT_NOTE] : []),
     ];
-  const bottle = hit.bottle!;
+  const bottle = requireValue(hit.bottle);
   const power = d.genPower.get(bottle.id);
   return [
     ['hit', `瓶 #${bottle.bottleId} がドックにつながる`],
@@ -818,7 +819,7 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
     }
     return `<div class="tn">${ICON[p.kind]} ${p.kind === 'm' ? '物質パイプ' : 'カウントパイプ'}</div><div class="te">${p.kind === 'm' ? 'MATTER' : 'COUNT'} CONDUIT</div>${rows.join('')}`;
   }
-  const b = o.b!;
+  const b = requireValue(o.b);
   const def = DEFS[b.type];
   const ports = portsOf(b.type, b.size);
   // 口は出力とドックだけ（出力がなければ入力）
@@ -949,7 +950,9 @@ export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string 
 }
 
 export function choiceHtml(s: GameState): string {
-  const cs = (s.pendingChoice ?? []).map((id) => BREAKTHROUGHS.find((b) => b.id === id)!);
+  const cs = (s.pendingChoice ?? []).map((id) =>
+    requireValue(BREAKTHROUGHS.find((b) => b.id === id)),
+  );
   return `<h2>ブレークスルー</h2><p>第${s.gen}世代の始まりに、1つを選んでください。</p>
   <div class="choices">${cs.map((c) => `<button class="choice" data-act="pick" data-id="${c.id}"><b>${esc(c.name)}</b>${esc(c.desc)}</button>`).join('')}</div>`;
 }

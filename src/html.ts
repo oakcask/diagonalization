@@ -1,6 +1,7 @@
+import { requireValue } from './required';
 // HUD の HTML 片と数の書式
 export const esc = (s: string) =>
-  s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]!);
+  s.replace(/[&<>]/g, (c) => requireValue({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 // HTML のツールチップを付ける属性。中身は表示する HTML そのもの（UI.tooltip が読む）
 export const tipAttr = (html: string) =>
   `data-tip="${html.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`;

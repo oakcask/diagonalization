@@ -1,3 +1,4 @@
+import { requireValue } from './required';
 import './style.css';
 import { BuildPanel } from './buildui';
 import { DEFS, pose } from './core/defs';
@@ -79,7 +80,7 @@ let ended = false;
 
 const view = await prepare(
   '世界を組み立てています…',
-  () => new GameView(document.getElementById('view')!),
+  () => new GameView(requireValue(document.getElementById('view'))),
 );
 const ui = new UI({
   setTool,
@@ -103,7 +104,7 @@ const ui = new UI({
   togglePanorama: () => view.setPanorama(view.zoomTarget < 0.5),
 });
 
-const log = new LogPanel(document.getElementById('log')!);
+const log = new LogPanel(requireValue(document.getElementById('log')));
 
 const techPanel = new TechPanel({
   queue: (id) => queueResearch(s, id),
@@ -283,7 +284,7 @@ function showChoice() {
   busy = true;
   ui.modal(choiceHtml(s), (act, el) => {
     if (act === 'pick') {
-      chooseBreakthrough(s, el.dataset.id!);
+      chooseBreakthrough(s, requireValue(el.dataset.id));
       ui.closeModal();
       busy = false;
       save();
@@ -457,7 +458,7 @@ window.addEventListener('pointerup', () => {
   dragging = false;
   stroke = null;
 });
-document.getElementById('compass')!.addEventListener('click', (e) => {
+requireValue(document.getElementById('compass')).addEventListener('click', (e) => {
   const r = (e.target as HTMLElement).closest('[data-rot]') as HTMLElement | null;
   view.rotateView(r ? Number(r.dataset.rot) : 1);
 });
