@@ -821,7 +821,13 @@ function growthRows(s: GameState, d: Derived, j: number | null): string[] {
   };
   const tone = (x: number): Tone => (x > 0 ? 'good' : x < 0 ? 'bad' : '');
   for (const p of [...g.parts].sort((a, b) => b.d - a.d))
-    rows.push(line(name(p), `${rateLabel(coord, p.d, d.gate)}${share(p.d)}`, tone(p.d)));
+    rows.push(
+      line(
+        name(p),
+        p.tiny ? '測れないほど小さい' : `${rateLabel(coord, p.d, d.gate)}${share(p.d)}`,
+        tone(p.d),
+      ),
+    );
   // 同時に進むことで、別々に進めた合計より増える（減る）分
   const rest = g.total - sum;
   if (g.parts.length > 1 && Math.abs(rest) > Math.abs(g.total) * 0.01)

@@ -252,6 +252,25 @@ describe('設備の表示', () => {
     expect(t2).toContain('手動停止');
     expect(t2).toContain('今の流量');
   });
+  it('丸め誤差に埋もれる小さな伸びは、値を出さない', () => {
+    const { s, x } = line();
+    s.unlocked.push('bottle');
+    s.wellCount = 20;
+    s.bottles.push({ ...makeBottle(s, false), id: 1, law: { kind: 'shift', j: 1, d: 3e11 } });
+    remove(s, x);
+    const gate = requireValue(s.buildings.find((b) => b.type === 'gate'));
+    Object.assign(gate, { q: 3, r: 0 });
+    const it = requireValue(place(s, 'iterator', { q: 1, r: 0 }, pose()));
+    requireValue(place(s, 'bottle', { q: 2, r: -1 }, pose(), 1)).built = true;
+    it.built = true;
+    it.count = 2;
+    const d = derive(s);
+    // φ_2 で特異点の寄与（×1.05）は浮動小数の差では測れない
+    const g = requireValue(growthParts(s, d, 2));
+    expect(g.parts.find((p) => p.tiny)).toEqual({ id: 1, d: 0, tiny: true });
+    const t = text(matterTip(s, d, { label: '', title: '' }, 2));
+    expect(t).toContain('特異点の湧き出し 測れないほど小さい');
+  });
   it('1 にごく近い累乗は、今の値に対する倍率で表す', () => {
     const at = pow10(num(5.384e15)); // 10^10^15.7
     const d = (digits: number) => Math.log10(1 + digits / 5.384e15);
