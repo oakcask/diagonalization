@@ -136,22 +136,24 @@ const RE = new RegExp(PATTERNS.map(([p]) => `(${p})`).join('|'), 'g');
 // タグの中と、囲み済みの用語の中は触らない。except の用語は囲まない（説明の中の自分自身など）
 export function termify(html: string, except?: string): string {
   let inTerm = false;
-  return html
-    // 属性の値（data-tip の HTML など）には < や > がそのまま入るので、引用符の中は飛ばす
-    .split(/(<(?:[^>"']|"[^"]*"|'[^']*')*>)/)
-    .map((part, i) => {
-      if (i % 2 === 1) {
-        if (part.startsWith('<span class="term"')) inTerm = true;
-        else if (inTerm && part === '</span>') inTerm = false;
-        return part;
-      }
-      if (inTerm || !part) return part;
-      return part.replace(RE, (m, ...groups) => {
-        const id = PATTERNS[groups.findIndex((g) => g !== undefined)]?.[1];
-        return id && id !== except ? `<span class="term" data-term="${id}">${m}</span>` : m;
-      });
-    })
-    .join('');
+  return (
+    html
+      // 属性の値（data-tip の HTML など）には < や > がそのまま入るので、引用符の中は飛ばす
+      .split(/(<(?:[^>"']|"[^"]*"|'[^']*')*>)/)
+      .map((part, i) => {
+        if (i % 2 === 1) {
+          if (part.startsWith('<span class="term"')) inTerm = true;
+          else if (inTerm && part === '</span>') inTerm = false;
+          return part;
+        }
+        if (inTerm || !part) return part;
+        return part.replace(RE, (m, ...groups) => {
+          const id = PATTERNS[groups.findIndex((g) => g !== undefined)]?.[1];
+          return id && id !== except ? `<span class="term" data-term="${id}">${m}</span>` : m;
+        });
+      })
+      .join('')
+  );
 }
 
 // 用語のツールチップ。説明の中の別の用語も囲むので、さらにたどれる
