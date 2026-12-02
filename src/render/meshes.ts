@@ -72,6 +72,7 @@ export interface BuildingVisual {
   flicker?: THREE.MeshStandardMaterial;
   // 発光の揺らぎ：base を中心に amp だけ、speed（ラジアン/秒）で揺れる
   pulse?: { base: number; amp: number; speed: number };
+  idleGlow?: number; // 動いていないときの発光（未指定なら最後の値のまま）
   // 瓶の土台を台座に変える（0=土台、1=台座）
   setDocked?: (t: number) => void;
 }
@@ -156,6 +157,7 @@ export function buildingVisual(
       top.position.y = 1.6;
       g.add(top);
       res.flicker = top.material as THREE.MeshStandardMaterial;
+      res.idleGlow = 0.4;
       break;
     }
     case 'merge':

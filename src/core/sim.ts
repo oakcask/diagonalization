@@ -204,7 +204,7 @@ export interface Derived {
   graph: Graph;
   nodeIds: number[]; // graph node index -> building id
   values: EvalResult;
-  gate: Big; // 具現化装置に今届いている流量（反物質の生成は、これではなく回路に基準の値を入れたときの出力で決まる）
+  gate: Big; // 具現化装置に今届いている流量（反物質の生成は、これを入力とした対消滅炉と同じ）
   matter: Big; // 世界に残っている物質（目標・マイルストーン・世界の段階はこれで決まる）
   linked: boolean; // 特異点から具現化装置まで配線がつながっているか
   supply: number;
@@ -226,7 +226,6 @@ export interface Derived {
   netOf: Map<string, number>;
   connected: Map<string, boolean>; // "bid:port" -> つながっているか
   genPower: Map<number, number>;
-  gateProbe: Big; // 回路に基準の値を入れたときの出力（具現化装置の稼働率を決める）
   accelAdd: Map<number, number>; // 時間圧縮機ごとの、時間の速さへの上乗せ
   pipeEnds: Map<string, HexDir[]>;
   routes: Map<string, Hex[]>;
@@ -283,7 +282,7 @@ export function baseSupplyTerms(s: GameState): Term[] {
 const RATED_GENERATOR = 9;
 const RATED_GROWTH = 1.6;
 
-function ratedTerms(s: GameState, base: number, st: 'ratedGate' | 'ratedGenerator'): Term[] {
+function ratedTerms(s: GameState, base: number, st: 'ratedGenerator'): Term[] {
   return [
     { label: '基本の定格', op: 'base', value: base },
     { label: `第${s.gen}世代`, op: 'mul', value: RATED_GROWTH ** (s.gen - 1) },
@@ -291,11 +290,7 @@ function ratedTerms(s: GameState, base: number, st: 'ratedGate' | 'ratedGenerato
   ];
 }
 
-// 稼働率 u のときの生成
-export function gateTerms(s: GameState, u: number): Term[] {
-  return [...ratedTerms(s, 6, 'ratedGate'), { label: '稼働率', op: 'mul', value: u, pct: true }];
-}
-
+// 稼働率 u のときの生成（具現化装置も、届いた物質で対消滅炉と同じだけ生む）
 export function generatorTerms(s: GameState, u: number): Term[] {
   return [
     ...ratedTerms(s, RATED_GENERATOR, 'ratedGenerator'),
@@ -387,21 +382,6 @@ function mindexInv(m: number): Big {
   if (i === last || !c) return NAMED_VALUES[i];
   const y = c.a + (c.b - c.a) * Math.max(0, m - i);
   return phiInv(c.j, num(c.log ? Math.exp(y) : y));
-}
-
-export function utilization(gen: number, v: Big): number {
-  const [lo, hi] = genRange(gen);
-  const a = mindex(lo);
-  return Math.max(0, Math.min(1, (mindex(v) - a) / (mindex(hi) - a)));
-}
-
-// 稼働率がちょうど u になる、具現化装置での回路の出力
-export function gateOutputAt(gen: number, u: number): Big {
-  const [lo, hi] = genRange(gen);
-  if (u <= 0) return lo;
-  if (u >= 1) return hi;
-  const a = mindex(lo);
-  return mindexInv(a + (mindex(hi) - a) * u);
 }
 
 // 対消滅炉は前の目標から、今の目標までの道のりのこの割合の級で定格に達する
@@ -584,7 +564,6 @@ export const BALANCE = {
   bottlePower: 0.5, // 瓶の生成 = 工場の生成 × これ
   bottlePowerCap: Infinity, // 瓶の生成は維持費 × これまで
   milestoneSupply: 1, // マイルストン1個あたりの供給
-  gateRefInput: 10, // 具現化装置の生成を測るときに回路へ入れる基準の値
   // 回数の買い方：time=時間で回る（現状） buy=反物質で買うだけ mixed=時間＋買い足し
   countMode: 'time' as 'time' | 'buy' | 'mixed',
   countShare: 0.5, // 余剰反物質のうち回数に回す割合
@@ -1321,9 +1300,8 @@ export function derive(s: GameState): Derived {
       accelAdd.set(b.id, isPlain(r) ? Math.log10(1 + Math.max(0, r.h)) : 1e9);
     }
   });
-  // 具現化装置の生成は、回路を基準の入力で評価した出力で決まる（特異点の累計には左右されない）
-  const gateProbe = evalGraph(topo.graph, num(BALANCE.gateRefInput), ctx).gate;
-  const gateP = evalTerms(gateTerms(s, utilization(s.gen, gateProbe)));
+  // 具現化装置は、届いた物質を流し込んだ対消滅炉と同じだけ生む（物質は消費しない）
+  const gateP = evalTerms(generatorTerms(s, genUtilization(s.gen, gate)));
   const base = evalTerms(baseSupplyTerms(s));
   const ms = s.milestones.length * BALANCE.milestoneSupply;
   const supply = base + ms + gateP + genP + bottleP;
@@ -1367,7 +1345,6 @@ export function derive(s: GameState): Derived {
     netOf: topo.netOf,
     connected: topo.connected,
     genPower,
-    gateProbe,
     accelAdd,
     pipeEnds: topo.pipeEnds,
     routes: topo.routes,

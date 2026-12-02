@@ -11,8 +11,7 @@ export type Stat =
   | 'accelCap' // 時間圧縮機の上限
   | 'baseSupply' // 基本供給への上乗せ
   | 'burnTime' // 反物質がまったく足りないとき、世界の物質が燃え尽きるまでの秒数
-  | 'ratedGate' // 具現化装置の定格の倍率
-  | 'ratedGenerator' // 対消滅炉の定格の倍率
+  | 'ratedGenerator' // 対消滅炉（と具現化装置）の定格の倍率
   | 'copyGrowth' // 2台目以降の建設費の倍率 = 1 + これ
   | 'readCap' // カウント口を通した出力の上限（世代の範囲を 1 として）
   | 'readClass' // デジタイザーが読める級（1: 10^h、2: 10↑↑h、3: 10↑↑↑h …）
@@ -27,7 +26,6 @@ export const STAT_BASE: Record<Stat, number> = {
   accelCap: 5,
   baseSupply: 0,
   burnTime: 60,
-  ratedGate: 1,
   ratedGenerator: 1,
   copyGrowth: 1,
   readCap: Infinity,
