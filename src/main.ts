@@ -104,7 +104,7 @@ const ui = new UI({
   togglePanorama: () => view.setPanorama(view.zoomTarget < 0.5),
 });
 
-const log = new LogPanel(document.getElementById('log')!);
+const log = new LogPanel(requireValue(document.getElementById('log')));
 
 const techPanel = new TechPanel({
   queue: (id) => queueResearch(s, id),
