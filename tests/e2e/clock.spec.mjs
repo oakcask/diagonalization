@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 
+// CSS 上の配置は保ち、UI の連携テストでは SwiftShader の描画ピクセル数を減らす。
+test.use({ deviceScaleFactor: 0.5 });
+
 const panel = (page) => page.locator('.tb.state');
 const speed = (page, n) => panel(page).locator(`[data-act="speed${n}"]`);
 const pause = (page) => panel(page).locator('[data-act="pause"]');

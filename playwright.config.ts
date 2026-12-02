@@ -5,6 +5,7 @@ export default defineConfig({
   testMatch: '**/*.spec.mjs',
   fullyParallel: false,
   workers: 1,
+  reporter: 'list',
   // CI の SwiftShader では描画を伴う操作に時間がかかる。各 assertion の待機上限は既定のまま。
   timeout: 60_000,
   use: {
