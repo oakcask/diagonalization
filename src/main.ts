@@ -348,7 +348,7 @@ function handleEvents(evs: GameEvent[]) {
       selected = null;
       setTool({ kind: 'select' });
       view.playCollapse(s);
-      setTimeout(() => showResult(), 5500);
+      setTimeout(() => showResult(), 6000);
     } else if (e.kind === 'clear') {
       ended = true;
       clearSave();
