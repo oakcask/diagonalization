@@ -282,8 +282,7 @@ export function buildingVisual(
       res.spinAxis = 'y';
       break;
     }
-    case 'digitcopy':
-    case 'fullcopy': {
+    case 'digitcopy': {
       g.add(plate(size, mirror, 0.4, mat(0x203028, 0, 0)));
       const m = mat(0x102018, c, 1.4);
       const p1 = new THREE.Mesh(new THREE.TetrahedronGeometry(0.3), m);

@@ -15,7 +15,6 @@ export type BType =
   | 'burner'
   | 'accel'
   | 'digitcopy'
-  | 'fullcopy'
   | 'diag';
 
 export type PipeKind = 'm' | 'r';
@@ -214,17 +213,6 @@ export const DEFS: Record<BType, BDef> = {
     ports: [inW(), outE(1), port(0, 1, 1, 'out', 'r')],
     color: 0x8affc1,
   },
-  fullcopy: {
-    name: '禁忌複製器',
-    en: 'Forbidden Replicator',
-    size: 3,
-    build: 800,
-    upkeep: 30,
-    desc: '値そのものをコピーする（出力 1 と出力 2 へ同じ値）。1台まで。',
-    ports: [inW(), outE(1), port(0, 1, 1, 'out', 'm')],
-    color: 0xffffff,
-    maxCount: 1,
-  },
   diag: {
     name: '対角化超越炉',
     en: 'Transcendence Diagonalizer',
@@ -361,12 +349,6 @@ export const BREAKTHROUGHS: Breakthrough[] = [
     id: 'digitcopy',
     name: '階数的複製器',
     desc: '物質を消費せずにカウントを生成する設備を解放する。',
-  },
-  {
-    id: 'fullcopy',
-    name: '禁忌複製器',
-    desc: '値そのものを複製する設備（1台まで）を解放する。',
-    requires: 'digitcopy',
   },
   {
     id: 'xgrade',

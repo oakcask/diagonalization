@@ -702,8 +702,6 @@ function flowEffect(s: GameState, d: Derived, b: Building): string | null {
       return `カウント ${withIcon('r', esc(fmt(d.values.outs[ni][1])))}`;
     case 'digitcopy':
       return `カウント ${withIcon('r', esc(fmt(d.values.outs[ni][2])))}`;
-    case 'fullcopy':
-      return '同じ値を2本';
     default:
       return null;
   }

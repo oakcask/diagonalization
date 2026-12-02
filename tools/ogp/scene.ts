@@ -45,7 +45,7 @@ const ITEMS = (
     ['accel', 1, -4],
     ['generator', -1, -3],
     ['diag', 3, -3],
-    ['fullcopy', 0, 4],
+    ['digitcopy', 0, 4],
   ] as [BType, number, number][]
 ).map(([type, q, r]) => ({
   type,

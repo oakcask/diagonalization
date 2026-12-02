@@ -71,7 +71,7 @@ const READ: TechNode = up(
 const FIRST_GEN = new Map<BType, number>(
   Object.entries(UNLOCKS_BY_ASC).flatMap(([asc, ts]) => ts.map((t) => [t, Number(asc) + 1])),
 );
-FIRST_GEN.set('digitcopy', 5).set('fullcopy', 6);
+FIRST_GEN.set('digitcopy', 5);
 function unlock(type: BType, base: number, req: TechNode['requires']): TechNode {
   return {
     id: `unlock-${type}`,
@@ -115,18 +115,12 @@ const ASC_UNLOCKS: TechNode[] = Object.entries(UNLOCKS_BY_ASC).flatMap(([asc, ty
 );
 
 // 複製器。legacy では3択だが、研究で取る
-const COPIERS: TechNode[] = [
-  unlock('digitcopy', 5000, [{ kind: 'asc', n: 4 }]),
-  unlock('fullcopy', 20000, [
-    { kind: 'asc', n: 5 },
-    { kind: 'node', id: 'unlock-digitcopy' },
-  ]),
-];
+const COPIERS: TechNode[] = [unlock('digitcopy', 5000, [{ kind: 'asc', n: 4 }])];
 
 export const V1 = patchTree(LEGACY, {
   id: 'v1',
   start: [],
-  drop: ['digitcopy', 'fullcopy', 'xgrade', 'power', 'accelcap', 'iterspeed'],
+  drop: ['digitcopy', 'xgrade', 'power', 'accelcap', 'iterspeed'],
   set: [...BASIC_UNLOCKS, ...ASC_UNLOCKS, ...COPIERS, ...UPGRADES],
 });
 // デジタイザーの読み取りに上限。はじめは世代の範囲の 20%

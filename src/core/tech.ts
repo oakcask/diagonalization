@@ -121,10 +121,6 @@ export const LEGACY: TechTree = {
   nodes: [
     ...UNLOCK_NODES,
     choice('digitcopy', '階数的複製器', [{ kind: 'unlock', type: 'digitcopy' }], { max: 1 }),
-    choice('fullcopy', '禁忌複製器', [{ kind: 'unlock', type: 'fullcopy' }], {
-      max: 1,
-      requires: [{ kind: 'node', id: 'digitcopy' }],
-    }),
     choice('xgrade', '倍積エンジンの等級', [{ kind: 'mul', stat: 'xfactor', by: 10 }]),
     choice('power', '反物質の泉', [{ kind: 'add', stat: 'baseSupply', by: 12 }]),
     choice('accelcap', '時間加速の上限', [{ kind: 'add', stat: 'accelCap', by: 3 }]),
