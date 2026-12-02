@@ -32,12 +32,58 @@ test('巨大数の用語は説明が出て、説明の中の用語をたどれ�
   await page.screenshot({ path: test.info().outputPath('nested.png') });
 
   // 子に移っても親ごと残り、離れると全部閉じる
-  p = await center(sub);
-  await page.mouse.move(p.x, p.y, { steps: 4 });
+  // CI の遅い描画と同じく、保持時間より長くかけて親の本文と隙間を渡る
+  const parentBox = await tip.boundingBox();
+  const childBox = await sub.boundingBox();
+  p = await center(inner);
+  const dest = await center(sub);
+  for (const x of [
+    p.x + (parentBox.x + parentBox.width - p.x) / 2,
+    (parentBox.x + parentBox.width + childBox.x) / 2,
+    dest.x,
+  ]) {
+    await page.mouse.move(x, dest.y);
+    await page.waitForTimeout(600);
+    await expect(sub).toBeVisible();
+    await expect(tip).toBeVisible();
+  }
   await page.waitForTimeout(600);
   await expect(sub).toBeVisible();
   await expect(tip).toBeVisible();
-  await page.mouse.move(700, 500);
+  await page.mouse.move(1300, 300); // どのツールチップにもかからないマップの上
   await page.waitForTimeout(600);
   await expect(sub).toHaveCount(0);
+});
+
+test('深い層の説明ほど上に重なる', async ({ page }) => {
+  await page.locator('[data-act="milestones"]').click();
+  // グラハム数 → ヘキセーション → ペンテーション と 3 段開く
+  const chain = [
+    page.locator('#milestones [data-term="graham"]').first(),
+    page.locator('#tooltip [data-term="hexation"]').first(),
+    page.locator('.tooltip.sub [data-term="pentation"]').first(),
+  ];
+  for (const term of chain) {
+    await expect(term).toBeVisible();
+    const p = await center(term);
+    await page.mouse.move(p.x, p.y, { steps: 2 });
+  }
+  const subs = page.locator('.tooltip.sub');
+  await expect(subs).toHaveCount(2);
+  await expect(subs.nth(1)).toContainText('テトレーションのくり返し');
+  // 各層の真ん中を指すと、その層かそれより深い層に当たる（浅い層の下に隠れていない）
+  const hidden = await page.evaluate(() => {
+    const layers = [
+      document.getElementById('tooltip'),
+      ...document.querySelectorAll('.tooltip.sub'),
+    ];
+    return layers.flatMap((el, i) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const at = layers.findIndex((l) => l.contains(hit));
+      return at >= i ? [] : [`layer ${i} is under layer ${at}`];
+    });
+  });
+  expect(hidden).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('deep.png') });
 });

@@ -175,7 +175,7 @@ const GOAL_CHASE = 0.25;
 // HUD の要素のツールチップ。要素を隠さないように、パレットと研究は右、詳細は左、ほかは枠の下（入らなければ上）に置く
 function hudSource(target: HTMLElement): TipSource | null {
   const term = target.dataset.term;
-  const html = term ? glossaryHtml(term) : (target.dataset.tip ?? '');
+  const html = term ? glossaryHtml(term) : termify(target.dataset.tip ?? '');
   if (!html) return null;
   const r = target.getBoundingClientRect();
   return {
@@ -653,10 +653,10 @@ export class UI {
       return;
     }
     const under = document.elementFromPoint(p.x, p.y);
-    const level = this.tips.layerAt(under);
+    const level = this.tips.layerAt(under, p.x, p.y);
     if (level >= 0) {
       const term = under?.closest<HTMLElement>('[data-term]');
-      const src = term ? this.tips.termSource(level, term) : null;
+      const src = term ? this.tips.termSource(level, term, p.x) : null;
       this.tips.update(level + 1, src, p.x, p.y, now);
       return;
     }
