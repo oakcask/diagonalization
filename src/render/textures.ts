@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { requireValue } from '../required';
 
 function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  return [c, c.getContext('2d')!];
+  return [c, requireValue(c.getContext('2d'))];
 }
 
 export function glowTexture(

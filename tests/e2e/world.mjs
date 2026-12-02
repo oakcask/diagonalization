@@ -9,7 +9,7 @@ const page = await browser.newPage({ viewport: { width: 1200, height: 760 } });
 const errs = [];
 page.on('pageerror', (e) => errs.push(e.stack));
 await page.goto('http://localhost:5179/?seed=3&autostart=1&tree=legacy');
-await page.waitForFunction(() => window.game && window.game.s);
+await page.waitForFunction(() => window.game?.s);
 await page.waitForTimeout(800);
 await page.click('[data-act="pano"]');
 await page.waitForTimeout(2000);

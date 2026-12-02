@@ -17,6 +17,7 @@ import {
   treeOf,
 } from './core/tech';
 import { esc, fmtCost, short, tipAttr, tipText, withIcon } from './html';
+import { requireValue } from './required';
 import { researchTip, techUpkeepTip } from './stats';
 import { fmtTime } from './ui';
 
@@ -94,7 +95,7 @@ function queueTip(s: GameState, q: { id: string }[], i: number): string {
 export class TechPanel {
   open = false;
   sig = '';
-  root = document.getElementById('tech')!;
+  root = requireValue(document.getElementById('tech'));
   head: HTMLElement;
   body: HTMLElement;
   list: HTMLElement;
@@ -197,7 +198,7 @@ export class TechPanel {
     // キューの長さで一覧が動かないよう、キューは高さを固定した別の欄に出す
     const rowsTop = this.queue.querySelector('.tq-rows')?.scrollTop ?? 0;
     this.queue.innerHTML = `<h3>研究キュー<span data-eta></span></h3><div class="tq-rows">${rows || '<span class="dim">（空き）</span>'}</div>`;
-    this.queue.querySelector('.tq-rows')!.scrollTop = rowsTop;
+    requireValue(this.queue.querySelector('.tq-rows')).scrollTop = rowsTop;
     // カードが増減しても、ポインタの下のカードは動かさない
     const card = (id: string) => this.list.querySelector(`[data-card="${id}"]`);
     const hover = this.list.querySelector<HTMLElement>('[data-card]:hover')?.dataset.card;

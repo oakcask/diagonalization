@@ -1,3 +1,4 @@
+import { requireValue } from '../src/required';
 // テクノロジーツリーを bot で比べる。計画（何を建てるか）× 購入方針（何を研究するか）。
 
 import { DEFS } from '../src/core/defs';
@@ -163,7 +164,7 @@ export function runGen(s: GameState, blocks: Block[], buy: Buy): GenResult {
   }
   r.idle = idle / (Number.isNaN(r.ready) ? s.genTime : r.ready);
   for (const id in s.tech ?? {}) {
-    const n = nodeById(s, id)!;
+    const n = requireValue(nodeById(s, id));
     const k = techLevel(s, id) - (before[id] ?? 0);
     if (n.via === 'research' && k > 0) r.bought[id] = k;
   }

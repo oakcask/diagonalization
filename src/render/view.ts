@@ -28,6 +28,7 @@ import {
   portFront,
 } from '../core/sim';
 import { hasCell, type Terrain } from '../core/terrain';
+import { requireValue } from '../required';
 import { BANG_CHARGE, BigBang } from './bang';
 import {
   boundsOf,
@@ -632,7 +633,9 @@ export class GameView {
       }
       v.group.userData.active = b.built && !b.autoStop && !b.manualStop && !part;
       v.group.userData.rate =
-        b.type === 'iterator' && byNode.has(b.id) && !d.graph.nodes[byNode.get(b.id)!].rotWired
+        b.type === 'iterator' &&
+        byNode.has(b.id) &&
+        !d.graph.nodes[requireValue(byNode.get(b.id))].rotWired
           ? d.speed
           : 1;
     }
@@ -1357,7 +1360,7 @@ export class GameView {
     this.scene.remove(old);
     anim.add(old, glass);
     this.scene.add(anim);
-    const cork = glass.getObjectByName('cork')!;
+    const cork = requireValue(glass.getObjectByName('cork'));
     const corkY = cork.position.y;
     this.zoomTarget = 1;
     this.bang.cancel(); // 層の変わり目の演出が始まっていても、昇格のほうを優先する

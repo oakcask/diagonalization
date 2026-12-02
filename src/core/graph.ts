@@ -1,3 +1,4 @@
+import { requireValue } from '../required';
 // 回路の評価。工場（マップ）と瓶の中身の両方で使う。
 import { add, type Big, cmp, isPlain, log10, mulNum, num, pow10, ZERO } from './big';
 import { type BType, DEFS, type PortDef, type Size } from './defs';
@@ -63,7 +64,7 @@ export function topoOrder(n: number, edges: GEdge[]): { order: number[]; cyclic:
   for (let i = 0; i < n; i++) if (indeg[i] === 0) q.push(i);
   const order: number[] = [];
   while (q.length) {
-    const v = q.shift()!;
+    const v = requireValue(q.shift());
     order.push(v);
     for (const w of adj[v]) if (--indeg[w] === 0) q.push(w);
   }

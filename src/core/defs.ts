@@ -1,3 +1,4 @@
+import { requireValue } from '../required';
 import { type Big, hyper, norm, num, pow10 } from './big';
 import { type Hex, type HexDir, mirrorHex, rotateHex, turn } from './hex';
 
@@ -298,7 +299,7 @@ export const NAMED: Named[] = [
 ];
 
 export function namedById(id: string): Named {
-  return NAMED.find((x) => x.id === id)!;
+  return requireValue(NAMED.find((x) => x.id === id));
 }
 
 // ---- 世代 ----

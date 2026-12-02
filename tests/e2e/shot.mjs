@@ -8,9 +8,9 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 1400, height: 860 } });
 const errs = [];
 page.on('console', (m) => {
-  if (m.type() === 'error' || m.type() === 'warning') errs.push(m.type() + ': ' + m.text());
+  if (m.type() === 'error' || m.type() === 'warning') errs.push(`${m.type()}: ${m.text()}`);
 });
-page.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+page.on('pageerror', (e) => errs.push(`pageerror: ${e.message}`));
 await page.goto(url);
 await page.waitForTimeout(2500);
 await page.screenshot({ path: `${out}/1-title.png` });

@@ -33,7 +33,7 @@ function plainV(k: number, h: number): number {
   if (h <= 1) return 10 ** h;
   if (h >= 3) return Infinity;
   const inner = plainV(k, h - 1);
-  if (!isFinite(inner)) return Infinity;
+  if (!Number.isFinite(inner)) return Infinity;
   if (k - 1 >= 2 && inner >= 3) return Infinity;
   return plainV(k - 1, inner);
 }
@@ -212,7 +212,7 @@ export function rank(a: Big): number {
 
 // ---- 表記 ----
 function fmtPlain(x: number): string {
-  if (x < 0) return '-' + fmtPlain(-x);
+  if (x < 0) return `-${fmtPlain(-x)}`;
   if (x < 1000) return x < 10 ? x.toFixed(2) : x < 100 ? x.toFixed(1) : x.toFixed(0);
   if (x < 1e6) return Math.floor(x).toLocaleString('en-US');
   const e = Math.floor(Math.log10(x));

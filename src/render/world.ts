@@ -2,6 +2,7 @@
 // 段階ごとに作り替えるのではなく、1つの世界に要素が連続的に育ち、規模が大きくなるとカメラが引くように縮んでいく。
 //   p（0〜12）: 0 粒子 → 1 塵 → 2 大地 → 3 岩 → 4 村 → 5 都市 → 6 山脈 → 7 大陸と海 → 8 惑星 → 9 恒星系 → 10 銀河 → 11 宇宙
 import * as THREE from 'three';
+import { requireValue } from '../required';
 import { EARTH, earthAxis, eclipticInGalaxy, orbitPoint, PLANETS, planetAt } from './solar';
 import { glowTexture } from './textures';
 import { makeWeb } from './web';
@@ -154,7 +155,7 @@ function planetTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 512;
-  const g = c.getContext('2d')!;
+  const g = requireValue(c.getContext('2d'));
   g.fillStyle = '#1d4a80';
   g.fillRect(0, 0, 1024, 512);
   seedA = 4242;
