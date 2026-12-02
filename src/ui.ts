@@ -154,9 +154,12 @@ export function progressInfo(cur: Big, target: Big): Progress {
 }
 
 export function fmtTime(sec: number): string {
-  const m = Math.floor(sec / 60);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
   const s = Math.floor(sec % 60);
-  return `${m}:${s.toString().padStart(2, '0')}`;
+  const ss = s.toString().padStart(2, '0');
+  // 1時間を超えたら h:mm:ss に伸ばす
+  return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
 // まだ超えていない最初の名前のある数

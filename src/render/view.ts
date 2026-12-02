@@ -55,7 +55,7 @@ import {
 import { chasePhase, layerStart, stageAt, worldPhase } from './phase';
 import { Shatter } from './shatter';
 import { cloudTexture, diskTexture, glowTexture, labelTexture } from './textures';
-import { STAGE_NAMES, WorldView } from './world';
+import { WorldView } from './world';
 
 const HOLE_Y = 7.8; // 天体の高さ（マップの特異点の真上）
 const HOLE_MIN_Y = 2.5;
@@ -197,7 +197,7 @@ export class GameView {
   private islandTop!: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   private islandGrid!: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   time = 0;
-  stageChanged: ((name: string, layer: number, newLayer: boolean) => void) | null = null;
+  stageChanged: ((stage: number, layer: number, newLayer: boolean) => void) | null = null;
 
   constructor(private container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -1258,7 +1258,7 @@ export class GameView {
     const st = stageAt(this.worldShown);
     if (st.s !== this.stageKey) {
       if (this.stageKey >= 0 && st.s > this.stageKey)
-        this.stageChanged?.(STAGE_NAMES[st.stage], st.layer, st.layer > this.layer);
+        this.stageChanged?.(st.stage, st.layer, st.layer > this.layer);
       if (st.layer !== this.layer)
         this.scene.background = new THREE.Color(0x07040f).offsetHSL(st.layer * 0.18, 0.1, 0);
       this.stageKey = st.s;
