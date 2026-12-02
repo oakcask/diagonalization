@@ -1,6 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { strip } from './util.mjs';
 
+// CSS 上の配置は保ち、UI の連携テストでは SwiftShader の描画ピクセル数を減らす。
+test.use({ deviceScaleFactor: 0.5 });
+
 // ゲーム全体との連携と、周囲のパネルを含む配置を E2E に残す。
 // パネル単体の状態更新・押下・スクロールは tests/browser/buildui.test.ts で検証する。
 const buttons = (page) => page.locator('#build [data-build="select"]');
