@@ -39,6 +39,7 @@ import { moveStroke, type Stroke } from './core/stroke';
 import { setTechStop, treeOf } from './core/tech';
 import { hasCell } from './core/terrain';
 import { DEFAULT_TREE, TREE_LABELS, TREES } from './core/trees';
+import { guideOn, setGuide } from './guide';
 import { finishLoading, prepare } from './loading';
 import { ascendLine, collapseLine, LogPanel, layerLine, rebottleLine, stageLine } from './log';
 import { cellCenter, GameView } from './render/view';
@@ -46,7 +47,6 @@ import { TechPanel } from './techui';
 import {
   ascendHtml,
   choiceHtml,
-  helpHtml,
   type MapTip,
   PALETTE_ORDER,
   placeTipHtml,
@@ -100,7 +100,7 @@ const ui = new UI({
   },
   askAscend,
   askSubBottle,
-  showHelp,
+  toggleGuide: () => setGuide(!guideOn()),
   togglePanorama: () => view.setPanorama(view.zoomTarget < 0.5),
 });
 
@@ -255,10 +255,10 @@ function showTitle() {
       treeId = (document.getElementById('tree') as HTMLSelectElement).value;
       restart(v);
     } else if (act === 'continue' && saved) start(saved);
-    else if (act === 'help') {
-      ui.modal(helpHtml(), (a) => a === 'close' && showTitle());
-    }
   });
+  requireValue(document.getElementById('guide')).addEventListener('change', (e) =>
+    setGuide((e.target as HTMLInputElement).checked),
+  );
 }
 
 function restart(seed: number) {
@@ -267,17 +267,6 @@ function restart(seed: number) {
     return;
   }
   start(newGame(seed, pickTree(treeId)));
-}
-
-function showHelp() {
-  const wasBusy = busy;
-  busy = true;
-  ui.modal(helpHtml(), (a) => {
-    if (a === 'close') {
-      ui.closeModal();
-      busy = wasBusy;
-    }
-  });
 }
 
 function showChoice() {
@@ -501,7 +490,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'o' && s.unlocked.includes('burner')) setTool({ kind: 'pipe', pipe: 'r' });
   else if (k === 'f') toggleStop();
   else if (k === 'm') startMove();
-  else if (k === 'h') showHelp();
+  else if (k === 'h') setGuide(!guideOn());
   else if (k === 't') techPanel.toggle();
   else if (k === 'b') buildPanel.toggle();
   else if (k === 'tab') {

@@ -731,6 +731,25 @@ button {
   font-size: 11px;
   margin-top: 4px;
 }
+#hint {
+  cursor: pointer;
+}
+/* 研究パネルを開いている間は、その右に寄せる */
+#tech:not(.hidden) ~ #hint {
+  left: 594px;
+  max-width: min(520px, calc(100% - 594px - 240px));
+}
+#hint.warn {
+  border-color: #ffcf6a;
+}
+#hint .head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+#hint .body {
+  margin-top: 2px;
+}
 #hint.min .body {
   display: none;
 }
@@ -914,13 +933,7 @@ button {
   color: #ffe0a0;
   margin: 8px 0;
 }
-.help-grid {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 4px 14px;
-  font-size: 12.5px;
-}
-.help-grid kbd {
+#hint kbd {
   font-family: var(--mono);
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid var(--line);
@@ -1046,6 +1059,15 @@ input.seed {
 }
 #tooltip .td {
   color: var(--dim);
+}
+/* ガイドの解説 */
+#tooltip .tg {
+  margin-top: 6px;
+  padding-top: 5px;
+  border-top: 1px dashed var(--line);
+  color: #cfc6f0;
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 .tc .th,
 .tc .tr {

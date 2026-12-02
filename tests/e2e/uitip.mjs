@@ -28,7 +28,7 @@ const targets = {
   goal: '.goal-head > span',
   pause: '[data-act="pause"]',
   pano: '[data-act="pano"]',
-  help: '.tb.state [data-act="help"]',
+  guide: '.tb.state [data-act="guide"]',
   tool: '.tool[data-tool="bigx"], .tool',
   pipe: '[data-tool="pipe-r"]',
   remove: '[data-tool="remove"]',
@@ -48,9 +48,14 @@ for (const [name, sel] of Object.entries(targets)) {
 }
 const titles = await page.evaluate(() => document.querySelectorAll('body [title]').length);
 if (titles) errs.push(`title attributes left: ${titles}`);
+// H でガイドを切ると、ガイド欄が消える
+const hintShown = () =>
+  page.evaluate(() => !document.getElementById('hint').classList.contains('hidden'));
+if (!(await hintShown())) errs.push('guide is not shown at start');
 await page.keyboard.press('h');
-await page.waitForTimeout(400);
-if ((await tip()) !== '(hidden)') errs.push('tooltip is visible over the modal');
+await page.waitForTimeout(200);
+if (await hintShown()) errs.push('guide is still shown after turning it off');
+await page.keyboard.press('h');
 console.log(errs.join('\n') || 'no errors');
 await browser.close();
 process.exitCode = errs.length ? 1 : 0;

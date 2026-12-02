@@ -49,6 +49,7 @@ import {
   upkeepNodes,
 } from './core/tech';
 import { evalTerms, type Term } from './core/terms';
+import { guideNote } from './guide';
 import { antimatter, esc, fmtCost, fmtPct, ICON, row, short, sig, withIcon } from './html';
 
 export interface Stat {
@@ -655,7 +656,7 @@ export function powerTip(s: GameState, d: Derived): string {
       row(`自動停止中の設備 × ${stopped}`, bad((d.need - d.demand).toFixed(1))),
       line('不足している間', '建設と研究が止まる', 'bad'),
     );
-  return `<div class="tn">${ICON.a} 供給 ${d.supply.toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.need.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}`;
+  return `<div class="tn">${ICON.a} 供給 ${d.supply.toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.need.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}${guideNote('反物質は毎秒の予算で、貯められない。稼働中の設備が維持費を食い、余った分で建設と研究が進む。維持費が供給を超えると、新しい設備から自動で止まり、物質が燃え始める。')}`;
 }
 
 // 物質の流れを変える設備1台の働き（流れる順に並べる）
@@ -786,6 +787,11 @@ export function matterTip(
   const stalled = stalledUpstream(s, d, gate.id);
   if (stalled.length)
     rows.push(row('素通しの設備', bad(`${stalled.length}台`)), ...stalledLines(stalled));
+  rows.push(
+    guideNote(
+      '物質は複製できない。分けたいときは発散プリズムで量を分ける。物質デジタイザーで桁数をカウントに変え、再帰的リアクターのカウント口に入れると、自分の大きさで自分を回せる（対角化）。',
+    ),
+  );
   return rows.join('');
 }
 

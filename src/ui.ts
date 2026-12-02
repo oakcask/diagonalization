@@ -34,6 +34,7 @@ import {
 } from './core/sim';
 import { available, expireGenTech, obtainable, techLevel, treeOf } from './core/tech';
 import { fmtWait, type Wait } from './core/wait';
+import { guideNote, guideOn, guideStep, toolKeys } from './guide';
 import { antimatter, esc, fmtPct, ICON, row, tipAttr, tipText, withIcon } from './html';
 import { requireValue } from './required';
 import {
@@ -73,7 +74,7 @@ export interface UIHandlers {
   setRatio(v: number): void;
   askAscend(): void;
   askSubBottle(): void;
-  showHelp(): void;
+  toggleGuide(): void;
   togglePanorama(): void;
 }
 
@@ -173,7 +174,6 @@ export class UI {
   paletteSig = '';
   tools = requireValue($('palette').querySelector<HTMLElement>('.pal-body'));
   inspSig = '';
-  hintSig = '';
   hintMin = false;
   actionsSig = '';
   htmlOf = new Map<HTMLElement, string>();
@@ -216,7 +216,7 @@ export class UI {
       const a = requireValue(el.dataset.act);
       if (a === 'pause') h.togglePause();
       else if (a.startsWith('speed')) h.setSpeed(Number(a.slice(5)));
-      else if (a === 'help') h.showHelp();
+      else if (a === 'guide') h.toggleGuide();
       else if (a === 'pano') h.togglePanorama();
     });
     // 上部バーは毎フレーム描き直されるので、押した瞬間に開閉する
@@ -261,6 +261,7 @@ export class UI {
     $('hint').addEventListener('click', () => {
       this.hintMin = !this.hintMin;
       $('hint').classList.toggle('min', this.hintMin);
+      this.htmlOf.delete($('hint'));
     });
   }
 
@@ -277,7 +278,7 @@ export class UI {
     this.palette(s, tool);
     this.inspector(s, d, selected);
     this.actions(s);
-    this.hint(s);
+    this.hint(s, d, tool, selected);
   }
 
   topbar(s: GameState, d: Derived, paused: boolean, speed: number) {
@@ -315,7 +316,7 @@ export class UI {
     this.fill(
       'goal',
       `
-        <div class="lab goal-head"><span class="${s.targetReached ? 'ok' : ''}" ${tipText(s.gen === MAX_GEN ? 'クリア条件' : 'アセンション（瓶詰め）の条件')}>第${s.gen}世代 / ${MAX_GEN} ・ ${s.gen === MAX_GEN ? 'クリア' : '瓶詰め'}：${esc(tgt.name)} ${tgtProg}</span><button class="ms-open ${this.msOpen ? 'on' : ''}" data-act="milestones">一覧 ${this.msOpen ? '▴' : '▾'}</button></div>
+        <div class="lab goal-head"><span class="${s.targetReached ? 'ok' : ''}" ${tipAttr(esc(s.gen === MAX_GEN ? 'クリア条件' : 'アセンション（瓶詰め）の条件') + guideNote(`具現化装置に届く物質を大きくして、世代の大目標を目指す。届いたらアセンションで工場を瓶に詰め、次の世代の部品にする。第${MAX_GEN}世代でグラハム数を超えればクリア。`))}>第${s.gen}世代 / ${MAX_GEN} ・ ${s.gen === MAX_GEN ? 'クリア' : '瓶詰め'}：${esc(tgt.name)} ${tgtProg}</span><button class="ms-open ${this.msOpen ? 'on' : ''}" data-act="milestones">一覧 ${this.msOpen ? '▴' : '▾'}</button></div>
         <div class="val"><span class="dim">次 ▸</span> ${esc(next.name)} <span class="badge">${esc(next.note)}</span></div>
 `,
     );
@@ -336,7 +337,7 @@ export class UI {
         <button data-act="pause" class="${paused ? 'on' : ''}" ${tipKey(paused ? '再開' : '一時停止', 'Space')}>${paused ? '▶ 再開' : '⏸ 停止'}</button>
         ${SPEEDS.map((n) => `<button data-act="speed${n}" class="${speed === n ? (paused ? 'kept' : 'on') : ''}" ${tipKey('時間の速さ', '-', '+')}>×${n}</button>`).join('')}
         <button data-act="pano" ${tipKey('全景', 'Tab', 'ホイール')}>全景</button>
-        <button data-act="help" ${tipKey('ヘルプ', 'H')}>？</button>
+        <button data-act="guide" class="${guideOn() ? 'on' : ''}" ${tipKey(guideOn() ? 'ガイドを隠す' : 'ガイドを表示', 'H')}>ガイド</button>
       </div>`,
     );
   }
@@ -530,6 +531,7 @@ export class UI {
       items.map((t) => costOf(s, t, null)), // 並列建造などで変わる
       s.bottles.map((b) => costOf(s, 'bottle', b.id)),
       items.includes('generator') && generatorLines(s), // 世代と炉心の強化で変わる
+      guideOn(),
     ]);
     if (sig === this.paletteSig) return;
     this.paletteSig = sig;
@@ -556,7 +558,7 @@ export class UI {
           .map((b) => {
             const { build } = costOf(s, 'bottle', b.id);
             const sel = toolKey === `bottle:${b.id}` ? 'sel' : '';
-            return `<button class="tool bottle ${sel}" data-tool="bottle:${b.id}" ${tipDef(`瓶 #${b.id}`, lawClass(b.law), describeLaw(b.law), buildCostLines(s, 'bottle', b.id))}><span class="sw" style="background:#bfe8ff;border-radius:50%"></span><span class="nm">瓶 #${b.id} <small style="color:var(--dim)">${b.sub ? '詰め直し' : `第${b.gen}世代`} ${b.size}マス</small></span><span class="key"></span><span class="cost">${esc(lawClass(b.law))}：${esc(describeLaw(b.law))}<br>建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', b.upkeep.toFixed(1))}<br>反物質生成 ${withIcon('a', b.power.toFixed(1))}</span></button>`;
+            return `<button class="tool bottle ${sel}" data-tool="bottle:${b.id}" ${tipDef(`瓶 #${b.id}`, lawClass(b.law), describeLaw(b.law), buildCostLines(s, 'bottle', b.id) + guideNote('再帰的リアクターのドックに接して置くと、何度も適用できる。1つの瓶が動かせるのは1台だけで、挿した瓶は発電しない。置くほど次の瓶の建設費は上がる。'))}><span class="sw" style="background:#bfe8ff;border-radius:50%"></span><span class="nm">瓶 #${b.id} <small style="color:var(--dim)">${b.sub ? '詰め直し' : `第${b.gen}世代`} ${b.size}マス</small></span><span class="key"></span><span class="cost">${esc(lawClass(b.law))}：${esc(describeLaw(b.law))}<br>建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', b.upkeep.toFixed(1))}<br>反物質生成 ${withIcon('a', b.power.toFixed(1))}</span></button>`;
           })
           .join('') || '<div style="color:var(--dim);padding:4px">まだ瓶はありません</div>'
       : `<div style="color:var(--dim);padding:4px 6px;font-size:11px">${s.bottles.length ? `「${DEFS.bottle.name}」を研究すると、瓶を置けます` : '1回目のアセンションで、この世代の工場が瓶になります'}</div>`;
@@ -684,21 +686,30 @@ export class UI {
 
   actions(s: GameState) {
     const can = canAscend(s);
-    const sig = `${can}:${canSubBottle(s)}:${s.gen}:${s.status}`;
+    const sig = `${can}:${canSubBottle(s)}:${s.gen}:${s.status}:${guideOn()}`;
     if (sig === this.actionsSig) return;
     this.actionsSig = sig;
     const last = s.gen >= MAX_GEN;
     $('actions').innerHTML = `
-      ${last ? '' : `<button class="ascend ${can ? 'ready' : ''}" data-act="ascend" ${can ? '' : 'disabled'}>${can ? '✦ アセンション（瓶詰め）' : `大目標「${esc(currentTarget(s).name)}」で瓶詰め可能`}</button>`}
-      <button class="btn small" data-act="sub" ${canSubBottle(s) ? '' : 'disabled'} ${tipText('世代を進めずに、今の工場を瓶に詰め直す（マップはリセットされる）')}>詰め直し（世代はそのまま）</button>`;
+      ${last ? '' : `<button class="ascend ${can ? 'ready' : ''}" data-act="ascend" ${can ? '' : 'disabled'} ${guideOn() ? tipAttr(`<div class="tn">アセンション</div>${guideNote('今の岩と工場をまるごと1つの瓶に詰めて、次の世代へ進む。マップは空に戻る。瓶の増え方は工場の配線で決まる。時間で回る再帰的リアクターがあれば、その回数も瓶に閉じ込められるので、詰める前に待つほど強くなる。')}`) : ''}>${can ? '✦ アセンション（瓶詰め）' : `大目標「${esc(currentTarget(s).name)}」で瓶詰め可能`}</button>`}
+      <button class="btn small" data-act="sub" ${canSubBottle(s) ? '' : 'disabled'} ${tipAttr(esc('世代を進めずに、今の工場を瓶に詰め直す（マップはリセットされる）') + guideNote('行き詰まったときの立て直しに使う。'))}>詰め直し（世代はそのまま）</button>`;
   }
 
-  hint(s: GameState) {
-    const sig = `${s.gen}`;
-    if (sig === this.hintSig) return;
-    this.hintSig = sig;
-    $('hint').innerHTML =
-      `<div><b>第${s.gen}世代</b> ― ${esc(GENS[s.gen - 1].hint)}</div><div class="body keys">クリックで配置 ・ R 向きを回す ・ V 裏返す ・ ドラッグでパイプ ・ 右クリック/Esc で取消 ・ Q/E 視点を回す ・ Space 一時停止 ・ ホイール 全景（この欄をクリックで折りたたみ）</div>`;
+  hint(s: GameState, d: Derived, tool: Tool, selected: Building | null) {
+    const el = $('hint');
+    const step = guideOn() && !this.modalOpen ? guideStep(s, d) : null;
+    el.classList.toggle('hidden', !step);
+    if (!step) return;
+    el.classList.toggle('warn', !!step.warn);
+    const def = selected ? DEFS[selected.type] : null;
+    const keys = toolKeys(
+      tool.kind,
+      selected && def ? { type: selected.type, fixed: !!def.fixed, rimOnly: !!def.rimOnly } : null,
+    );
+    this.setHtml(
+      el,
+      `<div class="head"><b>${esc(step.title)}</b><span class="dim">${this.hintMin ? '▸' : '▾'}</span></div><div class="body">${step.body}</div><div class="body keys">${keys}</div>`,
+    );
   }
 
   toast(text: string, warn = false) {
@@ -860,43 +871,10 @@ export function titleHtml(
   <div class="btns">
     <button class="btn primary" data-act="new">新しく始める</button>
     ${saveNote != null ? `<button class="btn" data-act="continue" ${tipText(saveNote)}>続きから</button>` : ''}
-    <button class="btn" data-act="help">遊び方</button>
+    <label style="align-self:center;color:var(--dim)" ${tipText('次にやることと操作を画面の下に示し、ツールチップに仕組みの解説を添える（H で切り替え）')}><input type="checkbox" id="guide" ${guideOn() ? 'checked' : ''}> ガイド</label>
     <span style="align-self:center;color:var(--dim)">条件（シード） <input class="seed" id="seed" value="${seed}"></span>
     <span style="align-self:center;color:var(--dim)">テクノロジー <select id="tree">${trees.map((t) => `<option value="${t.id}" ${t.id === tree ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></span>
   </div>`;
-}
-
-export function helpHtml(): string {
-  return `<h2>遊び方</h2>
-  <div class="help-grid">
-    <span>目的</span><span>具現化装置に届く物質を大きくする。世代の大目標に届いたらアセンションして、工場を瓶にする。第7世代でグラハム数を超えればクリア。</span>
-    <span>${ICON.a} 反物質</span><span>毎秒の予算（貯められない）。稼働中の設備が維持費を食い、余った分（余剰）で建設が進む。具現化装置・対消滅炉・瓶が反物質を生む。具現化装置と対消滅炉は、どちらも生成は流し込んだ物質の級で決まる（具現化装置は物質を消費しない、無償の対消滅炉）。</span>
-    <span>崩壊</span><span>維持費が供給を超えると、新しい設備から自動停止し、建設と研究も止まる（撤去で戻った分の建設は進む）。さらに、足りない割合と世界の級に応じて、放出した物質が燃える。燃える分だけ増え方が遅くなり、増える量を上回ると宇宙が巻き戻って、溜まった物質も減る。物質が尽きると崩壊。手動停止（F）や撤去で維持費を下げて立て直す。到達したマイルストーンと大目標は、巻き戻っても失われない。</span>
-    <span>配線</span><span>設備の三角が口（内向き＝入口、外向き＝出口）。口が向かい合えば直結、離れていればパイプでつなぐ。パイプは無料で、建設を待たずにすぐ使える。パイプはドラッグした順につながり、隣に並べただけではつながらない。余った端は、向かいの口に自動でつながる。出口どうし・入口どうしをつなぐと赤くなる。物質（${ICON.m} 琥珀）とカウント（${ICON.r} シアン）は別のパイプ。</span>
-    <span>コピー禁止</span><span>物質は複製できない。分けたいときは発散プリズム（量が分かれるだけ）。</span>
-    <span>瓶</span><span>アセンションで工場全体が1つの関数（瓶）になる。再帰的リアクターのドックに接して置くと、何度も適用できる。1つの瓶が動かせるのは1台だけで、挿した瓶は発電しない。置くほど次の瓶の建設費は上がる。時間で回った回数は瓶に閉じ込められる。待つほど強い瓶になる。</span>
-    <span>対角化</span><span>物質デジタイザーで物質の桁数をカウントに変え、再帰的リアクターのカウント口に入れる。自分の大きさで自分を回すと、増え方が一段上がる。その仕組みを瓶に詰めることが次の世代への鍵。</span>
-    <span>研究</span><span>余った反物質の一部を研究に回す（割合は研究パネルで変える）。施設も改良も今の世代だけのもので、「永続」だけが次の世代に残る。デジタイザーが読めるカウントには上限があり、研究で桁、塔、矢印と広げる。瓶の中には上限がない。維持費のある研究は、払っている間だけ効く。不足すると施設より先に止まる。</span>
-    <span>詰め直し</span><span>行き詰まったら、世代を進めずに今の工場を瓶に詰め直せる（マップはリセット）。</span>
-  </div>
-  <h2 style="margin-top:14px">操作</h2>
-  <div class="help-grid">
-    <kbd>左クリック</kbd><span>配置 / 選択（パイプ・撤去はドラッグ可）</span>
-    <kbd>右クリック・Esc</kbd><span>ツールの取消・選択解除</span>
-    <kbd>1〜9</kbd><span>設備を選ぶ</span>
-    <kbd>P / O / X</kbd><span>物質パイプ / カウントパイプ / 撤去</span>
-    <kbd>R</kbd><span>置く向き・選択中の設備を回す（無料）</span>
-    <kbd>V</kbd><span>置く形・選択中の設備を左右に裏返す（無料）。主流の向きはそのままで、分岐する側が入れ替わる</span>
-    <kbd>M</kbd><span>選択中の具現化装置を、岩の縁の別のマスへ移動（無料）</span>
-    <kbd>F / Delete</kbd><span>選択中の設備を停止・再開 / 撤去</span>
-    <kbd>Q / E</kbd><span>視点を 60° 回す</span>
-    <kbd>ホイール・Tab</kbd><span>建築ビュー ↔ 全景</span>
-    <kbd>T</kbd><span>研究パネルの開閉</span>
-    <kbd>B</kbd><span>建設キューの開閉</span>
-    <kbd>Space</kbd><span>一時停止（止めている間に設計できる）</span>
-    <kbd>- / +</kbd><span>時間の速さを1段下げる / 上げる</span>
-  </div>
-  <div class="btns"><button class="btn primary" data-act="close">閉じる</button></div>`;
 }
 
 // 次のアセンションで得られる施設（auto）、研究できるようになる施設（research）
