@@ -84,6 +84,7 @@ interface BVis {
   spinAxis?: 'y' | 'z';
   flicker?: THREE.MeshStandardMaterial;
   pulse?: { base: number; amp: number; speed: number };
+  idleGlow?: number; // 動いていないときの発光（未指定なら最後の値のまま）
   ports: { mesh: THREE.Mesh; id: string }[];
   status: THREE.Mesh;
   bar: THREE.Mesh;
@@ -614,16 +615,21 @@ export class GameView {
         const on = d.connected.get(p.id);
         // 詳細パネルで行を指している口は、大きく脈打たせて目立たせる
         const hot = p.id === hotPort;
+        // パイプがつながっていない具現化装置の入口は、つなぐ先として穏やかに脈打たせる
+        const call = !hot && !on && b.type === 'gate';
+        const wave = Math.sin(this.time * (call ? 4 : 10));
         (p.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = hot
-          ? 3 + Math.sin(this.time * 10)
-          : on
-            ? 1.6
-            : 0.25;
-        (p.mesh.material as THREE.MeshStandardMaterial).opacity = hot || on ? 1 : 0.6;
-        p.mesh.scale.setScalar(hot ? 2 + 0.3 * Math.sin(this.time * 10) : 1);
+          ? 3 + wave
+          : call
+            ? 2.2 + wave
+            : on
+              ? 1.6
+              : 0.25;
+        (p.mesh.material as THREE.MeshStandardMaterial).opacity = hot || on || call ? 1 : 0.6;
+        p.mesh.scale.setScalar(hot ? 2 + 0.3 * wave : call ? 1.6 + 0.2 * wave : 1);
         // 台座に変わった瓶には口がない
         p.mesh.visible = hot || !d.closed.has(p.id);
-        p.mesh.position.y = hot ? 0.3 : 0.12;
+        p.mesh.position.y = hot || call ? 0.3 : 0.12;
         if (hot) {
           const ring = this.portRing;
           ring.visible = true;
@@ -631,7 +637,13 @@ export class GameView {
           ring.scale.setScalar(1.4 + 0.25 * Math.sin(this.time * 10));
         }
       }
-      v.group.userData.active = b.built && !b.autoStop && !b.manualStop && !part;
+      // 具現化装置は、反物質を生んでいる間だけ縁が揺らぐ
+      v.group.userData.active =
+        b.built &&
+        !b.autoStop &&
+        !b.manualStop &&
+        !part &&
+        (b.type !== 'gate' || d.breakdown.gate > 0);
       v.group.userData.rate =
         b.type === 'iterator' &&
         byNode.has(b.id) &&
@@ -785,6 +797,7 @@ export class GameView {
       spinAxis: bv.spinAxis,
       flicker: bv.flicker,
       pulse: bv.pulse,
+      idleGlow: bv.idleGlow,
       setDocked: bv.setDocked,
       ports,
       status,
@@ -1158,7 +1171,7 @@ export class GameView {
         const pl = v.pulse ?? { base: 1.6, amp: 0.5, speed: 13 };
         v.flicker.emissiveIntensity =
           pl.base + Math.sin(this.time * pl.speed + v.group.position.x) * pl.amp;
-      }
+      } else if (v.flicker && v.idleGlow != null && !act) v.flicker.emissiveIntensity = v.idleGlow;
       v.group.children.forEach((c) => {
         if (c.userData.billboard) c.rotation.y = this.az + this.orbit + v.group.rotation.y * -1;
       });

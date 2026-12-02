@@ -3,14 +3,12 @@ import { mulNum, num, toNumber, ZERO } from '../src/core/big';
 import { DEFS, GENS, NAMED, namedById } from '../src/core/defs';
 import {
   GEN_START_UTIL,
-  gateOutputAt,
   genEfficiency,
   generatorTerms,
   genInputAt,
   genRatedInput,
   genUtilization,
   newGame,
-  utilization,
 } from '../src/core/sim';
 import { evalTerms } from '../src/core/terms';
 import { gapText, generatorRates } from '../src/stats';
@@ -33,14 +31,13 @@ describe('対消滅炉の稼働率と効率', () => {
       expect(e).toBe(0);
     }
   });
-  it('genInputAt と gateOutputAt は稼働率の逆', () => {
+  it('genInputAt は稼働率の逆', () => {
     for (let g = 1; g <= GENS.length; g++)
       for (const u of [0.25, 0.5, 0.75, 1]) {
         // 第7世代には対応する値のない区間があり、その上の端になる。要求値なので下回ってはいけない
         const got = genUtilization(g, genInputAt(g, u));
         expect(got, `${g}:${u}`).toBeGreaterThan(u - 1e-3);
         expect(got, `${g}:${u}`).toBeLessThan(u + (g === 7 ? 0.02 : 1e-3));
-        expect(utilization(g, gateOutputAt(g, u)), `gate ${g}:${u}`).toBeCloseTo(u, 3);
       }
     expect(genUtilization(1, genInputAt(1, 0))).toBe(0);
     expect(toNumber(genInputAt(1, 0.5))).toBeCloseTo(75, 0);

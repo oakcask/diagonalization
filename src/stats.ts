@@ -16,8 +16,6 @@ import {
   GEN_RATED_SPAN,
   GEN_START_UTIL,
   type GrowthPart,
-  gateOutputAt,
-  gateTerms,
   genEfficiency,
   generatorTerms,
   genFloorUtil,
@@ -35,7 +33,6 @@ import {
   upkeepOf,
   upkeepTerms,
   upstream,
-  utilization,
   wellRate,
 } from './core/sim';
 import {
@@ -287,34 +284,13 @@ function genScaleLines(gen: number): string[] {
 }
 
 function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
-  if (b.type === 'gate') {
-    const u = utilization(s.gen, d.gateProbe);
-    const ref = `入力 ${BALANCE.gateRefInput} に対する回路の出力`;
-    const at = (x: number) => gateOutputAt(s.gen, x);
-    return [
-      {
-        label: '反物質生成',
-        value: antimatter(d.breakdown.gate),
-        lines: termLines(gateTerms(s, u)),
-      },
-      {
-        label: '稼働率',
-        value: fmtPct(u),
-        lines: [
-          ...(d.linked ? [] : [line('特異点との配線', 'つながっていない', 'bad')]),
-          line(ref, withIcon('m', esc(fmt(d.gateProbe))), u < 1 ? 'bad' : 'good'),
-          ...shortLines(at, d.gateProbe, u),
-          ...markLines(at, evalTerms(gateTerms(s, 1)), u),
-          note(`100% は今の目標「${targetName(s.gen)}」。間は桁数や塔の高さなどの級で測る`),
-        ],
-      },
-    ];
-  }
-  const gp = d.genPower.get(b.id);
+  const isGate = b.type === 'gate';
+  const gp = isGate ? d.breakdown.gate : d.genPower.get(b.id);
   if (gp == null) return [];
   const out: Stat = { label: '反物質生成', value: antimatter(gp), lines: [] };
-  if (b.type === 'generator') {
-    const v = d.values.ins[ni][0];
+  if (isGate || b.type === 'generator') {
+    // 具現化装置は、届いた物質で対消滅炉と同じだけ生む（物質は消費しない）
+    const v = isGate ? d.gate : d.values.ins[ni][0];
     const rated = genRatedInput(s.gen);
     const u = genUtilization(s.gen, v);
     const at = (x: number) => genInputAt(s.gen, x);
@@ -323,18 +299,26 @@ function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
     if (u < 1) out.lines.push(line('稼働率 100% なら', antimatter(full)));
     const [util, eff] = generatorRates(s.gen, v);
     const over = cmp(v, rated) > 0;
+    const utilStat: Stat = {
+      label: util[0],
+      value: util[1],
+      lines: [
+        ...(isGate && !d.linked ? [line('特異点との配線', 'つながっていない', 'bad')] : []),
+        line(
+          isGate ? '届いている物質' : '今の入力',
+          withIcon('m', esc(fmt(v))),
+          u < 1 ? 'bad' : 'good',
+        ),
+        ...shortLines(at, v, u),
+        ...markLines(at, full, u),
+        ...genScaleLines(s.gen),
+        ...(isGate ? [note('対消滅炉と同じ。届いた物質は消費せず、世界へ出る')] : []),
+      ],
+    };
+    if (isGate) return [out, utilStat];
     return [
       out,
-      {
-        label: util[0],
-        value: util[1],
-        lines: [
-          line('今の入力', withIcon('m', esc(fmt(v))), u < 1 ? 'bad' : 'good'),
-          ...shortLines(at, v, u),
-          ...markLines(at, full, u),
-          ...genScaleLines(s.gen),
-        ],
-      },
+      utilStat,
       {
         label: eff[0],
         value: eff[1],
@@ -633,7 +617,7 @@ export function techUpkeepTip(s: GameState, n: TechNode): string {
 // 上部バー：供給と維持費の内訳
 export function powerTip(s: GameState, d: Derived): string {
   const bd = d.breakdown;
-  const u = utilization(s.gen, d.gateProbe);
+  const u = genUtilization(s.gen, d.gate);
   const gens = [...d.genPower.keys()].filter(
     (id) => s.buildings.find((b) => b.id === id)?.type === 'generator',
   );
@@ -644,7 +628,7 @@ export function powerTip(s: GameState, d: Derived): string {
     ...unlessTrivial(termLines(baseSupplyTerms(s))),
     row(`マイルストーン × ${s.milestones.length}`, `+${bd.milestones.toFixed(1)}`),
     row('具現化装置', `+${bd.gate.toFixed(1)}`),
-    ...termLines(gateTerms(s, u)),
+    ...termLines(generatorTerms(s, u)),
   ];
   if (gens.length)
     supply.push(

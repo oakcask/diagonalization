@@ -5,7 +5,6 @@ import { OMEGA } from '../src/core/law';
 import {
   costOf,
   derive,
-  gateTerms,
   generatorTerms,
   genUtilization,
   growthParts,
@@ -16,7 +15,6 @@ import {
   remove,
   stalledUpstream,
   step,
-  utilization,
 } from '../src/core/sim';
 import { researchCost, stat, statFactors } from '../src/core/tech';
 import { evalTerms } from '../src/core/terms';
@@ -92,12 +90,14 @@ describe('設備の表示', () => {
   it('具現化装置の稼働率と生成の内訳が、実際の生成と合う', () => {
     const { s, x } = line();
     const gate = requireValue(s.buildings.find((b) => b.type === 'gate'));
+    // 生成は届いた物質で決まる（対消滅炉と同じ）ので、特異点から少し流しておく
+    s.wellCount = 10;
     const d = derive(s);
     expect(d.linked).toBe(true);
-    const u = utilization(s.gen, d.gateProbe);
+    const u = genUtilization(s.gen, d.gate);
     expect(u).toBeGreaterThan(0);
     expect(u).toBeLessThan(1);
-    expect(d.breakdown.gate).toBeCloseTo(evalTerms(gateTerms(s, u)));
+    expect(d.breakdown.gate).toBeCloseTo(evalTerms(generatorTerms(s, u)));
     expect(requireValue(stats(s, gate.id).get('稼働率')).lines.length).toBeGreaterThan(1);
     // 止まった設備は素通しになり、稼働率が下がる理由として出る
     x.autoStop = true;

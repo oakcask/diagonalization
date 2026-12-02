@@ -104,7 +104,7 @@ export const DEFS: Record<BType, BDef> = {
     size: 1,
     build: 0,
     upkeep: 0,
-    desc: '世界への出口。特異点からここまでの回路の増幅力に応じて反物質を生む（定格あり。届いた物質の量そのものには左右されない）。',
+    desc: '世界への出口。届いた物質の級に応じて、対消滅炉と同じだけ反物質を生む（定格あり）。物質は消費せず世界へ出す。',
     ports: [inW()],
     color: 0xffb347,
     fixed: true,
