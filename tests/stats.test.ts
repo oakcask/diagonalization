@@ -280,7 +280,21 @@ describe('設備の表示', () => {
     expect(rateLabel(2, d(1e13), at)).toBe('×10^10^13.0 /秒');
     // 累乗として読める速さと、測れない大きさの値は累乗のまま
     expect(rateLabel(2, Math.log10(1.5), at)).toBe('^1.50 /秒');
-    expect(rateLabel(2, 1e-9, GRAHAM)).toMatch(/^\^1\.0000/);
+    expect(rateLabel(2, 1e-3, GRAHAM)).toMatch(/^\^1\.002/);
+  });
+  it('毎秒の変化がごく小さければ、1 進むのにかかる時間で表す', () => {
+    expect(rateLabel(0, 0.5, num(3))).toBe('+0.50 /秒');
+    expect(rateLabel(0, 1 / 30, num(3))).toBe('30秒ごとに +1');
+    expect(rateLabel(0, -1 / 90, num(3))).toBe('1.5分ごとに −1');
+    expect(rateLabel(1, 1 / (3 * 86400), num(3))).toBe('3日ごとに ×10');
+    expect(rateLabel(1, -1 / 7200, num(3))).toBe('2時間ごとに ÷10');
+    expect(rateLabel(2, 1e-9, GRAHAM)).toBe('32年ごとに ^10');
+    expect(rateLabel(3, 1 / 600, GRAHAM)).toBe('10分ごとに 塔 +1段');
+    expect(rateLabel(3, 2, GRAHAM)).toBe('塔 +2段 /秒');
+    expect(rateLabel(OMEGA, 1e-12, GRAHAM)).toBe('3.17e4年ごとに 矢印の入れ子 +1重');
+    // 桁数の増え方が遅いとき
+    const at = pow10(num(5.384e15));
+    expect(rateLabel(2, Math.LOG10E / 3600 / 5.384e15, at)).toBe('1時間ごとに ×10');
   });
   it('桁数の伸びを、流量の桁数と並べて出す', () => {
     const { s, x } = line();

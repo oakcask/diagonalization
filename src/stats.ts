@@ -110,6 +110,29 @@ function idleLines(s: GameState, st: TechStat): string[] {
 
 const signed = (x: number) => `${x < 0 ? '' : '+'}${sig(x)}`;
 
+const UNITS: [number, string][] = [
+  [365.25 * 86400, '年'],
+  [86400, '日'],
+  [3600, '時間'],
+  [60, '分'],
+  [1, '秒'],
+];
+// 秒数を、読みやすい単位の長さにする
+export function duration(sec: number): string {
+  const [u, name] = UNITS.find(([u]) => sec >= u) ?? [1, '秒'];
+  const x = sec / u;
+  const n = x < 10 ? String(Number(x.toFixed(1))) : x < 1e4 ? String(Math.round(x)) : sig(x);
+  return `${n}${name}`;
+}
+
+// 毎秒 d ずつ進む量を、1 進むのにかかる時間で表す（遅すぎて毎秒の値が読みにくいとき）
+const every = (d: number, step: string) => `${duration(1 / Math.abs(d))}ごとに ${step}`;
+// 毎秒の値がこれより小さければ、1 進むのにかかる時間で表す
+const SLOW = 0.1;
+const slow = (d: number) => d !== 0 && Math.abs(d) < SLOW;
+// 毎秒 10^d 倍。1 との差が見えないほど小さければ、10 倍になる時間で表す
+const slowFactor = (d: number) => d !== 0 && Math.abs(10 ** d - 1) < 1e-3;
+
 // 10^d。1 にごく近ければ、1 との差が見える桁まで出す
 function factor(d: number): string {
   const x = Math.abs(10 ** d - 1);
@@ -126,20 +149,33 @@ function digitGain(at: Big, d: number): Big | null {
 }
 
 // 座標 φ_j で毎秒 d ずつ伸びるときの表記。at は今の値。
-// 1 にごく近い累乗（^1.000000001 など）は変化が読み取れないので、今の値に対する倍率で表す
+// 1 にごく近い累乗（^1.000000001 など）は変化が読み取れないので、今の値に対する倍率で表す。
+// 毎秒の変化がごく小さければ、ひと区切り進むのにかかる時間で表す（「3日ごとに +1」）
 export function rateLabel(j: number, d: number, at: Big): string {
-  if (j === 0) return `${d < 0 ? '−' : '+'}${fmt(num(Math.abs(d)))} /秒`;
-  if (j === 1) return `×${factor(d)} /秒`;
+  const sign = d < 0 ? '−' : '+';
+  if (j === 0) {
+    if (slow(d)) return every(d, `${sign}1`);
+    return `${sign}${fmt(num(Math.abs(d)))} /秒`;
+  }
+  const times = d < 0 ? '÷' : '×';
+  if (j === 1) return slowFactor(d) ? every(d, `${times}10`) : `×${factor(d)} /秒`;
   if (j === 2) {
     const gain = digitGain(at, d);
-    if (!gain) return `^${factor(d)} /秒`;
-    const times = isPlain(gain) ? factor(gain.h) : fmt(pow10(gain));
-    return `${d < 0 ? '÷' : '×'}${times} /秒`;
+    if (!gain) return slowFactor(d) ? every(d, `^${d < 0 ? '0.1' : '10'}`) : `^${factor(d)} /秒`;
+    if (isPlain(gain) && slowFactor(gain.h)) return every(gain.h, `${times}10`);
+    const n = isPlain(gain) ? factor(gain.h) : fmt(pow10(gain));
+    return `${times}${n} /秒`;
   }
-  if (j === 3) return `塔 ${signed(d)}段 /秒`;
-  if (j >= OMEGA) return `矢印の入れ子 ${signed(d)}重 /秒`;
-  const arrows = j - 1;
-  return `10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`} 高さ ${signed(d)} /秒`;
+  const unit =
+    j === 3
+      ? (x: string) => `塔 ${x}段`
+      : j >= OMEGA
+        ? (x: string) => `矢印の入れ子 ${x}重`
+        : (x: string) => {
+            const arrows = j - 1;
+            return `10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`} 高さ ${x}`;
+          };
+  return slow(d) ? every(d, unit(`${sign}1`)) : `${unit(signed(d))} /秒`;
 }
 
 // 口の呼び名。向き（入力・出力）ごとに 1, 2 と番号を振り、1つしかなければ番号なし
