@@ -34,6 +34,7 @@ import {
 } from './core/sim';
 import { available, expireGenTech, obtainable, techLevel, treeOf } from './core/tech';
 import { fmtWait, type Wait } from './core/wait';
+import { glossaryHtml, termify } from './glossary';
 import { guideNote, guideOn, guideStep, toolKeys } from './guide';
 import { antimatter, esc, fmtPct, ICON, row, tipAttr, tipText, withIcon } from './html';
 import { requireValue } from './required';
@@ -46,6 +47,7 @@ import {
   rateLabel,
   statTip,
 } from './stats';
+import { type TipSource, TipStack } from './tips';
 
 export type Tool =
   | { kind: 'select' }
@@ -169,6 +171,50 @@ function nextMilestone(s: GameState) {
 
 // 進捗バーが追いつく時定数（秒）。この3倍ほどでほぼ追いつく
 const GOAL_CHASE = 0.25;
+
+// HUD の要素のツールチップ。要素を隠さないように、パレットと研究は右、詳細は左、ほかは枠の下（入らなければ上）に置く
+function hudSource(target: HTMLElement): TipSource | null {
+  const term = target.dataset.term;
+  const html = term ? glossaryHtml(term) : (target.dataset.tip ?? '');
+  if (!html) return null;
+  const r = target.getBoundingClientRect();
+  return {
+    key: term ? `term:${term}` : 'tip',
+    html,
+    anchor: r,
+    nest: true,
+    pos: (w, h) => {
+      const side = target.closest('#palette, #tech')?.getBoundingClientRect();
+      const insp = target.closest('#inspector')?.getBoundingClientRect();
+      const box = (target.closest('.tb') ?? target).getBoundingClientRect();
+      const x = side ? side.right + 8 : insp ? insp.left - 8 - w : r.left;
+      const y =
+        side || insp
+          ? r.top
+          : box.bottom + 6 + h > window.innerHeight - 8
+            ? box.top - 6 - h
+            : box.bottom + 6;
+      return [x, y];
+    },
+  };
+}
+
+// マップのマスのツールチップ。ポインタについて動く。配置中は、ゴーストと口を隠さないように離す
+function mapSource(map: MapTip, mx: number, my: number): TipSource | null {
+  if (!map.html) return null;
+  return {
+    key: 'map',
+    html: map.html,
+    anchor: new DOMRect(mx, my, 0, 0),
+    nest: false,
+    cls: map.place ? 'place' : undefined,
+    pos: (w, h) => {
+      const [right, left, down] = map.place ? [64, 64, 44] : [18, 14, 16];
+      const x = mx + right + w > window.innerWidth ? mx - left - w : mx + right;
+      return [x, Math.min(window.innerHeight - h - 8, my + down)];
+    },
+  };
+}
 
 export class UI {
   paletteSig = '';
@@ -346,7 +392,7 @@ export class UI {
   setHtml(el: HTMLElement, html: string) {
     if (this.htmlOf.get(el) === html) return;
     this.htmlOf.set(el, html);
-    el.innerHTML = html;
+    el.innerHTML = termify(html);
   }
 
   fill(slot: string, html: string) {
@@ -504,7 +550,7 @@ export class UI {
     this.msHtml = html;
     const list = this.msEl.querySelector('.ms-list');
     const top = list ? list.scrollTop : 0;
-    this.msEl.innerHTML = html;
+    this.msEl.innerHTML = termify(html);
     const nl = this.msEl.querySelector('.ms-list');
     if (nl) nl.scrollTop = top;
   }
@@ -562,7 +608,9 @@ export class UI {
           })
           .join('') || '<div style="color:var(--dim);padding:4px">まだ瓶はありません</div>'
       : `<div style="color:var(--dim);padding:4px 6px;font-size:11px">${s.bottles.length ? `「${DEFS.bottle.name}」を研究すると、瓶を置けます` : '1回目のアセンションで、この世代の工場が瓶になります'}</div>`;
-    this.tools.innerHTML = `<h3>設備</h3>${tools || '<div style="color:var(--dim);padding:4px 6px;font-size:11px">研究パネル（T）で研究すると、建てられるようになります</div>'}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`;
+    this.tools.innerHTML = termify(
+      `<h3>設備</h3>${tools || '<div style="color:var(--dim);padding:4px 6px;font-size:11px">研究パネル（T）で研究すると、建てられるようになります</div>'}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`,
+    );
   }
 
   // 画面のコンパス。heading は北が画面の上から時計回りに何ラジアン回っているか
@@ -576,13 +624,10 @@ export class UI {
   }
 
   pointer: { x: number; y: number } | null = null;
-  // ポインタが乗っている data-tip 付きの要素。上部バーは描き直されるので毎回探し直す
-  tipTarget(): HTMLElement | null {
-    if (!this.pointer) return null;
-    const el =
-      document
-        .elementFromPoint(this.pointer.x, this.pointer.y)
-        ?.closest<HTMLElement>('[data-tip]') ?? null;
+  tips = new TipStack($('tooltip'));
+  // ポインタが乗っている data-tip 付きの要素か用語。上部バーは描き直されるので毎回探し直す
+  tipTarget(under: Element | null): HTMLElement | null {
+    const el = under?.closest<HTMLElement>('[data-tip], [data-term]') ?? null;
     // 省略表示の全文を出すものは、実際に省略されているときだけ
     if (el && el.dataset.tipClipped != null && el.scrollWidth <= el.clientWidth) return null;
     return el;
@@ -597,48 +642,27 @@ export class UI {
     return el ? Number(el.dataset.port) : null;
   }
 
-  tipHtml = '';
-  // ポインタが乗っているもの（HUD の要素かマップのマス）のツールチップ
+  // ポインタが乗っているもの（HUD の要素かマップのマス）のツールチップ。
+  // HUD のツールチップにはポインタを移せて、中の用語に乗せると説明が入れ子で開く
   tooltip(map: MapTip | null, mx: number, my: number) {
-    const el = $('tooltip');
-    const target = this.tipTarget();
-    const html = target ? requireValue(target.dataset.tip) : (map?.html ?? '');
-    if (!html) {
-      el.classList.add('hidden');
-      this.tipHtml = '';
+    const p = this.pointer;
+    const now = performance.now();
+    if (!p) {
+      if (map) this.tips.update(0, mapSource(map, mx, my), mx, my, now);
+      else this.tips.close(0);
       return;
     }
-    if (html !== this.tipHtml) {
-      this.tipHtml = html;
-      el.innerHTML = html;
+    const under = document.elementFromPoint(p.x, p.y);
+    const level = this.tips.layerAt(under);
+    if (level >= 0) {
+      const term = under?.closest<HTMLElement>('[data-term]');
+      const src = term ? this.tips.termSource(level, term) : null;
+      this.tips.update(level + 1, src, p.x, p.y, now);
+      return;
     }
-    el.classList.remove('hidden');
-    el.classList.toggle('hud', !!target);
-    const place = !target && !!map?.place;
-    el.classList.toggle('place', place);
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    // 配置中は、ゴーストと口を隠さないように離す
-    const [right, left, down] = place ? [64, 64, 44] : [18, 14, 16];
-    let x = mx + right + w > window.innerWidth ? mx - left - w : mx + right;
-    let y = Math.min(window.innerHeight - h - 8, my + down);
-    if (target) {
-      // HUD では要素を隠さないように、パレットと研究は右、詳細は左、ほかは枠の下（入らなければ上）に置く
-      const side = target.closest('#palette, #tech')?.getBoundingClientRect();
-      const insp = target.closest('#inspector')?.getBoundingClientRect();
-      const r = target.getBoundingClientRect();
-      const box = (target.closest('.tb') ?? target).getBoundingClientRect();
-      x = side ? side.right + 8 : insp ? insp.left - 8 - w : r.left;
-      y =
-        side || insp
-          ? r.top
-          : box.bottom + 6 + h > window.innerHeight - 8
-            ? box.top - 6 - h
-            : box.bottom + 6;
-      x = Math.max(8, Math.min(window.innerWidth - w - 8, x));
-      y = Math.max(8, Math.min(window.innerHeight - h - 8, y));
-    }
-    el.style.transform = `translate(${x}px, ${y}px)`;
+    const target = this.tipTarget(under);
+    const src = target ? hudSource(target) : map ? mapSource(map, mx, my) : null;
+    this.tips.update(0, src, p.x, p.y, now);
   }
 
   inspector(s: GameState, d: Derived, b: Building | null) {
@@ -660,7 +684,8 @@ export class UI {
           `<div class="row"><span class="k">分配比 r（出力 1 へ）</span><span class="v" id="ratiov"></span></div><input id="ratio" type="range" min="5" max="95" step="5" value="${Math.round(b.ratio * 100)}">`,
         );
       const fixed = def.fixed;
-      el.innerHTML = `<div class="en">${esc(def.en)}</div><h2>${def.name}${bt ? ` <small style="color:var(--dim)">瓶 #${bt.id}</small>` : ''}</h2>
+      el.innerHTML =
+        termify(`<div class="en">${esc(def.en)}</div><h2>${def.name}${bt ? ` <small style="color:var(--dim)">瓶 #${bt.id}</small>` : ''}</h2>
         <div class="desc">${esc(def.desc)}${b.type === 'diag' ? '<br>カウント m を入れると、瓶の増え方を m 段持ち上げる。m が巨大なら矢印の本数そのものが巨大数になる（f_ω）。' : ''}</div>
         <div id="insp-dyn"></div>
         ${controls.join('')}
@@ -668,7 +693,7 @@ export class UI {
           ${b.type === 'well' ? '' : '<button class="btn" data-act="rot">回転 (R)</button>'}
           ${canFlip(b.type, b.size) ? '<button class="btn" data-act="flip">反転 (V)</button>' : ''}
           ${fixed ? (DEFS[b.type].rimOnly ? '<button class="btn" data-act="move">移動 (M)</button>' : '') : `<button class="btn" data-act="stop" id="stopbtn">停止 (F)</button><button class="btn danger" data-act="remove">撤去 (Del)</button>`}
-        </div>`;
+        </div>`);
     }
     const hot = this.hoveredPort();
     const rows = facilityStats(s, d, b).map((st) => {
@@ -677,7 +702,7 @@ export class UI {
       const tip = st.lines.length ? tipAttr(statTip(st)) : '';
       return `<div class="row${cls}" ${port} ${tip}><span class="k">${st.label}</span><span class="v">${st.value}</span></div>`;
     });
-    $('insp-dyn').innerHTML = rows.join('');
+    $('insp-dyn').innerHTML = termify(rows.join(''));
     const rv = document.getElementById('ratiov');
     if (rv) rv.textContent = `${Math.round(b.ratio * 100)}% / ${Math.round((1 - b.ratio) * 100)}%`;
     const sb = document.getElementById('stopbtn');
@@ -690,9 +715,9 @@ export class UI {
     if (sig === this.actionsSig) return;
     this.actionsSig = sig;
     const last = s.gen >= MAX_GEN;
-    $('actions').innerHTML = `
+    $('actions').innerHTML = termify(`
       ${last ? '' : `<button class="ascend ${can ? 'ready' : ''}" data-act="ascend" ${can ? '' : 'disabled'} ${guideOn() ? tipAttr(`<div class="tn">アセンション</div>${guideNote('今の岩と工場をまるごと1つの瓶に詰めて、次の世代へ進む。マップは空に戻る。瓶の増え方は工場の配線で決まる。時間で回る再帰的リアクターがあれば、その回数も瓶に閉じ込められるので、詰める前に待つほど強くなる。')}`) : ''}>${can ? '✦ アセンション（瓶詰め）' : `大目標「${esc(currentTarget(s).name)}」で瓶詰め可能`}</button>`}
-      <button class="btn small" data-act="sub" ${canSubBottle(s) ? '' : 'disabled'} ${tipAttr(esc('世代を進めずに、今の工場を瓶に詰め直す（マップはリセットされる）') + guideNote('行き詰まったときの立て直しに使う。'))}>詰め直し（世代はそのまま）</button>`;
+      <button class="btn small" data-act="sub" ${canSubBottle(s) ? '' : 'disabled'} ${tipAttr(esc('世代を進めずに、今の工場を瓶に詰め直す（マップはリセットされる）') + guideNote('行き詰まったときの立て直しに使う。'))}>詰め直し（世代はそのまま）</button>`);
   }
 
   hint(s: GameState, d: Derived, tool: Tool, selected: Building | null) {
@@ -727,7 +752,7 @@ export class UI {
 
   modal(html: string, onClick?: (act: string, el: HTMLElement) => void) {
     const m = $('modal');
-    m.innerHTML = `<div class="card">${html}</div>`;
+    m.innerHTML = termify(`<div class="card">${html}</div>`);
     m.classList.remove('hidden');
     m.onclick = (e) => {
       const el = (e.target as HTMLElement).closest('[data-act]') as HTMLElement | null;

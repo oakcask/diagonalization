@@ -981,7 +981,7 @@ input.seed {
   width: 120px;
 }
 
-#tooltip {
+:is(#tooltip, .tooltip) {
   position: fixed;
   left: 0;
   top: 0;
@@ -996,12 +996,28 @@ input.seed {
   font-size: 12px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
 }
-#tooltip.hud {
+:is(#tooltip, .tooltip).hud {
   min-width: 0;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-#tooltip.place {
+/* HUD と用語のツールチップには、中の用語をたどるためにポインタを移せる */
+:is(#tooltip, .tooltip).hud {
+  pointer-events: auto;
+}
+:is(#tooltip, .tooltip).sub {
+  max-width: 300px;
+}
+/* 巨大数の用語。乗せると説明が出る */
+.term {
+  cursor: help;
+  text-decoration: underline dotted color-mix(in srgb, currentColor 55%, transparent);
+  text-underline-offset: 3px;
+}
+:is(#tooltip, .tooltip) .term {
+  text-decoration-color: var(--violet);
+}
+:is(#tooltip, .tooltip).place {
   display: grid;
   grid-template-columns: auto auto;
   gap: 2px 8px;
@@ -1010,7 +1026,7 @@ input.seed {
   padding: 5px 8px;
   font-size: 11px;
 }
-#tooltip.place .dock {
+:is(#tooltip, .tooltip).place .dock {
   grid-column: 1 / -1;
   max-width: 240px;
   margin-top: 3px;
@@ -1018,20 +1034,20 @@ input.seed {
   border-top: 1px solid var(--line);
   line-height: 1.5;
 }
-#tooltip.place .dock.hit {
+:is(#tooltip, .tooltip).place .dock.hit {
   color: #7dffb0;
 }
-#tooltip.place .dock.bad {
+:is(#tooltip, .tooltip).place .dock.bad {
   color: #ff6b6b;
 }
-#tooltip.place .dock.warn {
+:is(#tooltip, .tooltip).place .dock.warn {
   color: #ffb347;
 }
 #inspector .part,
-#tooltip .tr b .part {
+:is(#tooltip, .tooltip) .tr b .part {
   color: #6be07a;
 }
-#tooltip kbd {
+:is(#tooltip, .tooltip) kbd {
   display: inline-block;
   font-family: var(--mono);
   font-size: 10px;
@@ -1042,26 +1058,26 @@ input.seed {
   padding: 0 4px;
   margin-left: 2px;
 }
-#tooltip.place kbd {
+:is(#tooltip, .tooltip).place kbd {
   justify-self: end;
   margin-left: 0;
 }
-#tooltip .tn {
+:is(#tooltip, .tooltip) .tn {
   font-weight: 700;
   font-size: 13px;
 }
-#tooltip .te {
+:is(#tooltip, .tooltip) .te {
   font-size: 9.5px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--violet);
   margin-bottom: 4px;
 }
-#tooltip .td {
+:is(#tooltip, .tooltip) .td {
   color: var(--dim);
 }
 /* ガイドの解説 */
-#tooltip .tg {
+:is(#tooltip, .tooltip) .tg {
   margin-top: 6px;
   padding-top: 5px;
   border-top: 1px dashed var(--line);
@@ -1079,17 +1095,17 @@ input.seed {
   justify-content: space-between;
   margin-top: 3px;
 }
-#tooltip .tr {
+:is(#tooltip, .tooltip) .tr {
   display: flex;
   justify-content: space-between;
   gap: 12px;
   padding: 1px 0;
 }
-#tooltip .tr span {
+:is(#tooltip, .tooltip) .tr span {
   color: var(--dim);
   white-space: nowrap;
 }
-#tooltip .tr b {
+:is(#tooltip, .tooltip) .tr b {
   font-family: var(--mono);
   font-weight: 400;
   text-align: right;
@@ -1097,24 +1113,24 @@ input.seed {
 }
 
 /* 値の内訳 */
-#tooltip .tr + .tn {
+:is(#tooltip, .tooltip) .tr + .tn {
   margin-top: 6px;
 }
-#tooltip .tr.sub {
+:is(#tooltip, .tooltip) .tr.sub {
   padding: 0 0 0 10px;
   font-size: 11px;
 }
-#tooltip .tr.sub span {
+:is(#tooltip, .tooltip) .tr.sub span {
   white-space: normal;
 }
-#tooltip .tr.sub.good b {
+:is(#tooltip, .tooltip) .tr.sub.good b {
   color: var(--green);
 }
-#tooltip .tr.sub.bad b,
-#tooltip .tr.sub.bad span:has(+ b:empty) {
+:is(#tooltip, .tooltip) .tr.sub.bad b,
+:is(#tooltip, .tooltip) .tr.sub.bad span:has(+ b:empty) {
   color: var(--red);
 }
-#tooltip .tr.note {
+:is(#tooltip, .tooltip) .tr.note {
   color: var(--dim);
   font-size: 10px;
 }
@@ -1122,14 +1138,14 @@ input.seed {
   color: var(--green);
 }
 #inspector .good,
-#tooltip .tr b .good {
+:is(#tooltip, .tooltip) .tr b .good {
   color: var(--green);
 }
 .tc .bad {
   color: var(--red);
 }
 #inspector .bad,
-#tooltip .tr b .bad {
+:is(#tooltip, .tooltip) .tr b .bad {
   color: var(--red);
 }
 .tech-note,
@@ -1138,7 +1154,7 @@ input.seed {
   font-size: 11px;
 }
 #inspector .dim,
-#tooltip .tr b .dim {
+:is(#tooltip, .tooltip) .tr b .dim {
   color: var(--dim);
 }
 #inspector .row.has-tip {
