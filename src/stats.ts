@@ -49,6 +49,7 @@ import {
   upkeepNodes,
 } from './core/tech';
 import { evalTerms, type Term } from './core/terms';
+import { guideNote } from './guide';
 import { antimatter, esc, fmtCost, fmtPct, ICON, row, short, sig, withIcon } from './html';
 
 export interface Stat {
@@ -109,6 +110,29 @@ function idleLines(s: GameState, st: TechStat): string[] {
 
 const signed = (x: number) => `${x < 0 ? '' : '+'}${sig(x)}`;
 
+const UNITS: [number, string][] = [
+  [365.25 * 86400, '年'],
+  [86400, '日'],
+  [3600, '時間'],
+  [60, '分'],
+  [1, '秒'],
+];
+// 秒数を、読みやすい単位の長さにする
+export function duration(sec: number): string {
+  const [u, name] = UNITS.find(([u]) => sec >= u) ?? [1, '秒'];
+  const x = sec / u;
+  const n = x < 10 ? String(Number(x.toFixed(1))) : x < 1e4 ? String(Math.round(x)) : sig(x);
+  return `${n}${name}`;
+}
+
+// 毎秒 d ずつ進む量を、1 進むのにかかる時間で表す（遅すぎて毎秒の値が読みにくいとき）
+const every = (d: number, step: string) => `${duration(1 / Math.abs(d))}ごとに ${step}`;
+// 毎秒の値がこれより小さければ、1 進むのにかかる時間で表す
+const SLOW = 0.1;
+const slow = (d: number) => d !== 0 && Math.abs(d) < SLOW;
+// 毎秒 10^d 倍。1 との差が見えないほど小さければ、10 倍になる時間で表す
+const slowFactor = (d: number) => d !== 0 && Math.abs(10 ** d - 1) < 1e-3;
+
 // 10^d。1 にごく近ければ、1 との差が見える桁まで出す
 function factor(d: number): string {
   const x = Math.abs(10 ** d - 1);
@@ -125,20 +149,33 @@ function digitGain(at: Big, d: number): Big | null {
 }
 
 // 座標 φ_j で毎秒 d ずつ伸びるときの表記。at は今の値。
-// 1 にごく近い累乗（^1.000000001 など）は変化が読み取れないので、今の値に対する倍率で表す
+// 1 にごく近い累乗（^1.000000001 など）は変化が読み取れないので、今の値に対する倍率で表す。
+// 毎秒の変化がごく小さければ、ひと区切り進むのにかかる時間で表す（「3日ごとに +1」）
 export function rateLabel(j: number, d: number, at: Big): string {
-  if (j === 0) return `${d < 0 ? '−' : '+'}${fmt(num(Math.abs(d)))} /秒`;
-  if (j === 1) return `×${factor(d)} /秒`;
+  const sign = d < 0 ? '−' : '+';
+  if (j === 0) {
+    if (slow(d)) return every(d, `${sign}1`);
+    return `${sign}${fmt(num(Math.abs(d)))} /秒`;
+  }
+  const times = d < 0 ? '÷' : '×';
+  if (j === 1) return slowFactor(d) ? every(d, `${times}10`) : `×${factor(d)} /秒`;
   if (j === 2) {
     const gain = digitGain(at, d);
-    if (!gain) return `^${factor(d)} /秒`;
-    const times = isPlain(gain) ? factor(gain.h) : fmt(pow10(gain));
-    return `${d < 0 ? '÷' : '×'}${times} /秒`;
+    if (!gain) return slowFactor(d) ? every(d, `^${d < 0 ? '0.1' : '10'}`) : `^${factor(d)} /秒`;
+    if (isPlain(gain) && slowFactor(gain.h)) return every(gain.h, `${times}10`);
+    const n = isPlain(gain) ? factor(gain.h) : fmt(pow10(gain));
+    return `${times}${n} /秒`;
   }
-  if (j === 3) return `塔 ${signed(d)}段 /秒`;
-  if (j >= OMEGA) return `矢印の入れ子 ${signed(d)}重 /秒`;
-  const arrows = j - 1;
-  return `10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`} 高さ ${signed(d)} /秒`;
+  const unit =
+    j === 3
+      ? (x: string) => `塔 ${x}段`
+      : j >= OMEGA
+        ? (x: string) => `矢印の入れ子 ${x}重`
+        : (x: string) => {
+            const arrows = j - 1;
+            return `10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`} 高さ ${x}`;
+          };
+  return slow(d) ? every(d, unit(`${sign}1`)) : `${unit(signed(d))} /秒`;
 }
 
 // 口の呼び名。向き（入力・出力）ごとに 1, 2 と番号を振り、1つしかなければ番号なし
@@ -655,7 +692,7 @@ export function powerTip(s: GameState, d: Derived): string {
       row(`自動停止中の設備 × ${stopped}`, bad((d.need - d.demand).toFixed(1))),
       line('不足している間', '建設と研究が止まる', 'bad'),
     );
-  return `<div class="tn">${ICON.a} 供給 ${d.supply.toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.need.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}`;
+  return `<div class="tn">${ICON.a} 供給 ${d.supply.toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.need.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}${guideNote('反物質は毎秒の予算で、貯められない。稼働中の設備が維持費を食い、余った分で建設と研究が進む。維持費が供給を超えると、新しい設備から自動で止まり、物質が燃え始める。')}`;
 }
 
 // 物質の流れを変える設備1台の働き（流れる順に並べる）
@@ -786,6 +823,11 @@ export function matterTip(
   const stalled = stalledUpstream(s, d, gate.id);
   if (stalled.length)
     rows.push(row('素通しの設備', bad(`${stalled.length}台`)), ...stalledLines(stalled));
+  rows.push(
+    guideNote(
+      '物質は複製できない。分けたいときは発散プリズムで量を分ける。物質デジタイザーで桁数をカウントに変え、再帰的リアクターのカウント口に入れると、自分の大きさで自分を回せる（対角化）。',
+    ),
+  );
   return rows.join('');
 }
 
@@ -815,7 +857,13 @@ function growthRows(s: GameState, d: Derived, j: number | null): string[] {
   };
   const tone = (x: number): Tone => (x > 0 ? 'good' : x < 0 ? 'bad' : '');
   for (const p of [...g.parts].sort((a, b) => b.d - a.d))
-    rows.push(line(name(p), `${rateLabel(coord, p.d, d.gate)}${share(p.d)}`, tone(p.d)));
+    rows.push(
+      line(
+        name(p),
+        p.tiny ? '測れないほど小さい' : `${rateLabel(coord, p.d, d.gate)}${share(p.d)}`,
+        tone(p.d),
+      ),
+    );
   // 同時に進むことで、別々に進めた合計より増える（減る）分
   const rest = g.total - sum;
   if (g.parts.length > 1 && Math.abs(rest) > Math.abs(g.total) * 0.01)

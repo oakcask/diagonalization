@@ -16,6 +16,7 @@ import {
   techUpkeep,
   treeOf,
 } from './core/tech';
+import { termify } from './glossary';
 import { esc, fmtCost, short, tipAttr, tipText, withIcon } from './html';
 import { requireValue } from './required';
 import { researchTip, techUpkeepTip } from './stats';
@@ -202,7 +203,7 @@ export class TechPanel {
     const card = (id: string) => this.list.querySelector(`[data-card="${id}"]`);
     const hover = this.list.querySelector<HTMLElement>('[data-card]:hover')?.dataset.card;
     const before = hover ? card(hover)?.getBoundingClientRect().top : undefined;
-    this.list.innerHTML = `
+    this.list.innerHTML = termify(`
       <h3>テクノロジー</h3>${nodes
         .filter(shown)
         .map((n) => this.card(s, n))
@@ -219,7 +220,7 @@ export class TechPanel {
               )
               .join('')}`
           : ''
-      }`;
+      }`);
     const after = hover ? card(hover)?.getBoundingClientRect().top : undefined;
     if (before != null && after != null) this.body.scrollTop += after - before;
   }

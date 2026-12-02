@@ -777,8 +777,12 @@ function growthCoord(j: number, x: Big): number | null {
 
 export interface GrowthPart {
   id: number; // 特異点か、時間で回る再帰的リアクター
-  d: number;
+  d: number; // 測れないほど小さければ 0
+  tiny?: true; // 今の座標の値に比べて小さすぎ、浮動小数の差では測れない
 }
+
+// 座標の値 y0 に対して、これより小さい伸びは丸め誤差に埋もれる
+const GROWTH_RESOLUTION = 1e-12;
 
 // 具現化装置の流量の、今から1秒間の伸び（座標 φ_j）。parts は、それだけを1秒進めたときの伸び。
 // 座標で測れなければ null
@@ -802,14 +806,16 @@ export function growthParts(
     const y = growthCoord(j, evalGraph({ ...d.graph, nodes }, x, ctx).gate);
     return y === null ? null : y - y0;
   };
-  const total = after(() => true);
-  if (total === null) return null;
+  const tiny = (g: number) => Math.abs(g) <= Math.abs(y0) * GROWTH_RESOLUTION;
+  const all = after(() => true);
+  if (all === null) return null;
+  const total = tiny(all) ? 0 : all;
   const parts: GrowthPart[] = [];
   d.graph.nodes.forEach((nd, i) => {
     const id = d.nodeIds[i];
     if (!up.has(i) || (id !== well.id && !isTurning(nd))) return;
     const g = after((x) => x === id);
-    if (g !== null) parts.push({ id, d: g });
+    if (g !== null) parts.push(tiny(g) ? { id, d: 0, tiny: true } : { id, d: g });
   });
   return { total, parts };
 }
