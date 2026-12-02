@@ -39,6 +39,7 @@ import { setTechStop, treeOf } from './core/tech';
 import { hasCell } from './core/terrain';
 import { DEFAULT_TREE, TREE_LABELS, TREES } from './core/trees';
 import { finishLoading, prepare } from './loading';
+import { ascendLine, collapseLine, LogPanel, layerLine, rebottleLine, stageLine } from './log';
 import { cellCenter, GameView } from './render/view';
 import { TechPanel } from './techui';
 import {
@@ -102,6 +103,8 @@ const ui = new UI({
   togglePanorama: () => view.setPanorama(view.zoomTarget < 0.5),
 });
 
+const log = new LogPanel(document.getElementById('log')!);
+
 const techPanel = new TechPanel({
   queue: (id) => queueResearch(s, id),
   cancel: (i) => cancelResearch(s, i),
@@ -129,9 +132,11 @@ const pickTree = (id: string) => TREES.find((t) => t.id === id) ?? DEFAULT_TREE;
 const startUrl = (seed: number) =>
   `${location.pathname}?seed=${seed}&autostart=1&tree=${encodeURIComponent(treeId)}`;
 
-view.stageChanged = (name, layer, newLayer) => {
-  if (newLayer) ui.banner('宇宙がひと粒になった', `― 第${layer + 1}層宇宙へ ―`);
-  else ui.toast(`下の世界：${name}${layer > 0 ? `（第${layer + 1}層）` : ''}`);
+view.stageChanged = (stage, layer, newLayer) => {
+  if (newLayer) {
+    ui.banner('宇宙がひと粒になった', `― 第${layer + 1}層宇宙へ ―`);
+    log.push('world', layerLine(layer));
+  } else log.push('world', stageLine(stage, layer));
 };
 
 function sel(): Building | null {
@@ -221,6 +226,7 @@ function clearSave() {
 // ---- 開始 ----
 function start(state: GameState) {
   s = state;
+  log.attach(s);
   treeId = treeOf(s).id;
   d = derive(s);
   ended = false;
@@ -323,14 +329,21 @@ function openBottleDialog(sub: boolean) {
 
 function handleEvents(evs: GameEvent[]) {
   for (const e of evs) {
-    if (e.kind === 'milestone') ui.banner(e.text, e.sub);
-    else if (e.kind === 'target') {
-      ui.toast(`${e.text} ― ${e.sub}`);
-    } else if (e.kind === 'ascend') ui.banner(e.text, e.sub);
-    else if (e.kind === 'collapse') {
+    if (e.kind === 'milestone') {
+      ui.banner(e.text, e.sub);
+      log.push('milestone', `${e.text}（${e.sub}）に到達`);
+    } else if (e.kind === 'target') log.push('milestone', `${e.text} ― ${e.sub}`);
+    else if (e.kind === 'ascend') {
+      ui.banner(e.text, e.sub);
+      log.push('ascend', ascendLine(s.gen, e.bottle ?? 0));
+    } else if (e.kind === 'rebottle') {
+      ui.banner(e.text, e.sub);
+      log.push('ascend', rebottleLine(s.gen, e.bottle ?? 0));
+    } else if (e.kind === 'collapse') {
       ended = true;
       clearSave();
       ui.banner(e.text, e.sub);
+      log.push('warn', collapseLine());
       selected = null;
       setTool({ kind: 'select' });
       view.playCollapse(s);
@@ -339,9 +352,12 @@ function handleEvents(evs: GameEvent[]) {
       ended = true;
       clearSave();
       ui.banner('グラハム数を超えた', 'CLEAR');
+      log.push('milestone', 'グラハム数を超えた。対角線の先へ');
       view.playClear();
       setTimeout(() => showResult(), 5000);
-    } else ui.toast(e.text);
+    } else if (e.kind === 'warn') log.push('warn', e.text);
+    else if (e.kind === 'built') log.push('built', e.text);
+    else log.push('info', e.text);
   }
 }
 
