@@ -48,8 +48,28 @@ concurrency:
 
 jobs:
   test:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: typecheck
+            command: pnpm typecheck
+            browser: false
+          - name: biome
+            command: pnpm check
+            browser: false
+          - name: unit
+            command: pnpm test
+            browser: false
+          - name: component
+            command: pnpm test:component
+            browser: true
+          - name: e2e
+            command: pnpm test:e2e
+            browser: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -62,23 +82,16 @@ jobs:
           cache: pnpm
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Check types
-        run: pnpm typecheck
-      - name: Check with Biome
-        run: pnpm check
-      - name: Run tests
-        run: pnpm test
       - name: Install Chromium
+        if: matrix.browser
         run: pnpm exec playwright install --with-deps chromium
-      - name: Run browser component tests
-        run: pnpm test:component
-      - name: Run UI characterization tests
-        run: pnpm test:e2e
+      - name: Run ${{ matrix.name }}
+        run: ${{ matrix.command }}
       - name: Upload UI test failure artifacts
-        if: failure()
+        if: failure() && matrix.browser
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: playwright-test-results
+          name: playwright-test-results-${{ matrix.name }}
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
