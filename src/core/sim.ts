@@ -137,10 +137,29 @@ export interface Bottle {
 export type Status = 'play' | 'collapsed' | 'cleared';
 
 export interface GameEvent {
-  kind: 'milestone' | 'target' | 'info' | 'warn' | 'ascend' | 'collapse' | 'clear' | 'stage';
+  kind:
+    | 'milestone'
+    | 'target'
+    | 'info'
+    | 'built'
+    | 'warn'
+    | 'ascend'
+    | 'rebottle'
+    | 'collapse'
+    | 'clear'
+    | 'stage';
   text: string;
   sub?: string;
+  bottle?: number; // アセンションで詰めた瓶
   t: number;
+}
+
+export type LogKind = 'info' | 'built' | 'warn' | 'milestone' | 'ascend' | 'world';
+// 画面右のログの1行。t はゲーム内時間（秒）
+export interface LogEntry {
+  t: number;
+  kind: LogKind;
+  text: string;
 }
 
 export interface GameState {
@@ -177,6 +196,7 @@ export interface GameState {
   pendingChoice: string[] | null;
   wellType: number;
   history: { gen: number; reached: Big; time: number }[];
+  log?: LogEntry[];
 }
 
 // 毎フレーム再計算される派生情報
@@ -1241,7 +1261,9 @@ function advanceResearch(s: GameState, budget: number, events: GameEvent[]): num
     q.shift();
     const n = requireValue(nodeById(s, r.id));
     gainTech(s, n);
-    events.push({ kind: 'info', text: `研究完了：${n.name}`, t: s.time });
+    // 何段も取れるものは、取った段も添える（研究パネルの Lv 表示と同じ条件）
+    const lv = n.max === 1 ? '' : ` Lv${techLevel(s, n.id)}`;
+    events.push({ kind: 'info', text: `研究完了：${n.name}${lv}`, t: s.time });
   }
   return budget;
 }
@@ -1474,6 +1496,8 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     if (item.progress >= item.cost - 1e-9) {
       item.built = true;
       item.progress = item.cost;
+      const name = item.bottleId != null ? `瓶 #${item.bottleId}` : DEFS[item.type].name;
+      events.push({ kind: 'built', text: `完了：${name}`, t: s.time });
     }
     if (budget <= 0 && s.refundPool <= 0) break;
   }
@@ -1627,6 +1651,7 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
       kind: 'ascend',
       text: `第${s.gen}世代へ`,
       sub: `瓶 #${bottle.id} を手に入れた`,
+      bottle: bottle.id,
       t: s.time,
     });
     const open = treeOf(s).nodes.filter(
@@ -1643,7 +1668,8 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
       });
   } else {
     events.push({
-      kind: 'ascend',
+      kind: 'rebottle',
+      bottle: bottle.id,
       text: `瓶 #${bottle.id} に詰め直した`,
       sub: `第${s.gen}世代のまま`,
       t: s.time,
