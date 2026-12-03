@@ -11,6 +11,8 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:5180',
     viewport: { width: 1400, height: 860 },
+    // CSS 上の配置は保ち、SwiftShader の描画ピクセル数を減らす。
+    deviceScaleFactor: 0.5,
     launchOptions: {
       args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     },
