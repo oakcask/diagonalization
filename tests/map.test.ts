@@ -748,4 +748,27 @@ describe('wiring', () => {
     expect(b.area).toBe(2 + 3 + 12);
     expect(b.pipes.every((p) => p.ends.length === 2)).toBe(true);
   });
+
+  it.each([false, true])(
+    'preserves flow through unfinished buildings when bottling (sub=%s)',
+    (sub) => {
+      const s = game();
+      s.wellCount = 1000;
+      put(s, 'bigx', at(1));
+      placePath(s, row(3, 15), 'm');
+      built(s);
+      const expected = makeBottle(s, sub).law;
+      const unfinished = put(s, 'bigx', at(3));
+      expect(unfinished.built).toBe(false);
+      const before = derive(s);
+      expect(cmp(before.values.gate, num(0))).toBeGreaterThan(0);
+
+      const bottle = ascend(s, sub);
+
+      expect(bottle.law).toEqual(expected);
+      expect(bottle.graph.nodes).toContainEqual(
+        expect.objectContaining({ type: 'bigx', active: false }),
+      );
+    },
+  );
 });
