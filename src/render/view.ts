@@ -347,6 +347,8 @@ export class GameView {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.75, 0.5, 0.82);
+    // E2E の SwiftShader では操作の検証に不要な発光処理を省く。
+    this.bloom.enabled = !(import.meta.env.DEV && import.meta.env.VITE_E2E === '1');
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.resize();
@@ -361,13 +363,14 @@ export class GameView {
     const { renderer, bloom } = this;
     const quads = new THREE.Group();
     const plane = new THREE.PlaneGeometry();
-    for (const m of [
-      bloom.materialHighPassFilter,
-      ...bloom.separableBlurMaterials,
-      bloom.compositeMaterial,
-      bloom.blendMaterial,
-    ])
-      quads.add(new THREE.Mesh(plane, m));
+    if (bloom.enabled)
+      for (const m of [
+        bloom.materialHighPassFilter,
+        ...bloom.separableBlurMaterials,
+        bloom.compositeMaterial,
+        bloom.blendMaterial,
+      ])
+        quads.add(new THREE.Mesh(plane, m));
     // 出力先の色空間とトーンマッピングでもシェーダーが変わるので、本番と同じ描画先にしておく
     renderer.setRenderTarget(this.composer.readBuffer);
     const jobs = [

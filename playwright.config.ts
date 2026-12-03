@@ -21,6 +21,7 @@ export default defineConfig({
   },
   webServer: {
     command: 'pnpm dev --host 127.0.0.1 --port 5180 --strictPort',
+    env: { VITE_E2E: '1' },
     url: 'http://127.0.0.1:5180',
     reuseExistingServer: false,
   },
