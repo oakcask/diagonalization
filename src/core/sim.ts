@@ -1013,9 +1013,9 @@ export interface Topology {
   closed: Map<string, boolean>;
 }
 
-// 建設中の設備も配線には含め、素通しとして扱う（opts.builtOnly で除外）
-export function buildTopology(s: GameState, opts: { builtOnly?: boolean } = {}): Topology {
-  const live = s.buildings.filter((b) => b.built || !opts.builtOnly);
+// 建設中の設備も配線には含め、素通しとして扱う
+export function buildTopology(s: GameState): Topology {
+  const live = s.buildings;
   const idx = new Map<number, number>();
   live.forEach((b, i) => {
     idx.set(b.id, i);
@@ -1561,7 +1561,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
 // ---- アセンション ----
 export function makeBottle(s: GameState, sub: boolean): Bottle {
   const d = derive(s);
-  const t = buildTopology(s, { builtOnly: true });
+  const t = buildTopology(s);
   const graph = t.graph;
   // 瓶の中では時間は止まる：回った回数は固定
   // カウント口の上限は外の世界の制約なので、瓶の中では外す
