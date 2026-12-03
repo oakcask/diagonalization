@@ -24,8 +24,8 @@ const hasGenerator: TechNode['requires'] = [{ kind: 'node', id: 'unlock-generato
 const hasBurner: TechNode['requires'] = [{ kind: 'node', id: 'unlock-burner' }];
 
 const UPGRADES: TechNode[] = [
-  up('teeth', '歯車の増歯', lin(30), [{ kind: 'add', stat: 'xfactor', by: 1 }], hasBigx),
-  up('runup', '助走', lin(40), [{ kind: 'add', stat: 'iterStart', by: 5 }], hasIter),
+  up('teeth', 'シャフトの耐久性', lin(30), [{ kind: 'add', stat: 'xfactor', by: 1 }], hasBigx),
+  up('runup', '起動時間の削減', lin(40), [{ kind: 'add', stat: 'iterStart', by: 5 }], hasIter),
   up(
     'rotation',
     '回転数の引き上げ',
@@ -35,17 +35,17 @@ const UPGRADES: TechNode[] = [
   ),
   up(
     'core',
-    '炉心の強化',
+    '次世代の炉心',
     exp(60, 2.5),
     [{ kind: 'mul', stat: 'ratedGenerator', by: 1.2 }],
     hasGenerator,
   ),
-  up('slowburn', '遅い燃焼', lin(20), [{ kind: 'add', stat: 'burnTime', by: 10 }]),
-  up('parallel', '並列建造', exp(50, 1.7), [{ kind: 'mul', stat: 'copyGrowth', by: 0.9 }]),
+  up('slowburn', '特異点の安定化', lin(20), [{ kind: 'add', stat: 'burnTime', by: 10 }]),
+  up('parallel', '素早い認可', exp(50, 1.7), [{ kind: 'mul', stat: 'copyGrowth', by: 0.9 }]),
   {
     ...up(
       'overdrive',
-      '過給',
+      'オーバードライブ',
       { base: 300, growth: 'linear', genScale: GEN },
       [
         { kind: 'mul', stat: 'iterRate', by: 2 },
@@ -164,15 +164,15 @@ function klass(
 function classTree(id: string, opt: { upkeep: number }) {
   const digits = up(
     'digits',
-    '読み取り桁の拡張',
+    'スキャナーの解像度',
     exp(250, 2),
     [{ kind: 'add', stat: 'readDigits', by: 0.5 }],
     hasBurner,
   );
-  const tower = klass('tower', '塔の読み取り', 20000, hasBurner, 40 * opt.upkeep);
+  const tower = klass('tower', '多層スキャン', 20000, hasBurner, 40 * opt.upkeep);
   const arrow = klass(
     'arrow',
-    '矢印の読み取り',
+    '超越スキャン',
     60000,
     [{ kind: 'node', id: 'tower' }],
     80 * opt.upkeep,

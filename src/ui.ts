@@ -580,9 +580,9 @@ export class UI {
       s.bottles.length,
       s.buildings.map((b) => b.type + b.bottleId).join(),
       s.unlocked,
-      items.map((t) => costOf(s, t, null)), // 並列建造などで変わる
+      items.map((t) => costOf(s, t, null)), // 素早い認可などで変わる
       s.bottles.map((b) => costOf(s, 'bottle', b.id)),
-      items.includes('generator') && generatorLines(s), // 世代と炉心の強化で変わる
+      items.includes('generator') && generatorLines(s), // 世代と次世代の炉心で変わる
       guideOn(),
     ]);
     if (sig === this.paletteSig) return;

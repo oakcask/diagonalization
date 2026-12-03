@@ -8,6 +8,7 @@ import {
   KLIM,
   log10,
   max,
+  norm,
   num,
   pow10,
   rank,
@@ -262,13 +263,14 @@ export function accelCap(s: GameState): number {
   return stat(s, 'accelCap');
 }
 
-// デジタイザーが出せるカウントの上限（級の上限を読んだ値）。瓶の中では効かない
+// デジタイザーが出せるカウントの上限 10 ↑^級 高さ。瓶の中では効かない
 export function readLimit(s: GameState): Big | undefined {
   const c = stat(s, 'readClass');
   if (!Number.isFinite(c)) return undefined;
-  if (c >= 2) return { n: 0, k: Math.min(Math.floor(c), KLIM - 1), h: 9.9e9 };
-  const digits = stat(s, 'readDigits');
-  return Number.isFinite(digits) ? pow10(num(digits)) : pow10(num(10));
+  const k = Math.min(Math.floor(c), KLIM - 1);
+  const h = stat(s, 'readDigits');
+  if (!Number.isFinite(h)) return k >= 2 ? { n: 0, k, h: 9.9e9 } : pow10(num(10));
+  return norm(0, k, h);
 }
 
 export function baseSupplyTerms(s: GameState): Term[] {

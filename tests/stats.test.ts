@@ -69,7 +69,7 @@ describe('値の内訳', () => {
     const { s } = line();
     s.tech = { core: 3, rotation: 2, overdrive: 1 };
     const f = statFactors(s, 'ratedGenerator', 'mul');
-    expect(f.map((t) => t.label)).toEqual(['炉心の強化 × 3']);
+    expect(f.map((t) => t.label)).toEqual(['次世代の炉心 × 3']);
     expect(f[0].value).toBeCloseTo(stat(s, 'ratedGenerator'));
     expect(evalTerms(iterRateTerms(s, 2))).toBeCloseTo(0.5 * 1.25 ** 2 * 2 * 2);
   });
@@ -118,7 +118,7 @@ describe('設備の表示', () => {
     expect(evalTerms(generatorTerms(s, genUtilization(1, num(1e9))))).toBeCloseTo(9 * 1.2 ** 2);
     expect(genUtilization(1, ZERO)).toBe(0);
     expect(text(requireValue(stats(s, g.id).get('反物質生成')).lines.join(''))).toContain(
-      '炉心の強化 × 2',
+      '次世代の炉心 × 2',
     );
   });
   it('再帰的リアクターの速さと維持費は、ドックの瓶と停止を反映する', () => {
@@ -136,7 +136,9 @@ describe('設備の表示', () => {
     expect(derive(s).docks.get(it.id)?.live).toBe(true);
     const st = stats(s, it.id);
     expect(text(requireValue(st.get('回る速さ')).value)).toContain('+1 /秒');
-    expect(text(requireValue(st.get('維持費')).lines.join(''))).toMatch(/過給 ×2 .*瓶 #1 \+2/);
+    expect(text(requireValue(st.get('維持費')).lines.join(''))).toMatch(
+      /オーバードライブ ×2 .*瓶 #1 \+2/,
+    );
     expect(text(requireValue(st.get('ドック')).value)).toContain('瓶 #1');
     // 挿した瓶は発電せず、維持費はリアクターが払う
     const bs = stats(s, bottle.id);
@@ -167,7 +169,7 @@ describe('設備の表示', () => {
     s.tech = { tower: 1 };
     s.techOff = ['tower'];
     const t = text(requireValue(stats(s, b.id).get('読み取りの上限')).lines.join(''));
-    expect(t).toContain('塔の読み取り 反物質不足で停止中');
+    expect(t).toContain('多層スキャン 反物質不足で停止中');
   });
   it('建設費の内訳', () => {
     const { s } = line();
@@ -175,14 +177,14 @@ describe('設備の表示', () => {
     expect(text(buildCostLines(s, 'smallx', null))).toContain('設置済み × 1 ×2');
     expect(buildCostLines(s, 'generator', null)).toBe('');
   });
-  it('並列建造の割引が、量と割合で出る', () => {
+  it('素早い認可の割引が、量と割合で出る', () => {
     const { s, x } = line();
     s.buildings.push({ ...x, id: 9001 }, { ...x, id: 9002 });
     s.tech = { parallel: 2 };
     // 45 × 2³ = 360 → 45 × 1.81³ = 266.8
     expect(costOf(s, 'smallx', null).build).toBeCloseTo(45 * 1.81 ** 3);
     expect(text(buildCostLines(s, 'smallx', null))).toMatch(
-      /266\.8 .*設置済み × 3 ×8 .*並列建造 × 2 −93\.2（−26%）/,
+      /266\.8 .*設置済み × 3 ×8 .*素早い認可 × 2 −93\.2（−26%）/,
     );
     // 1台目は割引がない
     expect(buildCostLines(s, 'generator', null)).toBe('');
