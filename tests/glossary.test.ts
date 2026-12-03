@@ -27,6 +27,13 @@ describe('termify', () => {
     expect(termify(html)).toBe(html);
   });
 
+  it('does not mistake subscripts inside words for terms', () => {
+    expect(terms(termify('log₁₀(1 + カウント) ・ g₆₄ ・ (f₃)'))).toEqual([
+      ['graham', 'g₆₄'],
+      ['fgh', 'f₃'],
+    ]);
+  });
+
   it('does not wrap twice', () => {
     const once = termify('グラハム数 g₆₄');
     expect(termify(once)).toBe(once);

@@ -120,18 +120,18 @@ test('進捗・ゲージ・残り時間・研究への配分・完成後の空�
     2,
   );
   const eta = () => element('[data-eta]');
-  await expect.element(eta()).toHaveTextContent('すべて終わるまで約 0:07');
+  await expect.element(eta()).toHaveTextContent('すべて終わるまで 約 8 秒');
   state.research = [{ id: 'teeth', cost: 100, progress: 0 }];
   state.researchShare = 0.5;
   await update();
-  await expect.element(eta()).toHaveTextContent('すべて終わるまで約 0:15');
+  await expect.element(eta()).toHaveTextContent('すべて終わるまで 約 15 秒');
   state.researchShare = 1;
   await update();
   await expect.element(eta()).toHaveTextContent('余剰はすべて研究へ');
   state.researchShare = 0;
   state.refundPool = 1000;
   await update();
-  await expect.element(eta()).toHaveTextContent('すべて終わるまで約 0:00');
+  await expect.element(eta()).toHaveTextContent('すべて終わるまで 約 1 秒');
   derived.surplus = 0;
   await update();
   await expect.element(eta()).toHaveTextContent('余剰がない');

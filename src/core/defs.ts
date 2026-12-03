@@ -260,6 +260,24 @@ export const NAMED: Named[] = [
   { id: 'centillion', name: 'センティリオン', value: norm(0, 1, 303), note: '10³⁰³' },
   { id: 'millillion', name: 'ミリリオン', value: norm(0, 1, 3003), note: '10³⁰⁰³' },
   { id: 'micrillion', name: 'マイクリリオン', value: norm(0, 1, 3000003), note: '10³⁰⁰⁰⁰⁰³' },
+  {
+    id: 'mersenne',
+    name: '最大の既知素数',
+    value: norm(0, 1, 136279841 * Math.log10(2)),
+    note: '2¹³⁶²⁷⁹⁸⁴¹−1',
+  },
+  {
+    id: 'fukasetsu',
+    name: '不可説不可説転',
+    value: pow10(pow10(num(Math.log10(7) + 122 * Math.log10(2)))),
+    note: '10^(7×2¹²²)',
+  },
+  {
+    id: 'mm127',
+    name: 'MM₁₂₇',
+    value: pow10(pow10(num(Math.log10(Math.log10(2)) + 127 * Math.log10(2)))),
+    note: '2^(2¹²⁷−1)−1',
+  },
   { id: 'googolplex', name: 'グーゴルプレックス', value: GOOGOLPLEX, note: '10^10^100' },
   { id: 'skewes', name: 'スキューズ数', value: pow10(pow10(pow10(num(34)))), note: '10^10^10^34' },
   {
@@ -267,6 +285,12 @@ export const NAMED: Named[] = [
     name: 'グーゴルプレックスプレックス',
     value: pow10(GOOGOLPLEX),
     note: '10^10^10^100',
+  },
+  {
+    id: 'skewes2',
+    name: '第二スキューズ数',
+    value: pow10(pow10(pow10(num(964)))),
+    note: '10^10^10^964',
   },
   { id: 'tet10', name: '10↑↑10', value: tower(10), note: '10 の 10 段の塔' },
   { id: 'tet100', name: '10↑↑100', value: tower(100), note: 'テトレーション' },

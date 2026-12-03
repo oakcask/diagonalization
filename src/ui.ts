@@ -164,6 +164,12 @@ export function fmtTime(sec: number): string {
   return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
+// キューがすべて終わるまでの見込み。マイルストーンと同じ単位で表し、年以外の単位なら年数をツールチップに添える
+export function queueEta(sec: number): { text: string; tip?: string } {
+  const f = fmtWait(num(Math.max(0, sec)));
+  return { text: `すべて終わるまで ${f.text}`, tip: f.years };
+}
+
 // まだ超えていない最初の名前のある数
 function nextMilestone(s: GameState) {
   return NAMED.find((n) => !s.milestones.includes(n.id)) ?? NAMED[NAMED.length - 1];
