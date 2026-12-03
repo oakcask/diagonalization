@@ -48,7 +48,7 @@ const STATS: Record<Stat, [string, (x: number) => string]> = {
     (x) => (x >= 1 - 1e-9 ? 'なし' : `世代の範囲の ${Math.round(x * 100)}%`),
   ],
   readClass: ['デジタイザーが読める級', (x) => CLASS_NAMES[x] ?? `級 ${x}`],
-  readDigits: ['デジタイザーのカウントの上限', (x) => short(10 ** x)],
+  readDigits: ['デジタイザーが読める高さ', short],
   costGen: ['世代ごとの建設費', times],
 };
 

@@ -114,7 +114,7 @@ export function runGen(s: GameState, blocks: Block[], buy: Buy): GenResult {
   hooks.upkeep = upkeepOf;
   hooks.tick = (st, d, dt) => {
     while (list.length && canResearch(st, list[0])) {
-      // 維持費が払えるようになるまで過給は見送る
+      // 維持費が払えるようになるまでオーバードライブは見送る
       if (list[0] === 'overdrive' && d.surplus < 8 * stat(st, 'costGen') ** (st.gen - 1)) break;
       startResearch(st, list.shift() as string);
     }
@@ -320,13 +320,13 @@ export function searchLayouts(
       .map((n) => n.id);
     const reads = ['digits', 'tower', 'arrow'].filter((id) => ids.includes(id));
     const seeds: string[][] = [[]];
+    // 高さはどの級でも効くので、級を上げる研究にも高さを添える
     if (g >= 3)
-      for (const id of reads)
-        seeds.push(
-          id === 'arrow'
-            ? ['tower', 'arrow'].filter((x) => ids.includes(x))
-            : repeat(id, id === 'digits' ? 6 : 1),
-        );
+      for (const id of reads) {
+        const klass = id === 'arrow' ? ['tower', 'arrow'] : id === 'tower' ? ['tower'] : [];
+        for (const d of klass.length ? [0, 2, 4] : [6])
+          seeds.push([...klass.filter((x) => ids.includes(x)), ...repeat('digits', d)]);
+      }
     let free = Infinity;
     for (const list of seeds)
       for (const blocks of cand) {
@@ -375,6 +375,7 @@ export function searchLayouts(
       break;
     }
     out.push({ ...best.r, layout: best.blocks.map(short).join(''), free });
+    if (process.env.EVAL_PROGRESS) console.log(`  ${layoutRow(out.slice(-1))}`);
     if (best.next) s = best.next;
   }
   return out;

@@ -416,7 +416,6 @@ function readLimitStat(s: GameState, out: Big): Stat | null {
   const limit = readLimit(s);
   if (!limit) return null;
   const klass = statTerms(s, 'readClass');
-  const tower = evalTerms(klass) >= 2;
   const full = cmp(out, limit) >= 0;
   return {
     label: '読み取りの上限',
@@ -425,14 +424,10 @@ function readLimitStat(s: GameState, out: Big): Stat | null {
       line('読める級', sig(evalTerms(klass))),
       ...unlessTrivial(termLines(klass)),
       ...idleLines(s, 'readClass'),
-      ...(tower
-        ? []
-        : [
-            note('級 1 の上限は 10 の「桁」乗'),
-            line('桁', sig(evalTerms(statTerms(s, 'readDigits')))),
-            ...unlessTrivial(termLines(statTerms(s, 'readDigits'))),
-            ...idleLines(s, 'readDigits'),
-          ]),
+      note('上限は 10 ↑^級 高さ（級 1 は 10 の「高さ」乗）'),
+      line('高さ', sig(evalTerms(statTerms(s, 'readDigits')))),
+      ...unlessTrivial(termLines(statTerms(s, 'readDigits'))),
+      ...idleLines(s, 'readDigits'),
     ],
   };
 }

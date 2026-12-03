@@ -15,7 +15,7 @@ export type Stat =
   | 'copyGrowth' // 2台目以降の建設費の倍率 = 1 + これ
   | 'readCap' // カウント口を通した出力の上限（世代の範囲を 1 として）
   | 'readClass' // デジタイザーが読める級（1: 10^h、2: 10↑↑h、3: 10↑↑↑h …）
-  | 'readDigits' // 級 1 のとき、カウントの上限 10^これ
+  | 'readDigits' // 読める高さ。カウントの上限は 10 ↑^readClass これ
   | 'costGen'; // 建設費と維持費に掛ける、世代ごとの倍率
 
 export const STAT_BASE: Record<Stat, number> = {

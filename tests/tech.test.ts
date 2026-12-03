@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { num } from '../src/core/big';
+import { toNumber } from '../src/core/big';
 import { MAX_GEN, NAMED, UNLOCKS_BY_ASC } from '../src/core/defs';
 import {
   ascend,
@@ -146,24 +146,26 @@ describe('テクノロジーツリー', () => {
   it('維持費のあるテクノロジーは、払っている間だけ効く', () => {
     const s = newGame(1, V2_UP);
     s.gen = 4;
-    s.tech = { ...s.tech, 'unlock-burner': 1, tower: 1 };
-    // 供給 22 では維持費 40 を払えない
+    // 高さ 1.5：級 1 なら 10^1.5、塔なら 10↑↑1.5 = 10^10^0.5
+    s.tech = { ...s.tech, 'unlock-burner': 1, digits: 1, tower: 1 };
+    const limit = () => toNumber(requireValue(readLimit(s)));
+    // 供給 22 では維持費 40 を払えない（高さの維持費 8 は払える）
     for (let i = 0; i < 800; i++) step(s, 0.25);
     expect(s.techOff).toContain('tower');
-    expect(readLimit(s)).toEqual(num(10));
+    expect(limit()).toBeCloseTo(10 ** 1.5);
     expect(s.status).toBe('play');
     // 入れ直しても、払えなければ一瞬も効かない
     setTechStop(s, 'tower', true);
     setTechStop(s, 'tower', false);
-    expect(readLimit(s)).toEqual(num(10));
+    expect(limit()).toBeCloseTo(10 ** 1.5);
     step(s, 0.25);
-    expect(readLimit(s)).toEqual(num(10));
+    expect(limit()).toBeCloseTo(10 ** 1.5);
     // 供給を足すとすぐに効く
     s.breakthroughs = [];
-    s.milestones = NAMED.slice(0, 25).map((n) => n.id);
+    s.milestones = NAMED.map((n) => n.id);
     for (let i = 0; i < 2; i++) step(s, 0.25);
     expect(s.techOff).not.toContain('tower');
-    expect(readLimit(s)?.k).toBe(2);
+    expect(limit()).toBeCloseTo(10 ** (10 ** 0.5));
   });
   it('同じ研究を続けて並べると高くなり、外すと戻る', () => {
     const s = newGame(1, V1);
@@ -199,7 +201,7 @@ describe('テクノロジーツリー', () => {
     expect(promoteResearch(s, 1)).toBe(false); // 前に並ぶのは同じ研究だけ
     expect(promoteResearch(s, 9)).toBe(false);
   });
-  it('過給は維持費がなくても手で止められる', () => {
+  it('オーバードライブは維持費がなくても手で止められる', () => {
     const s = newGame(1, V1);
     s.tech = { ...s.tech, overdrive: 1 };
     expect(iterRate(s)).toBe(1);

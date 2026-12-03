@@ -47,5 +47,5 @@ describe.skipIf(!process.env.EVAL_TREE)('ツリーの評価', () => {
     for (const tree of TREES)
       if (only.includes(tree.id))
         console.log(`${tree.id}\n    ${layoutRow(searchLayouts(tree, { keep: 3, rounds: 3 }))}`);
-  }, 3600000);
+  }, 14400000);
 });
