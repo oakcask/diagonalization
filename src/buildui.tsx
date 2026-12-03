@@ -5,7 +5,7 @@ import styles from './buildui.module.css';
 import { DEFS } from './core/defs';
 import { buildQueue, type Derived, type GameState } from './core/sim';
 import { fmtCost, withIcon } from './html';
-import { fmtTime } from './ui';
+import { queueEta } from './ui';
 
 export interface BuildHandlers {
   promote(id: number): void;
@@ -70,10 +70,11 @@ interface BuildPanelProps {
   rows: BuildRowProps[];
   displayedRows: BuildRowProps[];
   eta: string;
+  etaTip?: string;
   toggle(): void;
 }
 
-function BuildPanelView({ open, rows, displayedRows, eta, toggle }: BuildPanelProps) {
+function BuildPanelView({ open, rows, displayedRows, eta, etaTip, toggle }: BuildPanelProps) {
   const cur = rows[0];
   const percent = cur?.percent ?? 0;
   const head = `${open ? '▾' : '▸'} 建設${
@@ -96,7 +97,10 @@ function BuildPanelView({ open, rows, displayedRows, eta, toggle }: BuildPanelPr
       </button>
       <div className={styles.queue} hidden={!open}>
         <h3>
-          建設キュー<span data-eta>{eta}</span>
+          建設キュー
+          <span data-eta data-tip={etaTip}>
+            {eta}
+          </span>
         </h3>
         <div className={styles.rows}>
           {displayedRows.length ? (
@@ -177,10 +181,11 @@ export class BuildPanel {
     }
     const rate = d.surplus * (s.research?.length ? 1 - (s.researchShare ?? 0.5) : 1);
     const rest = q.reduce((a, b) => a + b.cost - b.progress, 0) - s.refundPool;
+    const done = q.length && rate > 0 ? queueEta(rest / rate) : null;
     const eta = !q.length
       ? ''
-      : rate > 0
-        ? `すべて終わるまで約 ${fmtTime(Math.max(0, rest) / rate)}`
+      : done
+        ? done.text
         : d.surplus > 0
           ? '余剰はすべて研究へ'
           : '余剰がない';
@@ -190,6 +195,7 @@ export class BuildPanel {
         rows={rows}
         displayedRows={this.displayedRows}
         eta={eta}
+        etaTip={done?.tip}
         toggle={this.toggle}
       />,
     );

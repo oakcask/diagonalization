@@ -20,7 +20,7 @@ import { termify } from './glossary';
 import { esc, fmtCost, short, tipAttr, tipText, withIcon } from './html';
 import { requireValue } from './required';
 import { researchTip, techUpkeepTip } from './stats';
-import { fmtTime } from './ui';
+import { queueEta } from './ui';
 
 export interface TechHandlers {
   queue(id: string): void;
@@ -262,11 +262,10 @@ export class TechPanel {
       const building = s.buildings.some((b) => !b.built);
       const rate = d.surplus * (building ? (s.researchShare ?? 0.5) : 1);
       const rest = q.reduce((a, r) => a + r.cost - r.progress, 0);
-      el.textContent = !q.length
-        ? ''
-        : rate > 0
-          ? `すべて終わるまで約 ${fmtTime(rest / rate)}`
-          : '余剰がない';
+      const eta = q.length && rate > 0 ? queueEta(rest / rate) : null;
+      el.textContent = !q.length ? '' : eta ? eta.text : '余剰がない';
+      if (eta?.tip) el.dataset.tip = eta.tip;
+      else delete el.dataset.tip;
     });
   }
 }
