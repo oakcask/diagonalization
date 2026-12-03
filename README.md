@@ -1,6 +1,6 @@
 # Diagonalization: Beyond Graham
 
-![A factory on a floating hexagonal island, sealed in a glass bottle in front of a table of digits](public/ogp.png)
+![A 5×5 grid with only its diagonal cells lit in amber](public/ogp.png)
 
 A browser-based incremental/strategy game about huge numbers and expanding production, with a definite ending.
 
@@ -37,7 +37,7 @@ pnpm build      # Output static files to dist/
 - `src/core/tech.ts`, `src/core/trees.ts`: Technology tree rules and the trees (start with another one via `?tree=<id>`)
 - `src/ui.ts`: HUD and dialogs
 - `src/techui.ts`: Research panel
-- `tools/ogp/`: Source of the social preview banner. `pnpm ogp` renders it to `public/ogp.png` (requires `pnpm exec playwright install chromium`)
+- `tools/ogp/`: Source of the social preview banner (the loading screen's diagonal motif). `pnpm ogp` renders it to `public/ogp.png` (requires `pnpm exec playwright install chromium`)
 
 ## Code checks and tests
 

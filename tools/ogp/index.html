@@ -3,23 +3,50 @@
 <head>
   <meta charset="UTF-8" />
   <title>OGP banner</title>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&family=JetBrains+Mono:wght@400;700&display=block" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700&display=block" rel="stylesheet" />
   <style>
+    /* ロード画面（index.html の #loading）と同じ絵を、対角線が灯りきった瞬間で止めて大きく描く */
     html, body { margin: 0; background: #07040f; }
-    #banner { position: relative; width: 1200px; height: 630px; overflow: hidden; color: #e8e2ff; font-family: "Noto Sans JP", sans-serif; }
-    #banner canvas { position: absolute; inset: 0; width: 1200px; height: 630px; }
-    #copy { position: absolute; left: 64px; bottom: 72px; text-shadow: 0 0 18px rgba(7, 4, 15, 0.9); }
-    h1 { margin: 0; font-size: 73px; line-height: 1; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
-    h2 { margin: 20px 0 0; font-size: 47px; line-height: 1; font-weight: 400; letter-spacing: 0.06em; color: #ffc46b; }
+    #banner {
+      position: relative;
+      width: 1200px;
+      height: 630px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 68px;
+      color: #e8e2ff;
+      font-family: "Noto Sans JP", sans-serif;
+      background: radial-gradient(circle at 26% 50%, #1a1033 0%, #07040f 62%);
+    }
+    .copy { display: flex; flex-direction: column; gap: 28px; }
+    h1 { margin: 0; font-size: 66px; line-height: 1; font-weight: 700; letter-spacing: 0.08em; }
+    h2 { margin: 0; font-size: 38px; line-height: 1; font-weight: 400; letter-spacing: 0.12em; color: #ffc46b; }
+    .diag {
+      display: grid;
+      grid-template-columns: repeat(5, 48px);
+      gap: 30px;
+    }
+    .diag i {
+      width: 48px;
+      height: 48px;
+      border-radius: 11px;
+      background: #2a2148;
+    }
+    .diag i:nth-child(6n + 1) {
+      background: #ffb347;
+      box-shadow: 0 0 40px #ffb347, 0 0 12px #ffb347;
+    }
   </style>
 </head>
 <body>
   <div id="banner">
-    <div id="copy">
-      <h1>Diagonalization:</h1>
+    <div class="diag"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="copy">
+      <h1>Diagonalization</h1>
       <h2>Beyond Graham</h2>
     </div>
   </div>
-  <script type="module" src="./scene.ts"></script>
 </body>
 </html>
