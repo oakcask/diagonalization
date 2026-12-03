@@ -323,6 +323,21 @@ function genScaleLines(gen: number): string[] {
 function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
   const isGate = b.type === 'gate';
   const gp = isGate ? d.breakdown.gate : d.genPower.get(b.id);
+  // 瓶は物質が流れ込んでいないと発電しない（ドックに挿した瓶は部品なので出さない）
+  if (gp == null && b.type === 'bottle' && b.built && !b.manualStop && ni >= 0) {
+    const docked = [...d.docks.values()].some((k) => k.live && k.bottle.id === b.id);
+    if (!docked)
+      return [
+        {
+          label: '反物質生成',
+          value: antimatter(0),
+          lines: [
+            line('入力', '物質が流れ込んでいない', 'bad'),
+            note('物質が流れているあいだだけ発電する'),
+          ],
+        },
+      ];
+  }
   if (gp == null) return [];
   const out: Stat = { label: '反物質生成', value: antimatter(gp), lines: [] };
   if (isGate || b.type === 'generator') {

@@ -589,14 +589,34 @@ describe('wiring', () => {
       expect(d.connected.get(`${r.id}:3`)).toBe(true);
     });
 
+    it('powers a bottle only while matter flows in', () => {
+      const s = withBottle();
+      s.bottles[0].size = 1;
+      s.bottles[0].power = 7;
+      s.wellCount = 5;
+      const b = requireValue(place(s, 'bottle', at(2), pose(), 1));
+      expect(built(s).breakdown.bottles).toBe(0); // 入力がない
+      placePath(s, row(1, 1), 'm');
+      expect(built(s).breakdown.bottles).toBe(7);
+      s.wellCount = 0;
+      expect(built(s).breakdown.bottles).toBe(0); // 流れる物質が 0
+      s.wellCount = 5;
+      b.manualStop = true;
+      expect(built(s).breakdown.bottles).toBe(0);
+    });
+
     it('turns a docked bottle into a part: no power, upkeep paid once', () => {
       const s = withBottle();
-      const b = bottle(s, at(2, -1));
+      s.bottles[0].size = 1;
+      placePath(s, row(1, 1), 'm');
+      const b = requireValue(place(s, 'bottle', at(2), pose(), 1));
+      placePath(s, row(3, 15), 'm');
+      s.wellCount = 5;
       s.bottles[0].power = 7;
       b.upkeep = 3;
       expect(built(s).breakdown.bottles).toBe(7);
       const before = built(s).demand;
-      const r = put(s, 'iterator', at(1));
+      const r = put(s, 'iterator', at(1, 1));
       expect(derive(s).projectedDemand).toBeCloseTo(before + r.upkeep + 7); // 失う発電も見込む
       const d = built(s);
       expect(d.breakdown.bottles).toBe(0);

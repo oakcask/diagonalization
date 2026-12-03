@@ -1294,7 +1294,14 @@ export function derive(s: GameState): Derived {
       genPower.set(b.id, p);
       genP += p;
     }
-    if (nd.type === 'bottle' && b.built && !b.manualStop && !docked.has(b.id)) {
+    // 瓶は物質が流れ込んでいるときだけ発電する
+    if (
+      nd.type === 'bottle' &&
+      b.built &&
+      !b.manualStop &&
+      !docked.has(b.id) &&
+      cmp(values.ins[i][0], ZERO) > 0
+    ) {
       const bt = s.bottles.find((x) => x.id === b.bottleId);
       if (bt) {
         genPower.set(b.id, bt.power);
