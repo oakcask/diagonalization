@@ -61,6 +61,9 @@ const HOLE_Y = 7.8; // 天体の高さ（マップの特異点の真上）
 const HOLE_MIN_Y = 2.5;
 const HOLE_MARGIN = 135; // 画面の上端から天体の中心まで、これだけ空ける（px）
 const HOLE_SCALE = 0.22;
+const HEMI = 0.9; // 光の強さ（崩壊で落ちる）
+const SUN = 1.6;
+const ROCK = 0x3a3048;
 const HOLE_DIM = 0.38;
 const HOLE_FLOOR = 0.4; // 崩壊で天体が降りてくる高さ（原点の真上）
 const RADIUS = 11; // 岩のおよその半径（まわりの物の配置に使う）
@@ -184,6 +187,9 @@ export class GameView {
   shelf = new THREE.Group();
   shelfCount = -1;
   shelfLock = false;
+  frozen = false; // 瓶の中を覗いている間は、下の世界と星座を動かさない
+  workersG = new THREE.Group(); // 覗いている瓶の中の労働者
+  workersKey = '';
   rotIdx = 0;
   az = 0;
   zoom = 0;
@@ -193,8 +199,20 @@ export class GameView {
   cleared = false;
   orbit = 0;
   lights: { hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight };
+  collapseAnim: Anim | null = null;
+  // 崩壊のあとに瓶の中を覗いている間、しまっておく崩壊した姿
+  collapsedLook: {
+    hemi: number;
+    sun: number;
+    exposure: number;
+    background: THREE.Color;
+    rock: THREE.Color;
+    hole: number;
+    drop: number;
+    jet: number;
+  } | null = null;
   rockMat = new THREE.MeshStandardMaterial({
-    color: 0x3a3048,
+    color: ROCK,
     roughness: 0.95,
     flatShading: true,
   });
@@ -212,8 +230,8 @@ export class GameView {
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 2000);
     this.scene.background = new THREE.Color(0x07040f);
 
-    const hemi = new THREE.HemisphereLight(0x9a8cff, 0x201020, 0.9);
-    const sun = new THREE.DirectionalLight(0xfff0dd, 1.6);
+    const hemi = new THREE.HemisphereLight(0x9a8cff, 0x201020, HEMI);
+    const sun = new THREE.DirectionalLight(0xfff0dd, SUN);
     sun.position.set(-12, 20, 10);
     this.scene.add(hemi, sun);
     this.lights = { hemi, sun };
@@ -226,6 +244,7 @@ export class GameView {
       this.ghost,
       this.docksG,
       this.linksG,
+      this.workersG,
     );
     this.scene.add(this.rockRoot);
 
@@ -692,6 +711,9 @@ export class GameView {
     }
     this.updateFlowValues(d);
 
+    this.syncWorkers(s, d);
+    if (this.frozen) return;
+
     // 下の世界
     this.worldTarget = worldPhase(d.matter);
     if (this.stageKey < 0) this.worldShown = this.worldTarget;
@@ -884,6 +906,39 @@ export class GameView {
       if (v.n === 0 && v.k === 0 && v.h <= 0) return -2;
       return mindex(v);
     });
+  }
+
+  // 覗いている間だけ、労働者を設備のマスの上に光の粒で出す（働く Pop は琥珀、異端者は赤）
+  syncWorkers(s: GameState, d: Derived) {
+    const marks: { h: Hex; dev: boolean }[] = [];
+    if (this.frozen)
+      for (const b of s.buildings) {
+        const l = d.labor.get(b.id);
+        if (!l) continue;
+        const cells = cellsOf(b);
+        for (let i = 0; i < l.work + l.dev && i < cells.length; i++)
+          marks.push({ h: cells[i], dev: i >= l.work });
+      }
+    const key = marks.map((m) => `${hexKey(m.h)}${m.dev ? '!' : ''}`).join();
+    if (key === this.workersKey) return;
+    this.workersKey = key;
+    for (const c of this.workersG.children) {
+      const m = c as THREE.Mesh;
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
+    this.workersG.clear();
+    const geo = new THREE.SphereGeometry(0.2, 12, 8);
+    // 設備に埋もれないよう、手前に描く
+    const mat = (color: number) => new THREE.MeshBasicMaterial({ color, depthTest: false });
+    const work = mat(0xffc35a);
+    const dev = mat(0xff4050);
+    for (const m of marks) {
+      const o = new THREE.Mesh(geo, m.dev ? dev : work);
+      o.renderOrder = 10;
+      o.position.copy(cellCenter(m.h)).setY(1.6);
+      this.workersG.add(o);
+    }
   }
 
   rebuildShelf(bottles: Bottle[]) {
@@ -1125,7 +1180,7 @@ export class GameView {
   }
 
   // 画面の位置の真下にある、地面の平面座標（hexToXY と同じ）
-  pickPoint(clientX: number, clientY: number): [number, number] | null {
+  rayAt(clientX: number, clientY: number): THREE.Raycaster {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
       ((clientX - rect.left) / rect.width) * 2 - 1,
@@ -1133,6 +1188,21 @@ export class GameView {
     );
     const ray = new THREE.Raycaster();
     ray.setFromCamera(ndc, this.camera);
+    return ray;
+  }
+
+  // 棚の瓶のうち、ポインタの下にあるものの番号（s.bottles の添字）
+  pickShelf(clientX: number, clientY: number): number | null {
+    if (this.shelfLock) return null;
+    const hit = this.rayAt(clientX, clientY).intersectObjects(this.shelf.children, true)[0];
+    if (!hit) return null;
+    let o: THREE.Object3D | null = hit.object;
+    while (o && o.parent !== this.shelf) o = o.parent;
+    return o ? this.shelf.children.indexOf(o) : null;
+  }
+
+  pickPoint(clientX: number, clientY: number): [number, number] | null {
+    const ray = this.rayAt(clientX, clientY);
     const p = new THREE.Vector3();
     if (!ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), p)) return null;
     return [p.x, p.z];
@@ -1157,7 +1227,7 @@ export class GameView {
         a.done?.();
       }
     }
-    if (this.cleared) this.orbit += dt * 0.05;
+    if (this.cleared && !this.frozen) this.orbit += dt * 0.05;
     this.updateCamera(dt);
     // 設備の動き
     for (const [id, v] of this.vis) {
@@ -1354,7 +1424,15 @@ export class GameView {
     this.islandG = new THREE.Group();
     this.linksG = new THREE.Group(); // 継ぎ手は古い岩に残す
     this.linksKey = '';
-    old.remove(this.ghost, this.docksG, this.selRing, this.portRing, this.hoverBox, this.flowMesh);
+    old.remove(
+      this.ghost,
+      this.docksG,
+      this.workersG,
+      this.selRing,
+      this.portRing,
+      this.hoverBox,
+      this.flowMesh,
+    );
     newRoot.add(
       this.islandG,
       this.buildingsG,
@@ -1363,6 +1441,7 @@ export class GameView {
       this.ghost,
       this.docksG,
       this.linksG,
+      this.workersG,
       this.selRing,
       this.portRing,
       this.hoverBox,
@@ -1470,7 +1549,7 @@ export class GameView {
     const hemi0 = hemi.intensity;
     const sun0 = sun.intensity;
     const exposure0 = this.renderer.toneMappingExposure;
-    this.anims.push({
+    this.collapseAnim = {
       t: 0,
       dur: 7,
       fn: (t, dt) => {
@@ -1507,7 +1586,77 @@ export class GameView {
           .clone()
           .lerp(new THREE.Color(0x000000), dt);
       },
-    });
+    };
+    this.anims.push(this.collapseAnim);
+  }
+
+  // 崩壊のあとに瓶の中を覗く間だけ、呑まれた岩と光を戻す（岩と設備は次の sync で覗く状態から描く）
+  thawCollapse() {
+    if (!this.collapsed || this.collapsedLook) return;
+    // 演出の途中なら、終わった姿まで進めてから戻す
+    const a = this.collapseAnim;
+    if (a && this.anims.includes(a)) {
+      a.fn(1, 0);
+      this.anims.splice(this.anims.indexOf(a), 1);
+    }
+    this.collapseAnim = null;
+    const { hemi, sun } = this.lights;
+    this.collapsedLook = {
+      hemi: hemi.intensity,
+      sun: sun.intensity,
+      exposure: this.renderer.toneMappingExposure,
+      background: (this.scene.background as THREE.Color).clone(),
+      rock: this.rockMat.color.clone(),
+      hole: this.hole.scale.x,
+      drop: this.holeDrop,
+      jet: this.jetPower,
+    };
+    hemi.intensity = HEMI;
+    sun.intensity = SUN;
+    this.renderer.toneMappingExposure = 1;
+    this.scene.background = new THREE.Color(0x07040f).offsetHSL(this.layer * 0.18, 0.1, 0);
+    this.rockMat.color.setHex(ROCK);
+    this.hole.scale.setScalar(HOLE_SCALE);
+    this.holeDrop = 0;
+    this.jetPower = 1;
+    this.clearRock();
+    for (const o of [this.ghost, this.docksG, this.hoverBox]) o.visible = true;
+    this.collapsed = false;
+  }
+
+  // 覗き終えたら、崩壊した姿に戻す
+  refreezeCollapse() {
+    const c = this.collapsedLook;
+    if (!c) return;
+    this.collapsedLook = null;
+    const { hemi, sun } = this.lights;
+    hemi.intensity = c.hemi;
+    sun.intensity = c.sun;
+    this.renderer.toneMappingExposure = c.exposure;
+    this.scene.background = c.background;
+    this.rockMat.color.copy(c.rock);
+    this.hole.scale.setScalar(c.hole);
+    this.holeDrop = c.drop;
+    this.jetPower = c.jet;
+    this.clearRock();
+    for (const o of [this.ghost, this.docksG, this.selRing, this.portRing, this.hoverBox])
+      o.visible = false;
+    this.collapsed = true;
+  }
+
+  // 岩の上のもの（島・設備・パイプ・労働者）を片づける。次の sync で描き直される
+  clearRock() {
+    this.islandG.clear();
+    this.terrain = null;
+    for (const v of this.vis.values()) this.disposeVis(v);
+    this.vis.clear();
+    this.pipesG.clear();
+    this.pipeSig = '';
+    this.flows = [];
+    this.linksG.clear();
+    this.linksKey = '';
+    this.workersG.clear();
+    this.workersKey = '';
   }
 
   playClear() {
