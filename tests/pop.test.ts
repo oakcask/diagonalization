@@ -22,6 +22,7 @@ import {
   lawMap,
   makeBottle,
   newGame,
+  peekState,
   place,
   placePath,
   remove,
@@ -216,6 +217,28 @@ describe('瓶詰め', () => {
     const base = makeBottle(s, true).upkeep;
     popOf(s).count = 4;
     expect(makeBottle(s, true).upkeep - base).toBeCloseTo(4 * popCost(s) * BALANCE.bottleUpkeep);
+  });
+
+  it('詰めた時点の状態と労働者の配置を残し、あとから覗ける', () => {
+    const s = game(false);
+    const a = put(s, 'bigx', at(3, 2));
+    put(s, 'smallx', at(8, 2));
+    popOf(s).count = 2;
+    popStep(s, 100, 1, false);
+    const before = derive(s).labor.get(a.id);
+    s.wellType = (s.wellType + 1) % 4;
+    const well = s.wellType;
+    const bottle = ascend(s, true);
+    expect(s.buildings.some((b) => b.id === a.id && b.type === 'bigx')).toBe(false);
+    const fs = requireValue(peekState(s, bottle));
+    expect(fs.bottles).toBe(s.bottles);
+    expect(fs.pop?.count).toBe(2);
+    expect(fs.wellType).toBe(well); // 特異点の色も詰めた時点のまま
+    expect(s.wellType).not.toBe(well);
+    expect(derive(fs).labor.get(a.id)).toEqual(before);
+    // 覗いた状態を変えても、瓶の記録は変わらない
+    requireValue(fs.pop).count = 0;
+    expect(bottle.snap?.pop?.count).toBe(2);
   });
 });
 

@@ -5,6 +5,7 @@ import { DEFS, pose } from './core/defs';
 import { type Hex, hexKey, hexLine, turn } from './core/hex';
 import {
   ascend,
+  type BottleSnap,
   type Building,
   canAscend,
   cancelResearch,
@@ -25,6 +26,8 @@ import {
   moveBuilding,
   newGame,
   occupancy,
+  peekSnap,
+  peekState,
   place,
   placePath,
   placingDocks,
@@ -33,6 +36,7 @@ import {
   queueResearch,
   remove,
   rotateBuilding,
+  snapshotOf,
   step,
 } from './core/sim';
 import { moveStroke, type Stroke } from './core/stroke';
@@ -42,6 +46,7 @@ import { DEFAULT_TREE, TREE_LABELS, TREES } from './core/trees';
 import { guideOn, setGuide } from './guide';
 import { finishLoading, prepare } from './loading';
 import { ascendLine, collapseLine, LogPanel, layerLine, rebottleLine, stageLine } from './log';
+import { bottleThumb } from './render/thumb';
 import { cellCenter, GameView } from './render/view';
 import { TechPanel } from './techui';
 import {
@@ -49,6 +54,7 @@ import {
   choiceHtml,
   type MapTip,
   PALETTE_ORDER,
+  type PeekId,
   placeTipHtml,
   resultHtml,
   SPEEDS,
@@ -77,6 +83,10 @@ let dragMoved = false;
 let stroke: Stroke | null = null; // パイプのドラッグ
 let lastSave = 0;
 let ended = false;
+// 瓶の中を覗いている間の、凍った状態。シミュレーションは止まり、編集はできない
+let peek: { id: PeekId; s: GameState; d: Derived; zoom: number } | null = null;
+let finalSnap: BottleSnap | null = null; // 終わった時点の世界（墓標・到達から覗く）
+let resultShown = false; // クリアの結果を出したあと（そこから瓶を覗ける）
 
 const view = await prepare(
   '世界を組み立てています…',
@@ -95,13 +105,15 @@ const ui = new UI({
   startMove,
   removeSelected,
   setRatio: (v) => {
-    const b = sel();
+    const b = editSel();
     if (b) b.ratio = v;
   },
   askAscend,
   askSubBottle,
   toggleGuide: () => setGuide(!guideOn()),
   togglePanorama: () => view.setPanorama(view.zoomTarget < 0.5),
+  peek: enterPeek,
+  unpeek: leavePeek,
 });
 
 const log = new LogPanel(requireValue(document.getElementById('log')));
@@ -119,6 +131,7 @@ const techPanel = new TechPanel({
 const buildPanel = new BuildPanel({
   promote: (id) => promoteBuild(s, id),
   select: (id) => {
+    leavePeek();
     setTool({ kind: 'select' });
     selected = id;
   },
@@ -140,11 +153,55 @@ view.stageChanged = (stage, layer, newLayer) => {
   } else log.push('world', stageLine(stage, layer));
 };
 
+// 表示している状態（覗いている間は瓶の中）
+const shown = () => peek?.s ?? s;
+
 function sel(): Building | null {
-  return selected != null ? (s.buildings.find((b) => b.id === selected) ?? null) : null;
+  return selected != null ? (shown().buildings.find((b) => b.id === selected) ?? null) : null;
+}
+
+// 編集できる選択中の設備（覗いている間は無い）
+function editSel(): Building | null {
+  return peek ? null : sel();
+}
+
+// 終わったあと（クリア・崩壊）は、結果のダイアログから覗ける
+const peekable = () => s.status === 'play' || resultShown;
+
+function enterPeek(id: PeekId) {
+  if (busy || !peekable()) return;
+  const b = s.bottles.find((x) => x.id === id);
+  const fs = id === 'final' ? finalSnap && peekSnap(s, finalSnap) : b ? peekState(s, b) : null;
+  if (!fs) {
+    ui.toast('この瓶には中身の記録がありません', true);
+    return;
+  }
+  peek = { id, s: fs, d: derive(fs), zoom: view.zoomTarget };
+  if (s.status === 'collapsed') view.thawCollapse(); // 呑まれた岩と光を、覗く間だけ戻す
+  // クリア後は空の高みから眺めているので、中を見やすい近さに戻す
+  if (s.status !== 'play') view.zoomTarget = 0;
+  ui.peeking = id;
+  view.frozen = true;
+  selected = null;
+  tool = { kind: 'select' };
+}
+
+// back：クリア後なら結果のダイアログに戻る（別の瓶に乗り換えるときは戻らない）
+function leavePeek(back = true) {
+  if (!peek) return;
+  if (s.status !== 'play') view.zoomTarget = peek.zoom;
+  peek = null;
+  ui.peeking = null;
+  view.frozen = false;
+  selected = null;
+  if (back && s.status !== 'play') {
+    view.refreezeCollapse();
+    showResult();
+  }
 }
 
 function setTool(t: Tool) {
+  if (peek) return;
   tool = t;
   if (t.kind !== 'select') selected = null;
 }
@@ -161,6 +218,7 @@ function stepSpeed(by: number) {
 }
 
 function rotateSelected() {
+  if (peek) return;
   const b = sel();
   if (tool.kind === 'build') placePose = { ...placePose, rot: turn(placePose.rot, 1) };
   else if (b && b.type !== 'well' && !rotateBuilding(s, b))
@@ -168,13 +226,14 @@ function rotateSelected() {
 }
 
 function flipSelected() {
+  if (peek) return;
   const b = sel();
   if (tool.kind === 'build') placePose = { ...placePose, mirror: !placePose.mirror };
   else if (b) flipBuilding(s, b);
 }
 
 function toggleStop() {
-  const b = sel();
+  const b = editSel();
   if (b && !DEFS[b.type].fixed) {
     b.manualStop = !b.manualStop;
     if (b.manualStop) b.autoStop = false;
@@ -182,12 +241,12 @@ function toggleStop() {
 }
 
 function startMove() {
-  const b = sel();
+  const b = editSel();
   if (b && DEFS[b.type].rimOnly) tool = { kind: 'move', id: b.id };
 }
 
 function removeSelected() {
-  const b = sel();
+  const b = editSel();
   if (b && !DEFS[b.type].fixed) {
     remove(s, b);
     selected = null;
@@ -226,6 +285,7 @@ function clearSave() {
 
 // ---- 開始 ----
 function start(state: GameState) {
+  leavePeek(false);
   s = state;
   log.attach(s);
   treeId = treeOf(s).id;
@@ -282,12 +342,12 @@ function showChoice() {
 }
 
 function askAscend() {
-  if (!canAscend(s)) return;
+  if (peek || !canAscend(s)) return;
   openBottleDialog(false);
 }
 
 function askSubBottle() {
-  if (!canSubBottle(s)) return;
+  if (peek || !canSubBottle(s)) return;
   openBottleDialog(true);
 }
 
@@ -331,6 +391,7 @@ function handleEvents(evs: GameEvent[]) {
       log.push('ascend', rebottleLine(s.gen, e.bottle ?? 0));
     } else if (e.kind === 'collapse') {
       ended = true;
+      finalSnap = snapshotOf(s); // 崩壊の演出の前の、燃え尽きた時点の世界
       clearSave();
       ui.banner(e.text, e.sub);
       log.push('warn', collapseLine());
@@ -340,6 +401,7 @@ function handleEvents(evs: GameEvent[]) {
       setTimeout(() => showResult(), 6000);
     } else if (e.kind === 'clear') {
       ended = true;
+      finalSnap = snapshotOf(s);
       clearSave();
       ui.banner('グラハム数を超えた', 'CLEAR');
       log.push('milestone', 'グラハム数を超えた。対角線の先へ');
@@ -353,9 +415,18 @@ function handleEvents(evs: GameEvent[]) {
 
 function showResult() {
   busy = true;
-  ui.modal(resultHtml(s), (act) => {
+  resultShown = true;
+  const thumbs = new Map(s.bottles.map((b) => [b.id, bottleThumb(b)]));
+  ui.modal(resultHtml(s, thumbs, peekable(), !!finalSnap), (act, el) => {
     if (act === 'again') location.href = startUrl(Math.floor(Math.random() * 99999) + 1);
     if (act === 'same') location.href = startUrl(s.seed);
+    if (act === 'peek') {
+      ui.closeModal();
+      busy = false;
+      const id = el.dataset.id;
+      enterPeek(id === 'final' ? 'final' : Number(id));
+      if (!peek) showResult();
+    }
   });
 }
 
@@ -363,6 +434,10 @@ function showResult() {
 const canvas = view.renderer.domElement;
 
 function applyTool(at: Hex, first: boolean) {
+  if (peek) {
+    if (first) selected = occupancy(peek.s).get(hexKey(at))?.b?.id ?? null;
+    return;
+  }
   if (s.status !== 'play') return;
   if (tool.kind === 'build' && first) {
     const err = canPlace(s, tool.type, at, placePose, tool.bottleId);
@@ -430,6 +505,16 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   if (e.button !== 0) return;
+  const shelf = view.pickShelf(e.clientX, e.clientY);
+  if (shelf != null && s.bottles[shelf]) {
+    const id = s.bottles[shelf].id;
+    if (peek?.id === id) leavePeek();
+    else {
+      leavePeek(false);
+      enterPeek(id);
+    }
+    return;
+  }
   const c = view.pick(e.clientX, e.clientY);
   if (!c) {
     if (tool.kind === 'select') selected = null;
@@ -474,6 +559,19 @@ window.addEventListener('keydown', (e) => {
   if (!s) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && /^[-+=;]$/.test(k)) return; // ブラウザの拡大・縮小
+  if (peek) {
+    // 覗いている間は、視点の操作と選択の解除・戻るだけ
+    if (k === 'escape') {
+      if (selected != null) selected = null;
+      else leavePeek();
+    } else if (k === 'q') view.rotateView(-1);
+    else if (k === 'e') view.rotateView(1);
+    else if (k === 'tab') {
+      e.preventDefault();
+      view.setPanorama(view.zoomTarget < 0.5);
+    }
+    return;
+  }
   if (e.code === 'Space') {
     e.preventDefault();
     setPaused(!paused);
@@ -509,6 +607,7 @@ window.addEventListener('keydown', (e) => {
 // マップに出すツールチップ。設備の配置中は操作の説明、パイプ・移動とドラッグ中は出さない
 function mapTip(spots: DockSpot[]): MapTip | null {
   if (!hover || busy || dragging) return null;
+  if (peek) return { html: tooltipHtml(peek.s, peek.d, hover), place: false };
   if (tool.kind === 'build')
     return s.status === 'play' ? { html: placeTipHtml(s, d, tool, spots), place: true } : null;
   if (tool.kind === 'select' || tool.kind === 'remove')
@@ -518,7 +617,7 @@ function mapTip(spots: DockSpot[]): MapTip | null {
 
 // 強調するドック。瓶やリアクターを置こうとしているときと、空のリアクターを選んでいるときに出す
 function dockSpots(): DockSpot[] {
-  if (busy || s.status !== 'play') return [];
+  if (peek || busy || s.status !== 'play') return [];
   if (tool.kind === 'build') return placingDocks(s, tool.type, hover, placePose, tool.bottleId);
   const b = sel();
   const spot = tool.kind === 'select' && b ? emptyDock(s, b) : null;
@@ -531,7 +630,7 @@ function loop(now: number) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   if (s) {
-    const running = !busy && !paused && s.status === 'play';
+    const running = !peek && !busy && !paused && s.status === 'play';
     if (running) {
       acc += dt * speed;
       let n = 0;
@@ -546,12 +645,14 @@ function loop(now: number) {
       d = derive(s);
     }
     if (selected != null && !sel()) selected = null;
+    const vs = shown();
+    const vd = peek?.d ?? d;
     const hp = selected != null ? ui.hoveredPort() : null;
-    view.sync(s, d, selected, hp != null ? `${selected}:${hp}` : null);
+    view.sync(vs, vd, selected, hp != null ? `${selected}:${hp}` : null);
     const spots = dockSpots();
     view.setDocks(spots);
     // ゴースト
-    if (hover && !busy && s.status === 'play') {
+    if (hover && !busy && !peek && s.status === 'play') {
       if (tool.kind === 'build')
         view.setGhost(
           s,
@@ -573,8 +674,8 @@ function loop(now: number) {
         if (mb)
           view.setGhost(s, mb.type, hover, pose(gateRot(s, hover)), !canMove(s, mb, hover), null);
       } else view.setGhost(s, null, hover, pose(), true, null);
-    } else view.setGhost(s, null, null, pose(), true, null);
-    ui.update(s, d, tool, sel(), paused || busy, speed);
+    } else view.setGhost(vs, null, peek ? hover : null, pose(), true, null);
+    ui.update(vs, vd, tool, sel(), paused || busy || !!peek, speed);
     techPanel.update(s, d);
     buildPanel.update(s, d, selected);
     ui.compass(view.heading);
@@ -584,7 +685,7 @@ function loop(now: number) {
       save();
     }
   }
-  view.frame(dt, paused || busy || !s || s.status !== 'play');
+  view.frame(dt, paused || busy || !!peek || !s || s.status !== 'play');
   requestAnimationFrame(loop);
 }
 
@@ -608,6 +709,7 @@ if (import.meta.env.DEV)
       return d;
     },
     view,
+    events: (evs: GameEvent[]) => handleEvents(evs),
     place: (t: string, q: number, r: number, rot = 0, b: number | null = null, mirror = false) =>
       place(s, t as never, { q, r }, pose(rot, mirror), b),
     path: (cells: [number, number][], k: 'm' | 'r' = 'm') =>

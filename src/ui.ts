@@ -65,6 +65,9 @@ export interface MapTip {
 // 時間の速さの段階
 export const SPEEDS = [1, 2, 4];
 
+// 覗く先：瓶の id か、終わった時点の世界（墓標・到達）
+export type PeekId = number | 'final';
+
 export interface UIHandlers {
   setTool(t: Tool): void;
   togglePause(): void;
@@ -79,6 +82,8 @@ export interface UIHandlers {
   askSubBottle(): void;
   toggleGuide(): void;
   togglePanorama(): void;
+  peek(id: PeekId): void;
+  unpeek(): void;
 }
 
 const $ = (id: string) => requireValue(document.getElementById(id));
@@ -225,6 +230,8 @@ function mapSource(map: MapTip, mx: number, my: number): TipSource | null {
 
 export class UI {
   paletteSig = '';
+  peeking: PeekId | null = null; // 中を覗いている瓶
+  peekSig = '';
   tools = requireValue($('palette').querySelector<HTMLElement>('.pal-body'));
   inspSig = '';
   hintMin = false;
@@ -294,6 +301,17 @@ export class UI {
       else if (a === 'move') h.startMove();
       else if (a === 'stop') h.toggleStop();
       else if (a === 'remove') h.removeSelected();
+      else if (a === 'peek' && el.dataset.id) h.peek(Number(el.dataset.id));
+    });
+    // 棚の瓶のツールチップの「中を覗く」
+    document.addEventListener('click', (e) => {
+      const pk = (e.target as HTMLElement).closest('.tooltip [data-peek]') as HTMLElement | null;
+      if (!pk) return;
+      this.tips.close(0);
+      h.peek(Number(pk.dataset.peek));
+    });
+    $('peekbar').addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('[data-act="unpeek"]')) h.unpeek();
     });
     $('inspector').addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
@@ -332,6 +350,43 @@ export class UI {
     this.inspector(s, d, selected);
     this.actions(s);
     this.hint(s, d, tool, selected);
+    this.peekBar(s, d);
+  }
+
+  // 瓶の中を覗いている間の帯。s は瓶の中の凍った状態
+  peekBar(s: GameState, d: Derived) {
+    const el = $('peekbar');
+    const final = this.peeking === 'final';
+    const b = this.peeking != null ? s.bottles.find((x) => x.id === this.peeking) : null;
+    const on = final || !!b;
+    document.body.classList.toggle('peeking', on);
+    el.classList.toggle('hidden', !on);
+    if (!on) {
+      this.peekSig = '';
+      return;
+    }
+    const sig = `${this.peeking}`;
+    if (sig === this.peekSig) return;
+    this.peekSig = sig;
+    const p = popOf(s);
+    let work = 0;
+    let dev = 0;
+    for (const l of d.labor.values()) {
+      work += l.work;
+      dev += l.dev;
+    }
+    const sites = d.labor.size;
+    const pop = p.count
+      ? `Pop ${p.count} 人 ・ 働く ${work} 人（${sites} 台）${dev ? ` ・ <span class="warn">異端 ${dev}</span>` : ''} ・ 暇 ${p.count - work - dev}`
+      : 'Pop はいない';
+    const cleared = s.status === 'cleared';
+    const head = b
+      ? `瓶 #${b.id} の中 <small>${b.sub ? '詰め直し' : `第${b.gen}世代`}・詰めた時点</small>`
+      : `${cleared ? '到達' : '墓標'} <small>第${s.gen}世代・${cleared ? 'グラハム数を超えた時点' : '燃え尽きた時点'}</small>`;
+    const law = b ? ` ・ ${esc(lawClass(b.law))}：${esc(describeLaw(b.law))}` : '';
+    el.innerHTML = termify(
+      `<div class="pk-t">${head}</div><div class="pk-s">${pop}${law}</div><div class="pk-s pk-note">設備をクリックすると詳細。中の瓶には潜れない（棚から覗く）</div><button class="btn" data-act="unpeek">戻る (Esc)</button>`,
+    );
   }
 
   topbar(s: GameState, d: Derived, paused: boolean, speed: number) {
@@ -581,6 +636,7 @@ export class UI {
       toolKey,
       items,
       s.bottles.length,
+      s.bottles.map((b) => !!b.snap).join(),
       s.buildings.map((b) => b.type + b.bottleId).join(),
       s.unlocked,
       items.map((t) => costOf(s, t, null)), // 素早い認可などで変わる
@@ -608,15 +664,36 @@ export class UI {
       <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" ${tipDef('カウントパイプ', 'COUNT CONDUIT', 'カウント（再帰的リアクター・対角化炉が何回適用するか）を運ぶ管。')}><span class="sw" style="background:var(--cyan)"></span><span class="nm">${withIcon('r', 'カウントパイプ')}</span><span class="key">O</span><span class="cost">${hasRot ? '無料・すぐ完成' : '物質デジタイザーの解放後に使える'}</span></button>
       <button class="tool ${toolKey === 'remove' ? 'sel' : ''}" data-tool="remove" ${tipDef('撤去', '', '撤去すると建設費の半分が返ってくる（パイプは無料なので返却なし）')}><span class="sw" style="background:var(--red)"></span><span class="nm">撤去</span><span class="key">X</span><span class="cost">半額返却</span></button>
       <button class="tool ${toolKey === 'select' ? 'sel' : ''}" data-tool="select"><span class="sw" style="background:#fff"></span><span class="nm">選択</span><span class="key">Esc</span><span class="cost">設備をクリックして詳細</span></button>`;
-    const bottles = s.unlocked.includes('bottle')
-      ? s.bottles
-          .map((b) => {
-            const { build } = costOf(s, 'bottle', b.id);
-            const sel = toolKey === `bottle:${b.id}` ? 'sel' : '';
-            return `<button class="tool bottle ${sel}" data-tool="bottle:${b.id}" ${tipDef(`瓶 #${b.id}`, lawClass(b.law), describeLaw(b.law), buildCostLines(s, 'bottle', b.id) + guideNote('再帰的リアクターのドックに接して置くと、何度も適用できる。1つの瓶が動かせるのは1台だけで、挿した瓶は発電しない。置くほど次の瓶の建設費は上がる。'))}><span class="sw" style="background:#bfe8ff;border-radius:50%"></span><span class="nm">瓶 #${b.id} <small style="color:var(--dim)">${b.sub ? '詰め直し' : `第${b.gen}世代`} ${b.size}マス</small></span><span class="key"></span><span class="cost">${esc(lawClass(b.law))}：${esc(describeLaw(b.law))}<br>建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', b.upkeep.toFixed(1))}<br>反物質生成 ${withIcon('a', b.power.toFixed(1))}</span></button>`;
-          })
-          .join('') || '<div style="color:var(--dim);padding:4px">まだ瓶はありません</div>'
-      : `<div style="color:var(--dim);padding:4px 6px;font-size:11px">${s.bottles.length ? `「${DEFS.bottle.name}」を研究すると、瓶を置けます` : '1回目のアセンションで、この世代の工場が瓶になります'}</div>`;
+    // 研究前でも瓶は並べて、ツールチップから中を覗けるようにする（置けない間は locked）
+    const canPut = s.unlocked.includes('bottle');
+    const bottleList = s.bottles
+      .map((b) => {
+        const { build } = costOf(s, 'bottle', b.id);
+        const sel = toolKey === `bottle:${b.id}` ? 'sel' : '';
+        const peek = b.snap
+          ? `<div class="tip-act"><button class="btn small" data-peek="${b.id}">中を覗く</button><span>詰めた時点の工場と労働者の配置</span></div>`
+          : '';
+        const extra = canPut
+          ? buildCostLines(s, 'bottle', b.id) +
+            guideNote(
+              '再帰的リアクターのドックに接して置くと、何度も適用できる。1つの瓶が動かせるのは1台だけで、挿した瓶は発電しない。置くほど次の瓶の建設費は上がる。',
+            )
+          : '';
+        const cost = canPut
+          ? `<br>建設 ${withIcon('a', build.toFixed(0))} ・ 維持 ${withIcon('a', b.upkeep.toFixed(1))}<br>反物質生成 ${withIcon('a', b.power.toFixed(1))}`
+          : '';
+        return `<button class="tool bottle ${sel} ${canPut ? '' : 'locked'}" data-tool="bottle:${b.id}" ${tipDef(`瓶 #${b.id}`, lawClass(b.law), describeLaw(b.law), extra + peek)}><span class="sw" style="background:#bfe8ff;border-radius:50%"></span><span class="nm">瓶 #${b.id} <small style="color:var(--dim)">${b.sub ? '詰め直し' : `第${b.gen}世代`} ${b.size}マス</small></span><span class="key"></span><span class="cost">${esc(lawClass(b.law))}：${esc(describeLaw(b.law))}${cost}</span></button>`;
+      })
+      .join('');
+    const shelfNote = (text: string) =>
+      `<div style="color:var(--dim);padding:4px 6px;font-size:11px">${text}</div>`;
+    const bottles = !s.bottles.length
+      ? shelfNote(
+          canPut ? 'まだ瓶はありません' : '1回目のアセンションで、この世代の工場が瓶になります',
+        )
+      : canPut
+        ? bottleList
+        : shelfNote(`「${DEFS.bottle.name}」を研究すると、瓶を置けます`) + bottleList;
     this.tools.innerHTML = termify(
       `<h3>設備</h3>${tools || '<div style="color:var(--dim);padding:4px 6px;font-size:11px">研究パネル（T）で研究すると、建てられるようになります</div>'}<h3>配線・操作</h3>${pipes}<h3>封印宇宙（棚）</h3>${bottles}`,
     );
@@ -683,7 +760,7 @@ export class UI {
     }
     el.classList.remove('hidden');
     const def = DEFS[b.type];
-    const sig = `${b.id}:${b.type}:${b.bottleId}:${s.bottles.length}`;
+    const sig = `${b.id}:${b.type}:${b.bottleId}:${s.bottles.length}:${this.peeking}`;
     const bt = b.bottleId != null ? s.bottles.find((x) => x.id === b.bottleId) : null;
     if (sig !== this.inspSig) {
       this.inspSig = sig;
@@ -698,7 +775,8 @@ export class UI {
         <div class="desc">${esc(def.desc)}${b.type === 'diag' ? '<br>カウント m を入れると、瓶の増え方を m 段持ち上げる。m が巨大なら矢印の本数そのものが巨大数になる（f_ω）。' : ''}</div>
         <div id="insp-dyn"></div>
         ${controls.join('')}
-        <div class="btns">
+        ${bt?.snap && this.peeking == null ? `<div class="btns"><button class="btn" data-act="peek" data-id="${bt.id}">瓶の中を覗く</button></div>` : ''}
+        <div class="btns edit">
           ${b.type === 'well' ? '' : '<button class="btn" data-act="rot">回転 (R)</button>'}
           ${canFlip(b.type, b.size) ? '<button class="btn" data-act="flip">反転 (V)</button>' : ''}
           ${fixed ? (DEFS[b.type].rimOnly ? '<button class="btn" data-act="move">移動 (M)</button>' : '') : `<button class="btn" data-act="stop" id="stopbtn">停止 (F)</button><button class="btn danger" data-act="remove">撤去 (Del)</button>`}
@@ -982,17 +1060,38 @@ export function choiceHtml(s: GameState): string {
   <div class="choices">${cs.map((c) => `<button class="choice" data-act="pick" data-id="${c.id}"><b>${esc(c.name)}</b>${esc(c.desc)}</button>`).join('')}</div>`;
 }
 
-export function resultHtml(s: GameState): string {
+// thumbs は瓶の絵（data URL。空なら玉で代える）。peek なら瓶を押して中を覗ける
+// final：終わった時点の世界を覗ける（墓標・到達を押す）
+export function resultHtml(
+  s: GameState,
+  thumbs: Map<number, string>,
+  peek: boolean,
+  final: boolean,
+): string {
   const cleared = s.status === 'cleared';
   const reached = NAMED.filter((n) => s.milestones.includes(n.id));
   const jars = s.bottles
-    .map((b) => `<div class="jar"><div class="orb"></div>#${b.id}<br>${esc(lawClass(b.law))}</div>`)
+    .map((b) => {
+      const url = thumbs.get(b.id);
+      const pic = url
+        ? `<img class="pic" src="${url}" alt="瓶 #${b.id}">`
+        : '<div class="orb"></div>';
+      const label = `${pic}#${b.id} <small>${b.sub ? '詰め直し' : `第${b.gen}世代`}</small><br>${esc(lawClass(b.law))}`;
+      return peek && b.snap
+        ? `<button class="jar open" data-act="peek" data-id="${b.id}" ${tipAttr(esc('中を覗く'))}>${label}</button>`
+        : `<div class="jar">${label}</div>`;
+    })
     .join('');
+  const lastLabel = `<div class="orb"></div>${cleared ? '到達' : '墓標'}<br>${esc(strength(s.maxValue))}`;
+  const lastJar =
+    peek && final
+      ? `<button class="jar last open" data-act="peek" data-id="final" ${tipAttr(esc(cleared ? 'グラハム数を超えた時点の世界を見る' : '燃え尽きた時点の世界を見る'))}>${lastLabel}</button>`
+      : `<div class="jar last">${lastLabel}</div>`;
   return `<h1>${cleared ? 'CLEAR' : '崩壊'}<small>${cleared ? 'グラハム数を超えた' : '物質が燃え尽き、宇宙は始まりまで巻き戻った'}</small></h1>
   <p>到達した最大の数</p>
   <div class="big">${esc(fmt(s.maxValue))}</div>
   <p>強さ：<span class="badge" style="font-size:14px">${strength(s.maxValue)}</span>　第${s.gen}世代で終了 ・ 瓶 ${s.bottles.length} 個 ・ 経過 ${fmtTime(s.time)}</p>
-  <div class="monument">${jars}<div class="jar last"><div class="orb"></div>${cleared ? '到達' : '墓標'}<br>${esc(strength(s.maxValue))}</div></div>
+  <div class="monument">${jars}${lastJar}</div>
   <table><tr><th>世代</th><th>到達</th><th>時間</th></tr>${s.history.map((h) => `<tr><td>第${h.gen}世代</td><td class="m">${esc(fmt(h.reached))}</td><td class="m">${fmtTime(h.time)}</td></tr>`).join('')}</table>
   <p style="font-size:12px;color:var(--dim)">超えた名前のある数：${reached.map((n) => esc(n.name)).join('、') || 'なし'}</p>
   ${cleared ? '<p style="font-size:12px;color:var(--dim)">夜空の向こうには、まだ TREE(3) が光っている。</p>' : ''}

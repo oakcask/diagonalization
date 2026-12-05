@@ -143,7 +143,11 @@ export interface Bottle {
   mini: MiniItem[];
   pipes: (Hex & { kind: PipeKind; ends: HexDir[] })[];
   graph: Graph; // 中身（入れ子の評価用ではなく、記録として）
+  snap?: BottleSnap; // 詰めた時点の状態（覗く用）。労働者の配置も含む
 }
+
+// 瓶に残す、詰めた時点の状態。入れ子にならないよう瓶の一覧は持たず、覗くときに外の世界の棚を使う
+export type BottleSnap = Omit<GameState, 'bottles' | 'history' | 'log'>;
 
 export type Status = 'play' | 'collapsed' | 'cleared';
 
@@ -1746,7 +1750,22 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
       ends: t.pipeEnds.get(hexKey(p)) ?? [],
     })),
     graph,
+    snap: snapshotOf(s),
   };
+}
+
+export function snapshotOf(s: GameState): BottleSnap {
+  const { bottles: _b, history: _h, log: _l, ...rest } = s;
+  return structuredClone(rest);
+}
+
+// 瓶の中を覗くための、凍った状態。棚（入れ子の瓶の参照先）は外の世界のものを使う
+export function peekState(s: GameState, bottle: Bottle): GameState | null {
+  return bottle.snap ? peekSnap(s, bottle.snap) : null;
+}
+
+export function peekSnap(s: GameState, snap: BottleSnap): GameState {
+  return { ...structuredClone(snap), bottles: s.bottles, history: [], log: [] };
 }
 
 export function canAscend(s: GameState): boolean {
