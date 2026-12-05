@@ -1,78 +1,79 @@
-// 一時的：Pop あり／なしで賢い bot を比べる（POP_OFF=1 で Pop なし）
-import { writeFileSync } from 'node:fs';
-import { it } from 'vitest';
-import { deviants, POP, popOf } from '../src/core/pop';
-import type { Derived, GameState } from '../src/core/sim';
-import { TREES } from '../src/core/trees';
-import { hooks } from './bot';
-import { replay, describe as show, smartSearch } from './smart';
+// 既定ツリーで Pop と研究を使い、全7世代をクリアする回帰シナリオ。
+import { expect, it } from 'vitest';
+import { employed, popOf } from '../src/core/pop';
+import { newGame } from '../src/core/sim';
+import { DEFAULT_TREE } from '../src/core/trees';
+import { hooks, STD_PLANS } from './bot';
+import { finish, type Plan, runGen } from './smart';
 
-const stats = new Map<
-  number,
-  {
-    maxPop: number;
-    maxDev: number;
-    hungryT: number;
-    t: number;
-    starved: number;
-    demand: number;
-    surplus: number;
-  }
->();
-let last = 0;
-let inner: typeof hooks.tick;
-let on = false;
-Object.defineProperty(hooks, 'tick', {
-  get: () => (s: GameState, d: Derived, dt: number) => {
-    if (on) {
-      const g = stats.get(s.gen) ?? {
-        maxPop: 0,
-        maxDev: 0,
-        hungryT: 0,
-        t: 0,
-        starved: 0,
-        demand: 0,
-        surplus: 0,
-      };
-      stats.set(s.gen, g);
-      const p = popOf(s);
-      if (p.count < last) g.starved += last - p.count;
-      last = p.count;
-      g.maxPop = Math.max(g.maxPop, p.count);
-      g.maxDev = Math.max(g.maxDev, deviants(p));
-      if (p.fed < p.count) g.hungryT += dt;
-      g.t += dt;
-      g.demand = d.popDemand;
-      g.surplus = d.surplus;
+it('Pop が生まれて設備で働く既定ツリーでグラハム数まで到達できる', () => {
+  const s = newGame(1, DEFAULT_TREE);
+  const populations = new Map<number, { count: number; employed: number }>();
+  const descriptor = Object.getOwnPropertyDescriptor(hooks, 'tick');
+  let inner = hooks.tick;
+  const observe: NonNullable<typeof hooks.tick> = (st, d, dt) => {
+    const p = popOf(st);
+    const prev = populations.get(st.gen) ?? { count: 0, employed: 0 };
+    populations.set(st.gen, {
+      count: Math.max(prev.count, p.count),
+      employed: Math.max(prev.employed, employed(p)),
+    });
+    inner?.(st, d, dt);
+  };
+  // runGen が設定する研究・発電の判断と一緒に、実際の Pop の活動を観測する。
+  Object.defineProperty(hooks, 'tick', {
+    configurable: true,
+    get: () => observe,
+    set: (f: typeof hooks.tick) => {
+      inner = f;
+    },
+  });
+  try {
+    for (let g = 1; g <= 7; g++) {
+      const chain: Plan['chain'] =
+        g === 1
+          ? STD_PLANS[0]
+          : g === 2
+            ? [
+                { t: 'dev', type: 'iterator', bottle: 1 },
+                { t: 'dev', type: 'iterator', bottle: 1 },
+              ]
+            : g === 7
+              ? STD_PLANS[6]
+              : [
+                  { t: 'dev', type: 'iterator', bottle: g - 1 },
+                  { t: 'gen' },
+                  { t: 'diagblk', type: g === 6 ? 'diag' : 'iterator', bottle: g - 1 },
+                ];
+      // 第6世代は読み取りの級と桁数を研究し、その維持費を追加の発電所で支える。
+      if (g === 6) chain.splice(2, 0, { t: 'gen' });
+      const list =
+        g === 2
+          ? ['parallel']
+          : g === 3
+            ? Array<string>(6).fill('digits')
+            : g === 6
+              ? ['tower', 'arrow', 'digits', 'digits', 'digits']
+              : [];
+      const result = runGen(s, {
+        chain,
+        buy: { list, share: g === 2 ? 0.3 : 0.8 },
+        pay: 0,
+        clear: false,
+        first: false,
+        sub: 0,
+      });
+      expect(result.ok, `第${g}世代: ${result.why}`).toBe(true);
+      expect(populations.get(g)?.count).toBeGreaterThan(0);
+      expect(populations.get(g)?.employed).toBeGreaterThan(0);
+      if (g < 7) {
+        finish(s, false);
+        expect(popOf(s).count).toBe(0);
+      }
     }
-    inner?.(s, d, dt);
-  },
-  set: (f) => {
-    inner = f;
-  },
-});
-
-it(
-  'smart pop',
-  () => {
-    if (process.env.POP_OFF) POP.feed = 0;
-    const tag = process.env.POP_OFF ? 'off' : 'on2';
-    const tree = TREES.find((t) => t.id === 'v2-upkeep');
-    if (!tree) throw new Error('tree');
-    const say = (...a: unknown[]) => console.log(`[${tag}]`, ...a);
-    const nodes = smartSearch(tree, { beam: 2, maxLen: 3, keep: 2, rounds: 2, say });
-    say(show(nodes[0]));
-    writeFileSync(
-      `${process.env.OUT}/smart-${tag}.json`,
-      JSON.stringify(nodes[0].runs.map((r) => r.plan)),
-    );
-    on = true;
-    const rs = replay(tree, 1, nodes[0].runs, false);
-    say(`replay ${JSON.stringify(rs.map((r) => (r.ok ? Math.round(r.ready) : r.why)))}`);
-    for (const [g, x] of [...stats].sort((a, b) => a[0] - b[0]))
-      say(
-        `  G${g} pop最大=${x.maxPop} 餓死=${x.starved} 異端最大=${x.maxDev} 飢え=${((x.hungryT / x.t) * 100).toFixed(0)}% 末:消費=${x.demand.toFixed(1)} 余剰=${x.surplus.toFixed(1)}`,
-      );
-  },
-  4 * 3600 * 1000,
-);
+    expect(s.status).toBe('cleared');
+  } finally {
+    if (descriptor) Object.defineProperty(hooks, 'tick', descriptor);
+    else Reflect.deleteProperty(hooks, 'tick');
+  }
+}, 30000);

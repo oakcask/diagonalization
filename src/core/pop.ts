@@ -101,12 +101,46 @@ function buffed(b: Site, idle: Set<number> | undefined): boolean {
   return !!POP_BUFF[b.type] && !idle?.has(b.id);
 }
 
+const slotCache = new WeakMap<
+  PopHost,
+  {
+    sites: { ref: Site; snapshot: Site; buff: boolean }[];
+    cells: { key: string; b: Site }[];
+  }
+>();
+
 // スロットのあるマス。埋める順（バフが効く設備が先、その中では建設順）
 function slotCells(s: PopHost, idle?: Set<number>): { key: string; b: Site }[] {
-  return s.buildings
+  const cached = slotCache.get(s);
+  if (
+    cached &&
+    cached.sites.length === s.buildings.length &&
+    cached.sites.every(({ ref, snapshot: a, buff }, i) => {
+      const b = s.buildings[i];
+      return (
+        ref === b &&
+        a.type === b.type &&
+        a.q === b.q &&
+        a.r === b.r &&
+        a.rot === b.rot &&
+        a.mirror === b.mirror &&
+        a.size === b.size &&
+        a.built === b.built &&
+        a.order === b.order &&
+        buff === buffed(b, idle)
+      );
+    })
+  )
+    return cached.cells;
+  const cells = s.buildings
     .filter((b) => b.built && !NO_SLOTS.includes(b.type))
     .sort((a, b) => Number(buffed(b, idle)) - Number(buffed(a, idle)) || a.order - b.order)
     .flatMap((b) => cellsOf(b).map((h) => ({ key: hexKey(h), b })));
+  slotCache.set(s, {
+    sites: s.buildings.map((b) => ({ ref: b, snapshot: { ...b }, buff: buffed(b, idle) })),
+    cells,
+  });
+  return cells;
 }
 
 export function slotCount(s: PopHost): number {
@@ -129,6 +163,7 @@ export function assignJobs(s: PopHost, idle?: Set<number>) {
   const p = popOf(s);
   p.jobs = {};
   let left = p.count;
+  if (left <= 0) return;
   for (const { key } of slotCells(s, idle)) {
     if (left <= 0) break;
     const n = Math.min(left, POP.slotsPerCell);
@@ -146,7 +181,7 @@ export interface Labor {
 export function laborOf(s: PopHost, idle?: Set<number>): Map<number, Labor> {
   const out = new Map<number, Labor>();
   const p = s.pop;
-  if (!p) return out;
+  if (!p?.count) return out;
   const cells = slotCells(s, idle);
   let dev = deviants(p);
   const counts = cells.map(({ key, b }) => ({ b, n: p.jobs[key] ?? 0 }));
@@ -244,7 +279,7 @@ export function popStep(
       res.born++;
     }
   }
-  assignJobs(s, idle);
+  if (res.born || res.starved) assignJobs(s, idle);
   res.budget = budget;
   return res;
 }

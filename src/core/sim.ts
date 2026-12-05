@@ -1034,10 +1034,80 @@ export interface Topology {
   routes: Map<string, Hex[]>; // "to:toPort" -> 通るパイプのマス（出口から入口の順）
   docks: Map<number, Dock>;
   closed: Map<string, boolean>;
+  labor: Map<number, Labor>;
+}
+
+type Connections = Omit<Topology, 'graph' | 'labor'> & Pick<Graph, 'edges' | 'order' | 'cyclic'>;
+
+// 配線だけを再利用する。状態は直接編集されることもあるため、参照だけでなく値も比較する。
+// グラフのノード（稼働状態・反復回数・労働者の倍率など）は毎回作り直す。
+const connectionCache = new WeakMap<
+  GameState,
+  {
+    buildings: { ref: Building; snapshot: Building }[];
+    pipes: { key: string; ref: Pipe; snapshot: Pipe }[];
+    value: Connections;
+  }
+>();
+
+function connectionsOf(s: GameState): Connections {
+  const cached = connectionCache.get(s);
+  if (
+    cached &&
+    cached.buildings.length === s.buildings.length &&
+    cached.buildings.every(({ ref, snapshot: a }, i) => {
+      const b = s.buildings[i];
+      return (
+        ref === b &&
+        a.id === b.id &&
+        a.type === b.type &&
+        a.q === b.q &&
+        a.r === b.r &&
+        a.rot === b.rot &&
+        a.mirror === b.mirror &&
+        a.size === b.size &&
+        a.order === b.order &&
+        a.built === b.built &&
+        a.manualStop === b.manualStop
+      );
+    })
+  ) {
+    let i = 0;
+    let matches = true;
+    for (const k in s.pipes) {
+      const p = s.pipes[k];
+      const old = cached.pipes[i++];
+      if (
+        !old ||
+        old.key !== k ||
+        old.ref !== p ||
+        old.snapshot.q !== p.q ||
+        old.snapshot.r !== p.r ||
+        old.snapshot.kind !== p.kind ||
+        old.snapshot.ends.length !== p.ends.length ||
+        !old.snapshot.ends.every((d, j) => d === p.ends[j])
+      ) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches && i === cached.pipes.length) return cached.value;
+  }
+  const value = resolveConnections(s);
+  connectionCache.set(s, {
+    buildings: s.buildings.map((b) => ({ ref: b, snapshot: { ...b } })),
+    pipes: Object.entries(s.pipes).map(([key, p]) => ({
+      key,
+      ref: p,
+      snapshot: { ...p, ends: [...p.ends] },
+    })),
+    value,
+  });
+  return value;
 }
 
 // 建設中の設備も配線には含め、素通しとして扱う
-export function buildTopology(s: GameState): Topology {
+function resolveConnections(s: GameState): Connections {
   const live = s.buildings;
   const idx = new Map<number, number>();
   live.forEach((b, i) => {
@@ -1109,6 +1179,27 @@ export function buildTopology(s: GameState): Topology {
       const b = live.find((x) => x.id === id) as Building;
       connected.set(`${id}:${absPorts(b).find((p) => p.kind === 'b')?.pi}`, true);
     }
+  const { order, cyclic } = topoOrder(live.length, dedup);
+  return {
+    edges: dedup,
+    order,
+    cyclic,
+    nodeIds: live.map((b) => b.id),
+    badNets,
+    netOf,
+    connected,
+    pipeEnds: wiring.ends,
+    routes,
+    docks,
+    closed,
+  };
+}
+
+export function buildTopology(s: GameState): Topology {
+  const { edges, order, cyclic, ...connections } = connectionsOf(s);
+  const live = s.buildings;
+  const { docks } = connections;
+  const docked = liveBottles(docks);
   const bottleOf = (b: Building): number | null => {
     const k = docks.get(b.id);
     return k ? (k.live ? k.bottle.bottleId : null) : b.bottleId;
@@ -1129,7 +1220,7 @@ export function buildTopology(s: GameState): Topology {
     if (boost !== 1) nd.boost = boost;
     return nd;
   });
-  for (const e of dedup) {
+  for (const e of edges) {
     const nd = nodes[e.to];
     if ((nd.type === 'iterator' || nd.type === 'diag') && e.toPort === 2) nd.rotWired = true;
   }
@@ -1150,18 +1241,7 @@ export function buildTopology(s: GameState): Topology {
     for (const nd of nodes)
       if (nd.rotWired) nd.cap = Math.min(nd.cap ?? Infinity, a + (b - a) * readCap);
   }
-  const { order, cyclic } = topoOrder(nodes.length, dedup);
-  return {
-    graph: { nodes, edges: dedup, order, cyclic },
-    nodeIds: live.map((b) => b.id),
-    badNets,
-    netOf,
-    connected,
-    pipeEnds: wiring.ends,
-    routes,
-    docks,
-    closed,
-  };
+  return { ...connections, labor, graph: { nodes, edges, order, cyclic } };
 }
 
 // パイプの流れ。flow はつながっている出口の値、cut は瓶の閉じた口につながっているか
@@ -1317,7 +1397,7 @@ export function derive(s: GameState): Derived {
   const accelAdd = new Map<number, number>();
   const genPower = new Map<number, number>();
   const docked = liveBottles(topo.docks);
-  const labor = laborOf(s, docked);
+  const labor = topo.labor;
   topo.graph.nodes.forEach((nd, i) => {
     const b = requireValue(byId.get(topo.nodeIds[i]));
     const l = labor.get(b.id);

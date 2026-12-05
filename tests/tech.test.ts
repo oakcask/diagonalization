@@ -18,11 +18,15 @@ import {
   obtainable,
   patchTree,
   researchCost,
+  STAT_BASE,
   setTechStop,
+  stat,
+  statTerms,
   type TechNode,
   techLevel,
   validateTree,
 } from '../src/core/tech';
+import { evalTerms } from '../src/core/terms';
 import { DEFAULT_TREE, TREE_LABELS, TREES, V1, V1_CAP, V2_UP } from '../src/core/trees';
 import { requireValue } from '../src/required';
 
@@ -38,6 +42,23 @@ const node = (id: string, rest: Partial<TechNode> = {}): TechNode => ({
 });
 
 describe('テクノロジーツリー', () => {
+  it('計算用の係数は停止状態・取得段数を含めて表示の内訳と一致する', () => {
+    for (const tree of TREES) {
+      const s = newGame(1, tree);
+      s.gen = 4;
+      for (const n of tree.nodes) {
+        s.tech ??= {};
+        s.tech[n.id] = n.max ?? 3;
+      }
+      for (const stop of [false, true]) {
+        for (const n of tree.nodes) setTechStop(s, n.id, stop);
+        for (const st of Object.keys(STAT_BASE) as (keyof typeof STAT_BASE)[]) {
+          expect(stat(s, st)).toBe(evalTerms(statTerms(s, st)));
+          expect(stat(s, st, () => 2)).toBe(evalTerms(statTerms(s, st, () => 2)));
+        }
+      }
+    }
+  });
   it('用意したツリーはすべて正しい', () => {
     for (const t of TREES) expect(validateTree(t), t.id).toEqual([]);
   });
