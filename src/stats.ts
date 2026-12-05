@@ -4,6 +4,19 @@ import { type BType, DEFS, GENS, genRange, MAX_GEN, namedById, type PortDef } fr
 import { portsOf } from './core/graph';
 import { describeLaw, lowestCoord, OMEGA } from './core/law';
 import {
+  deviants,
+  employed,
+  feedRate,
+  type Labor,
+  laborTerms,
+  POP,
+  POP_BUFF,
+  poolSize,
+  popCost,
+  popOf,
+  slotCount,
+} from './core/pop';
+import {
   BALANCE,
   type Building,
   baseSupplyTerms,
@@ -347,7 +360,10 @@ function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
     const u = genUtilization(s.gen, v);
     const at = (x: number) => genInputAt(s.gen, x);
     const full = evalTerms(generatorTerms(s, 1));
-    out.lines = termLines(generatorTerms(s, u));
+    out.lines = termLines([
+      ...generatorTerms(s, u),
+      ...laborTerms(s, b.type, d.labor.get(b.id), u),
+    ]);
     if (u < 1) out.lines.push(line('稼働率 100% なら', antimatter(full)));
     const [util, eff] = generatorRates(s.gen, v);
     const over = cmp(v, rated) > 0;
@@ -385,9 +401,11 @@ function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
     ];
   }
   // 瓶の生成は、詰めたときの工場で決まる
+  const power = s.bottles.find((x) => x.id === b.bottleId)?.power ?? 0;
   out.lines = termLines([
-    { label: '詰めたときの工場の生成', op: 'base', value: gp / BALANCE.bottlePower },
+    { label: '詰めたときの工場の生成', op: 'base', value: power / BALANCE.bottlePower },
     { label: '瓶', op: 'mul', value: BALANCE.bottlePower, pct: true },
+    ...laborTerms(s, b.type, d.labor.get(b.id)),
   ]);
   return [out];
 }
@@ -447,7 +465,7 @@ function workStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
       ...(d.linked ? [] : [line('具現化装置まで配線が途切れている', '×0', 'bad')]),
     ]);
   if (b.type === 'bigx' || b.type === 'smallx') {
-    const terms = statTerms(s, 'xfactor');
+    const terms = [...statTerms(s, 'xfactor'), ...laborTerms(s, b.type, d.labor.get(b.id))];
     add(
       '倍率',
       nd.active ? `×${sig(evalTerms(terms))}` : bad('×1'),
@@ -467,7 +485,7 @@ function workStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
     add('回数', `入力 2 ${withIcon('r', esc(fmt(ins[2])))}`);
   else if (b.type === 'iterator') {
     add('回数（時間）', withIcon('r', b.count.toFixed(1)));
-    const rate = iterRateTerms(s, d.speed);
+    const rate = [...iterRateTerms(s, d.speed), ...laborTerms(s, b.type, d.labor.get(b.id))];
     const turning = nd.active && nd.bottleId != null;
     add('回る速さ', withIcon('r', `+${turning ? sig(evalTerms(rate)) : 0} /秒`), [
       ...unlessTrivial(termLines(rate)),
@@ -493,9 +511,16 @@ function workStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
   }
   if (b.type === 'accel') {
     const mine = d.accelAdd.get(b.id) ?? 0;
+    const labor = laborTerms(s, b.type, d.labor.get(b.id));
     add('速さへの上乗せ', nd.active ? `+${sig(mine)}` : bad('+0'), [
       line('カウント', withIcon('r', esc(fmt(ins[0])))),
       note('log₁₀(1 + カウント)'),
+      ...(labor.length
+        ? termLines([
+            { label: 'log₁₀(1 + カウント)', op: 'base', value: mine / labor[0].value },
+            ...labor,
+          ])
+        : []),
     ]);
     const terms = speedTerms(s, d.accelAdd);
     const caps = statTerms(s, 'accelCap');
@@ -529,7 +554,7 @@ function outputLines(s: GameState, d: Derived, b: Building, ni: number, pi: numb
     case 'smallx':
       return [
         line('入力', m(ins[0])),
-        line('倍率', `×${sig(evalTerms(statTerms(s, 'xfactor')))}`, 'good'),
+        line('倍率', `×${sig(evalTerms(statTerms(s, 'xfactor')) * (nd.boost ?? 1))}`, 'good'),
       ];
     case 'splitter':
       return [
@@ -571,10 +596,39 @@ function stalledLines(stalled: Building[]): string[] {
   });
 }
 
+// 設備で働く Pop と、そのバフ
+// 設備で働く Pop。バフそのものは、効く値（倍率・反物質生成など）の内訳に1行として入る
+function laborStat(s: GameState, d: Derived, b: Building): Stat | null {
+  if (DEFS[b.type].fixed || !b.built) return null;
+  const l: Labor = d.labor.get(b.id) ?? { work: 0, dev: 0 };
+  const slots = b.size * POP.slotsPerCell;
+  const value = `${l.work + l.dev} / ${slots} 人${l.dev ? ` ${bad(`異端者 ${l.dev}`)}` : ''}`;
+  const lines = [line('働いている', `${l.work} 人`)];
+  if (l.dev) lines.push(line('異端者（労働を拒否）', `${l.dev} 人`, 'bad'));
+  const k = POP_BUFF[b.type];
+  if (!k) lines.push(note('この設備には、まだ労働者のバフがない'));
+  else
+    lines.push(
+      line(
+        '1人あたり',
+        b.type === 'generator' || b.type === 'bottle'
+          ? `+${(k * popCost(s)).toFixed(2)} /秒（稼働率 100%）`
+          : `×${(1 + k).toFixed(2)}`,
+      ),
+    );
+  if (l.dev)
+    lines.push(
+      note(`異端者はバフを生まず、1人あたり ${fmtPct(POP.deviantPenalty)} 分のマイナスになる`),
+    );
+  return { label: '労働者', value, lines };
+}
+
 export function facilityStats(s: GameState, d: Derived, b: Building): Stat[] {
   const ni = d.nodeIds.indexOf(b.id);
   const stats = [stateStat(s, d, b)];
   if (!DEFS[b.type].fixed) stats.push(upkeepStat(s, d, b));
+  const ls = laborStat(s, d, b);
+  if (ls) stats.push(ls);
   if (ni < 0) return stats;
   stats.push(...powerStats(s, d, b, ni), ...workStats(s, d, b, ni));
   const stalled = stalledUpstream(s, d, b.id);
@@ -683,6 +737,11 @@ export function powerTip(s: GameState, d: Derived): string {
       line('平均の稼働率', fmtPct(bd.generators / genFull), bd.generators < genFull ? 'bad' : ''),
     );
   if (bottles) supply.push(row(`封印宇宙 × ${bottles}`, `+${bd.bottles.toFixed(1)}`));
+  if (d.popTax > 0)
+    supply.push(
+      row('税収（Pop の購入）', `+${d.popTax.toFixed(1)}`),
+      note('維持費には使えず、建設と研究に回る'),
+    );
   const demand: string[] = [];
   let stopped = 0;
   const byType = new Map<BType, { n: number; u: number }>();
@@ -702,7 +761,41 @@ export function powerTip(s: GameState, d: Derived): string {
       row(`自動停止中の設備 × ${stopped}`, bad((d.need - d.demand).toFixed(1))),
       line('不足している間', '建設と研究が止まる', 'bad'),
     );
-  return `<div class="tn">${ICON.a} 供給 ${d.supply.toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.need.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}${guideNote('反物質は毎秒の予算で、貯められない。稼働中の設備が維持費を食い、余った分で建設と研究が進む。維持費が供給を超えると、新しい設備から自動で止まり、物質が燃え始める。')}`;
+  return `<div class="tn">${ICON.a} 供給 ${(d.supply + d.popTax).toFixed(1)} /秒</div>${supply.join('')}<div class="tn">${ICON.a} 維持費 ${d.need.toFixed(1)} /秒</div>${demand.join('') || row('なし', '')}${popLines(s, d).join('')}${guideNote('反物質は毎秒の予算で、貯められない。稼働中の設備が維持費を食い、余った分で建設と研究が進む。維持費が供給を超えると、新しい設備から自動で止まり、物質が燃え始める。')}`;
+}
+
+// Pop の消費と食糧プール（維持費を払った残りから、建設と研究より先に差し引く）
+export function popLines(s: GameState, d: Derived): string[] {
+  const p = popOf(s);
+  const work = employed(p);
+  const dev = deviants(p);
+  const hungry = p.count - Math.min(p.fed, p.count);
+  const rows = [
+    `<div class="tn">Pop ${p.count} 人 ・ 消費 ${d.popDemand.toFixed(1)} /秒</div>`,
+    ...(d.popTax > 0
+      ? [
+          line('うち税収で戻る', `−${d.popTax.toFixed(1)} /秒`, 'good'),
+          line('正味の消費', `${(d.popDemand - d.popTax).toFixed(1)} /秒`),
+        ]
+      : []),
+    line('働いている', `${work - dev} 人（スロット ${slotCount(s)}）`),
+    line('暇', `${p.count - work} 人`),
+  ];
+  if (dev) rows.push(line('異端者（労働を拒否）', `${dev} 人`, 'bad'));
+  if (hungry)
+    rows.push(
+      line('反物質を受け取れていない', `${hungry} 人`, 'bad'),
+      line('最初の1人が飢えるまで', `${short(Math.max(0, POP.T - (p.hungry[0] ?? 0)))} 秒`, 'bad'),
+    );
+  rows.push(
+    line('クレジット', p.credits.toFixed(1)),
+    line(
+      '食糧プール',
+      `${p.pool.toFixed(1)} / ${poolSize(s).toFixed(1)}（+${d.linked && !hungry ? feedRate(s).toFixed(1) : '0'} /秒）`,
+      d.linked && !hungry ? '' : 'bad',
+    ),
+  );
+  return rows;
 }
 
 // 物質の流れを変える設備1台の働き（流れる順に並べる）
@@ -716,7 +809,7 @@ function flowEffect(s: GameState, d: Derived, b: Building): string | null {
   switch (b.type) {
     case 'bigx':
     case 'smallx':
-      return `×${sig(evalTerms(statTerms(s, 'xfactor')))}`;
+      return `×${sig(evalTerms(statTerms(s, 'xfactor')) * (nd.boost ?? 1))}`;
     case 'splitter':
       return `${Math.round(b.ratio * 100)}% / ${Math.round((1 - b.ratio) * 100)}%`;
     case 'merge':
@@ -797,6 +890,8 @@ export function matterTip(
   const xf = types.has('bigx') || types.has('smallx') ? termLines(statTerms(s, 'xfactor')) : [];
   if (xf.length > 1)
     rows.push(row('倍積の倍率', `×${sig(evalTerms(statTerms(s, 'xfactor')))}`), ...xf);
+  if (up.some((b) => d.graph.nodes[d.nodeIds.indexOf(b.id)]?.boost))
+    rows.push(note('労働者のいる倍積は、そのぶん倍率が高い（上の各行に含む）'));
   const nodeOf = (b: Building) => d.graph.nodes[d.nodeIds.indexOf(b.id)];
   if (up.some((b) => isTurning(nodeOf(b)))) {
     const rate = iterRateTerms(s, d.speed);
@@ -805,6 +900,8 @@ export function matterTip(
       ...unlessTrivial(termLines(rate)),
       ...idleLines(s, 'iterRate'),
     );
+    if (up.some((b) => b.type === 'iterator' && laborTerms(s, b.type, d.labor.get(b.id)).length))
+      rows.push(note('労働者のいるリアクターは、さらに速く回る（設備ごとの詳細を参照）'));
   }
   if (types.has('burner') || types.has('digitcopy')) {
     const limit = readLimit(s);

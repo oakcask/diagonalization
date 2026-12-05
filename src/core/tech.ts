@@ -261,7 +261,20 @@ export function upkeepNodes(s: TechState): TechNode[] {
 
 // level を渡すと、その段数で計算する（表示の見込み用）
 export function stat(s: TechState, st: Stat, level?: (n: TechNode) => number): number {
-  return evalTerms(statTerms(s, st, level));
+  const tree = treeOf(s);
+  let value = tree.base?.[st] ?? STAT_BASE[st];
+  const muls: number[] = [];
+  // 計算だけの経路では表示用のラベルや内訳を作らない。加算→乗算の順は内訳と同じ。
+  for (const n of tree.nodes)
+    for (const e of n.effects) {
+      if (e.kind === 'unlock' || e.stat !== st) continue;
+      const lv = level ? level(n) : activeLevel(s, n);
+      if (!lv) continue;
+      if (e.kind === 'add') value += e.by * lv;
+      else muls.push(e.by ** lv);
+    }
+  for (const mul of muls) value *= mul;
+  return value;
 }
 
 // 係数の内訳（基本値、加算、乗算の順）。効いていないものは含まない

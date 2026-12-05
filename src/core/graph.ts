@@ -13,6 +13,7 @@ export interface GNode {
   size: Size;
   rotWired: boolean;
   cap?: number; // カウント口を通した出力の上限（進み具合の目盛り）。買った分だけ進める
+  boost?: number; // 労働者による倍率のバフ（倍積の倍率に掛ける）
 }
 
 export interface GEdge {
@@ -141,7 +142,7 @@ export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
         break;
       case 'bigx':
       case 'smallx':
-        o[1] = mulNum(x, ctx.xfactor);
+        o[1] = mulNum(x, ctx.xfactor * (nd.boost ?? 1));
         break;
       case 'splitter':
         o[1] = mulNum(x, nd.ratio);

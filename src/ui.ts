@@ -14,6 +14,7 @@ import { canFlip, portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
 import { describeLaw, lawClass, lowestCoord, phi } from './core/law';
 import { measurePace, type Pace, PaceMeter, waitFor } from './core/pace';
+import { deviants, employed, poolSize, popOf } from './core/pop';
 import {
   type Bottle,
   type Building,
@@ -334,7 +335,8 @@ export class UI {
   }
 
   topbar(s: GameState, d: Derived, paused: boolean, speed: number) {
-    const sup = d.supply;
+    // 税収は維持費には使えないが、建設と研究には回るので供給に数える
+    const sup = d.supply + d.popTax;
     const dem = d.need;
     const full = Math.max(sup, dem, d.projectedDemand, 1);
     const tgt = currentTarget(s);
@@ -357,6 +359,7 @@ export class UI {
         <div class="gauge"><div class="dem" style="width:${(Math.min(dem, sup) / full) * 100}%"></div>${dem > sup ? `<div class="over" style="left:${(sup / full) * 100}%;width:${((dem - sup) / full) * 100}%"></div>` : ''}</div>
         <div class="val">${sup.toFixed(1)} / ${dem.toFixed(1)} / <span style="color:${d.surplus > 0 ? 'var(--green)' : 'var(--red)'}">${(sup - dem).toFixed(1)}</span></div>
         ${d.warnProjected ? `<div class="warn">⚠ 建設中のものが完成すると不足（見込み ${d.projectedDemand.toFixed(1)}）</div>` : ''}
+        ${popBar(s)}
       </div>
       <div class="tb matter${burn ? ' burn' : ''}" ${tipAttr(matter)}>
         <div class="lab">${ICON.m} 具現化された物質 <span class="badge">${esc(growth.label)}</span></div>
@@ -878,6 +881,19 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
 }
 
 // 物質が燃えている間の表示（燃えていなければ null）。増える量のほうが多ければ、燃え尽きることはない
+// 上部バー：Pop の人数と、次の Pop までの食糧プール
+function popBar(s: GameState): string {
+  const p = popOf(s);
+  const dev = deviants(p);
+  const hungry = p.count - Math.min(p.fed, p.count);
+  const work = employed(p);
+  const parts = [`Pop ${p.count}`, `働く ${work - dev}`, `暇 ${p.count - work}`];
+  if (dev) parts.push(`<span class="warn">異端 ${dev}</span>`);
+  if (hungry) parts.push(`<span class="warn">飢え ${hungry}</span>`);
+  parts.push(`次 ${fmtPct(p.pool / poolSize(s))}`);
+  return `<div class="lab pop">${parts.join(' ・ ')}</div>`;
+}
+
 function burnText(s: GameState, d: Derived): string | null {
   if (s.status === 'collapsed') return '<b class="left">燃え尽きた</b>';
   if (d.shortage <= 0 || !s.ebb) return null;
