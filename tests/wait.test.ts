@@ -24,7 +24,10 @@ describe('fmtWait', () => {
     expect(years(num(5731)).text).toBe('¹⁴Cの半減期 ×1.00');
     expect(years(num(30000)).text).toBe('²³⁹Puの半減期 ×1.24');
     expect(years(num(4.5e8)).text).toBe('銀河年 ×2.00');
-    expect(years(num(8.936e9))).toEqual({ text: '²³⁸Uの半減期 ×2.00', years: '約 8.94e9 年' });
+    expect(years(num(8.936e9))).toEqual({
+      text: '²³⁸Uの半減期 ×2.00',
+      years: '約 8,936,000,000 年',
+    });
     expect(years(num(2e10)).text).toBe('太陽寿命 ×2.00');
     expect(years(e(13.5)).text).toBe('赤色矮星寿命 ×3.16');
     expect(years(norm(0, 1, Math.log10(4.02e20))).text).toBe('²⁰⁹Biの半減期 ×20.0');

@@ -64,6 +64,11 @@ describe('Big', () => {
     expect(fmt(add(g, g))).toBe('2.00e100');
     expect(fmt(mulNum(g, 1e5))).toBe('1.00e105');
   });
+  it('spells out values below 1e10 without exponent notation, even inside towers and arrows', () => {
+    expect(fmt(num(9_876_543_210))).toBe('9,876,543,210');
+    expect(fmt(norm(0, 1, 12_345_678))).toBe('10^12,345,678');
+    expect(fmt(norm(0, 2, 9_876_543))).toBe('10↑↑9,876,543');
+  });
   it('arrow numbers', () => {
     const a = hyper(3, num(10));
     expect(fmt(a)).toBe('10↑↑↑10.00');
