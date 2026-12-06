@@ -177,21 +177,42 @@ export interface Labor {
   dev: number; // 異端者（スロットを埋めたまま、労働を拒否している）
 }
 
-// 設備の id -> 労働者。異端者は、埋める順の後ろのスロットから数える
-export function laborOf(s: PopHost, idle?: Set<number>): Map<number, Labor> {
-  const out = new Map<number, Labor>();
+export interface Worker {
+  key: string; // 働いているマス（hexKey）
+  id: number; // 設備の id
+  i: number; // そのマスの何人目か
+  dev: boolean; // 異端者か
+  hunger: number; // 飢えて消えるまでの進み具合（0〜1）。異端者だけ
+}
+
+// スロットを埋めている Pop を、埋める順に並べる。異端者は埋める順の後ろのスロットから数える。
+// 飢えて Pop が減ると後ろのスロットから空くので、後ろの異端者ほど待ち時間の長い方を割り当てる
+// （失業者は受け取れない Pop の FIFO の先頭にいる）
+export function workersOf(s: PopHost, idle?: Set<number>): Worker[] {
   const p = s.pop;
-  if (!p?.count) return out;
-  const cells = slotCells(s, idle);
-  let dev = deviants(p);
-  const counts = cells.map(({ key, b }) => ({ b, n: p.jobs[key] ?? 0 }));
-  for (const { b, n } of [...counts].reverse()) {
-    const l = out.get(b.id) ?? { work: 0, dev: 0 };
-    const d = Math.min(dev, n);
-    dev -= d;
-    l.dev += d;
-    l.work += n - d;
-    if (n) out.set(b.id, l);
+  if (!p?.count) return [];
+  const out: Worker[] = [];
+  for (const { key, b } of slotCells(s, idle))
+    for (let i = 0; i < (p.jobs[key] ?? 0); i++)
+      out.push({ key, id: b.id, i, dev: false, hunger: 0 });
+  const dev = Math.min(deviants(p), out.length);
+  const jobless = Math.max(0, p.count - out.length);
+  for (let j = 0; j < dev; j++) {
+    const w = out[out.length - 1 - j];
+    w.dev = true;
+    w.hunger = Math.min(1, (p.hungry[jobless + j] ?? 0) / POP.T);
+  }
+  return out;
+}
+
+// 設備の id -> 労働者
+export function laborOf(s: PopHost, idle?: Set<number>, workers = workersOf(s, idle)) {
+  const out = new Map<number, Labor>();
+  for (const w of workers) {
+    const l = out.get(w.id) ?? { work: 0, dev: 0 };
+    if (w.dev) l.dev++;
+    else l.work++;
+    out.set(w.id, l);
   }
   return out;
 }

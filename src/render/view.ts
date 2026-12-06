@@ -110,6 +110,40 @@ interface FlowPath {
   port: number;
 }
 
+interface Figure {
+  g: THREE.Group;
+  body: THREE.Group;
+  mat: THREE.MeshStandardMaterial;
+  padMat: THREE.MeshBasicMaterial;
+  ring: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  at: THREE.Vector3; // マスの中心（ずらしたあと）
+  y: number; // 立っている面の高さ
+  vis: BVis | undefined; // 立っている設備
+  state: 0 | 1 | 2; // 就労・異端・飢え
+  hunger: number;
+  born: number; // 現れる演出の進み具合（0〜1）
+  jolt: number; // 状態が変わったときの揺れの進み具合（0〜1）
+  gone: number | null; // 去る演出の進み具合
+  fell: boolean; // 飢えて倒れたか
+  seed: number;
+}
+
+// 人型の形と色
+const FIG_BODY_H = 0.34;
+const FIG_HEAD_R = 0.1;
+const FIG_BODY = new THREE.ConeGeometry(0.13, FIG_BODY_H, 14);
+const FIG_HEAD = new THREE.SphereGeometry(FIG_HEAD_R, 14, 10);
+const FIG_PAD = new THREE.CircleGeometry(0.2, 24);
+const FIG_RING = new THREE.RingGeometry(0.19, 0.24, 32);
+const FIG_COLOR = [0xffc35a, 0xff4050, 0xb070ff] as const; // 就労・異端・飢え
+const FIG_STARVE_END = 0x5a5070; // 消える間際の色
+const STARVE_AT = 0.5; // 異端者のうち、飢えて消えるまでの時間がこれだけ過ぎたら飢えとして出す
+const FIG_ARRIVE = 0.7; // 現れる演出の秒数
+const FIG_LEAVE = 0.6; // 去る演出の秒数
+const FIG_DROP = 1.2; // 降りてくる高さ
+const easeIn = (x: number) => x * x;
+
 interface Anim {
   t: number;
   dur: number;
@@ -189,8 +223,11 @@ export class GameView {
   shelfCount = -1;
   shelfLock = false;
   frozen = false; // 瓶の中を覗いている間は、下の世界と星座を動かさない
-  workersG = new THREE.Group(); // 覗いている瓶の中の労働者
-  workersKey = '';
+  workersG = new THREE.Group(); // スロットを埋めている Pop の人型
+  figures = new Map<string, Figure>(); // "hexKey#何人目か" -> 人型
+  leaving: Figure[] = []; // 去っていく途中の人型
+  workersMode = false; // 人型を並べたときに覗いていたか
+  popCount = 0;
   rotIdx = 0;
   az = 0;
   zoom = 0;
@@ -909,37 +946,213 @@ export class GameView {
     });
   }
 
-  // 覗いている間だけ、労働者を設備のマスの上に光の粒で出す（働く Pop は琥珀、異端者は赤）
+  // スロットを埋めている Pop を、設備のマスの上に小さな人型で出す（就労・異端・飢えで姿が変わる）
   syncWorkers(s: GameState, d: Derived) {
-    const marks: { h: Hex; dev: boolean }[] = [];
-    if (this.frozen)
-      for (const b of s.buildings) {
-        const l = d.labor.get(b.id);
-        if (!l) continue;
-        const cells = cellsOf(b);
-        for (let i = 0; i < l.work + l.dev && i < cells.length; i++)
-          marks.push({ h: cells[i], dev: i >= l.work });
+    // 覗き始めと終わりは別の世界に切り替わるので、演出なしで並べ直す
+    const mode = this.frozen;
+    const quiet = mode !== this.workersMode;
+    if (quiet) {
+      for (const f of [...this.figures.values(), ...this.leaving]) this.dropFigure(f);
+      this.figures.clear();
+      this.leaving = [];
+      this.workersMode = mode;
+    }
+    const count = s.pop?.count ?? 0;
+    const starved = count < this.popCount;
+    this.popCount = count;
+    const seen = new Set<string>();
+    for (const w of d.workers) {
+      const id = `${w.key}#${w.i}`;
+      seen.add(id);
+      const state = w.dev ? (w.hunger >= STARVE_AT ? 2 : 1) : 0;
+      let f = this.figures.get(id);
+      const v = this.vis.get(w.id);
+      if (!f) {
+        f = this.makeFigure(w.key, w.i, quiet);
+        f.vis = v;
+        f.y = f.g.position.y = this.surfaceY(f.at, v);
+        f.state = state;
+        this.figures.set(id, f);
+      } else if (v !== f.vis) {
+        // 設備が作り直されたら、新しい形の上に立ち直す
+        f.vis = v;
+        f.y = this.surfaceY(f.at, v);
       }
-    const key = marks.map((m) => `${hexKey(m.h)}${m.dev ? '!' : ''}`).join();
-    if (key === this.workersKey) return;
-    this.workersKey = key;
-    for (const c of this.workersG.children) {
-      const m = c as THREE.Mesh;
-      m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
+      if (f.state !== state) f.jolt = 0;
+      f.state = state;
+      f.hunger = w.hunger;
     }
-    this.workersG.clear();
-    const geo = new THREE.SphereGeometry(0.2, 12, 8);
-    // 設備に埋もれないよう、手前に描く
-    const mat = (color: number) => new THREE.MeshBasicMaterial({ color, depthTest: false });
-    const work = mat(0xffc35a);
-    const dev = mat(0xff4050);
-    for (const m of marks) {
-      const o = new THREE.Mesh(geo, m.dev ? dev : work);
-      o.renderOrder = 10;
-      o.position.copy(cellCenter(m.h)).setY(1.6);
-      this.workersG.add(o);
+    for (const [id, f] of this.figures) {
+      if (seen.has(id)) continue;
+      this.figures.delete(id);
+      // 飢えて消えた Pop は倒れて消え、ほかへ移った Pop は浮かんで消える
+      f.gone = 0;
+      f.fell = starved && f.state > 0;
+      this.leaving.push(f);
     }
+  }
+
+  // 人型の印。足元の円盤とあわせてマスに置く。quiet なら現れる演出をしない
+  makeFigure(key: string, i: number, quiet: boolean): Figure {
+    const h = parseHex(key);
+    const at = cellCenter(h);
+    // 1 マスに何人もいるときは、横に少しずらして並べる
+    if (i > 0) at.add(dirVec(i * 2, 0.22));
+    const g = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({
+      color: FIG_COLOR[0],
+      emissive: FIG_COLOR[0],
+      emissiveIntensity: 0.6,
+      roughness: 0.5,
+      transparent: true,
+    });
+    const body = new THREE.Group();
+    const torso = new THREE.Mesh(FIG_BODY, mat);
+    torso.position.y = FIG_BODY_H / 2;
+    const head = new THREE.Mesh(FIG_HEAD, mat);
+    head.position.y = FIG_BODY_H + FIG_HEAD_R * 0.8;
+    body.add(torso, head);
+    body.userData.head = head;
+    const padMat = new THREE.MeshBasicMaterial({
+      color: FIG_COLOR[0],
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const pad = new THREE.Mesh(FIG_PAD, padMat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.y = 0.012;
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ring = new THREE.Mesh(FIG_RING, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.02;
+    g.add(body, pad, ring);
+    g.position.copy(at);
+    this.workersG.add(g);
+    return {
+      g,
+      body,
+      mat,
+      padMat,
+      ring,
+      ringMat,
+      at,
+      y: 0,
+      vis: undefined,
+      state: 0,
+      hunger: 0,
+      born: quiet ? 1 : 0,
+      jolt: 1,
+      gone: null,
+      fell: false,
+      seed: (h.q * 7.3 + h.r * 3.1 + i) % (Math.PI * 2),
+    };
+  }
+
+  dropFigure(f: Figure) {
+    this.workersG.remove(f.g);
+    f.mat.dispose();
+    f.padMat.dispose();
+    f.ringMat.dispose();
+  }
+
+  // マスの中心で、設備の上面の高さ（設備の形に上から光線を当てる）
+  surfaceY(at: THREE.Vector3, v: BVis | undefined): number {
+    if (!v) return 0;
+    this.rockRoot.updateMatrixWorld(true);
+    const from = this.workersG.localToWorld(at.clone().setY(30));
+    const ray = new THREE.Raycaster(from, new THREE.Vector3(0, -1, 0));
+    const skip = new Set<THREE.Object3D>([v.status, v.bar, v.barBg]);
+    const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
+    const targets = v.meshes.filter((m) => !skip.has(m) && shown(m));
+    const hit = ray.intersectObjects(targets, false)[0];
+    return hit ? Math.max(0, this.workersG.worldToLocal(hit.point).y) : 0;
+  }
+
+  // 人型の動き。就労は軽く弾み、異端は首を振って拒み、飢えると項垂れて縮み、明滅する
+  updateFigures(dt: number) {
+    const col = new THREE.Color();
+    for (const f of this.figures.values()) {
+      const t = this.time + f.seed;
+      // 割り当てられたとき：上から降りてきて弾み、足元に波紋が広がる
+      if (f.born < 1) f.born = Math.min(1, f.born + dt / FIG_ARRIVE);
+      const b = f.born;
+      const drop = b < 0.55 ? 1 - easeIn(b / 0.55) : 0;
+      const squash = b >= 0.55 ? Math.sin(((b - 0.55) / 0.45) * Math.PI) * 0.35 * (1 - b) * 2 : 0;
+      const ripple = b < 0.55 ? 0 : (b - 0.55) / 0.45;
+      // 状態が変わったとき：一瞬光って揺れる
+      if (f.jolt < 1) f.jolt = Math.min(1, f.jolt + dt / 0.5);
+      const jolt = f.jolt < 1 ? Math.sin(f.jolt * Math.PI * 6) * (1 - f.jolt) : 0;
+      const h = f.hunger;
+      const target = FIG_COLOR[f.state];
+      col.setHex(target);
+      if (f.state === 2) col.lerp(new THREE.Color(FIG_STARVE_END), h);
+      f.mat.color.lerp(col, Math.min(1, dt * 8));
+      f.mat.emissive.copy(f.mat.color);
+      f.padMat.color.copy(f.mat.color);
+      const body = f.body;
+      const head = body.userData.head as THREE.Mesh;
+      body.rotation.set(0, 0, 0);
+      body.position.set(0, 0, 0);
+      head.position.set(0, FIG_BODY_H + FIG_HEAD_R * 0.8, 0);
+      let scale = 1;
+      if (f.state === 0) {
+        body.position.y = Math.abs(Math.sin(t * 3)) * 0.04;
+        f.mat.emissiveIntensity = 0.55;
+        f.padMat.opacity = 0.5;
+      } else if (f.state === 1) {
+        // 首を横に振って、働くのを拒む
+        head.position.x = Math.sin(t * 9) * 0.035;
+        body.rotation.z = Math.sin(t * 4.5) * 0.1;
+        f.mat.emissiveIntensity = 0.7 + 0.3 * Math.sin(t * 6);
+        f.padMat.opacity = 0.6;
+      } else {
+        // 横に傾いてうずくまり、頭が落ちていく
+        body.rotation.z = 0.25 + 0.35 * h;
+        head.position.y -= FIG_HEAD_R * (0.4 + 0.6 * h);
+        head.position.x = FIG_HEAD_R * 0.5;
+        scale = 1 - 0.15 * h;
+        const beat = 0.5 + 0.5 * Math.sin(t * (3 + 9 * h));
+        f.mat.emissiveIntensity = 0.2 + 0.8 * beat;
+        f.padMat.opacity = 0.3 + 0.4 * beat;
+      }
+      body.rotation.z += jolt * 0.35;
+      f.mat.emissiveIntensity += (f.jolt < 1 ? 1.5 * (1 - f.jolt) : 0) + (b < 1 ? 1 - b : 0);
+      const crouch = f.state === 2 ? 1 - 0.2 * h : 1;
+      body.scale.set(scale * (1 + squash), scale * crouch * (1 - squash), scale * (1 + squash));
+      body.position.y += drop * FIG_DROP;
+      f.mat.opacity = Math.min(1, b * 3);
+      f.g.position.y += (f.y - f.g.position.y) * Math.min(1, dt * 10);
+      f.ring.visible = ripple > 0 && ripple < 1;
+      f.ring.scale.setScalar(0.4 + ripple * 2.2);
+      f.ringMat.color.copy(f.mat.color);
+      f.ringMat.opacity = (1 - ripple) * 0.9;
+    }
+    // 去るとき
+    this.leaving = this.leaving.filter((f) => {
+      f.gone = (f.gone ?? 0) + dt / FIG_LEAVE;
+      const k = Math.min(1, f.gone);
+      if (f.fell) {
+        f.body.rotation.z = 0.6 + easeIn(k) * (Math.PI / 2 - 0.6);
+        f.body.position.y = -k * 0.1;
+      } else {
+        f.body.position.y = easeIn(k) * FIG_DROP;
+        f.body.scale.setScalar(1 - 0.5 * k);
+      }
+      f.mat.opacity = 1 - k;
+      f.padMat.opacity = 0.5 * (1 - k);
+      f.ring.visible = false;
+      if (k < 1) return true;
+      this.dropFigure(f);
+      return false;
+    });
   }
 
   rebuildShelf(bottles: Bottle[]) {
@@ -1237,6 +1450,7 @@ export class GameView {
     }
     if (this.cleared && !this.frozen) this.orbit += dt * 0.05;
     this.updateCamera(dt);
+    this.updateFigures(dt);
     // 設備の動き
     for (const [id, v] of this.vis) {
       // 土台と台座の入れ替わり
@@ -1670,8 +1884,9 @@ export class GameView {
     this.flows = [];
     this.linksG.clear();
     this.linksKey = '';
-    this.workersG.clear();
-    this.workersKey = '';
+    for (const f of [...this.figures.values(), ...this.leaving]) this.dropFigure(f);
+    this.figures.clear();
+    this.leaving = [];
   }
 
   playClear() {
