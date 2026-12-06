@@ -21,8 +21,7 @@ const row = (d: number, n: number) =>
     hexKey({ q: HEX_DIRS[d].q * (i + 1) || 0, r: HEX_DIRS[d].r * (i + 1) || 0 }),
   );
 
-// 向き d に沿って along、その右手に off ずれた点
-const on = (d: number, along: number, off: number): Point => {
+const pointAlongDirection = (d: number, along: number, off: number): Point => {
   const [x, y] = hexToXY(HEX_DIRS[d]);
   return [x * along - y * off, y * along + x * off];
 };
@@ -32,17 +31,21 @@ describe('stroke', () => {
     for (let d = 0; d < 6; d++)
       for (let off = -0.4; off <= 0.4; off += 0.05)
         for (const step of [0.03, 0.4, 20])
-          expect(drag([on(d, 0, off), on(d, 8, off)], step)).toEqual(row(d, 8));
+          expect(
+            drag([pointAlongDirection(d, 0, off), pointAlongDirection(d, 8, off)], step),
+          ).toEqual(row(d, 8));
   });
 
   it('ignores wobble and drift once moving straight', () => {
     for (let d = 0; d < 6; d++)
       for (const a of [0.2, 0.4, 0.55]) {
-        const pts: Point[] = [on(d, 0, 0), on(d, 1, 0)];
-        for (let i = 2; i < 10; i++) pts.push(on(d, i, i % 2 ? a : -a));
-        pts.push(on(d, 10, 0));
+        const pts: Point[] = [pointAlongDirection(d, 0, 0), pointAlongDirection(d, 1, 0)];
+        for (let i = 2; i < 10; i++) pts.push(pointAlongDirection(d, i, i % 2 ? a : -a));
+        pts.push(pointAlongDirection(d, 10, 0));
         expect(drag(pts)).toEqual(row(d, 10));
-        expect(drag([on(d, 0, 0), on(d, 10, a)])).toEqual(row(d, 10));
+        expect(drag([pointAlongDirection(d, 0, 0), pointAlongDirection(d, 10, a)])).toEqual(
+          row(d, 10),
+        );
       }
   });
 
@@ -58,7 +61,7 @@ describe('stroke', () => {
   });
 
   it('does not leave the cell on a click with a small shake', () => {
-    expect(drag([on(0, 0.4, 0), on(0, 0.55, 0.05)])).toEqual([]);
+    expect(drag([pointAlongDirection(0, 0.4, 0), pointAlongDirection(0, 0.55, 0.05)])).toEqual([]);
   });
 
   it('visits adjacent cells at any angle', () => {

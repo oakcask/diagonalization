@@ -1,7 +1,6 @@
 import { chromium } from 'playwright';
 import { finish, strip } from './util.mjs';
 
-// 値の内訳（マップ・詳細パネル・上部バー・パレットのツールチップ）を確かめる
 const [url = 'http://localhost:5179/?seed=3&autostart=1&tree=legacy', out = '.'] =
   process.argv.slice(2);
 const browser = await chromium.launch({
@@ -43,7 +42,6 @@ await page.evaluate(() => {
 });
 await page.evaluate(finish);
 await page.waitForTimeout(2500);
-// 描き直される要素なので、座標で指す
 const hover = async (sel) => {
   await page.waitForFunction((q) => document.querySelector(q), sel);
   const p = await page.evaluate((q) => {
@@ -87,7 +85,6 @@ await hover('.tb.matter .badge');
 await tip('matter');
 await hover('.tb.matter .val');
 await tip('matter-val');
-// 上流が止まると、下流の具現化装置に理由が出る
 await page.evaluate(() => {
   const x = window.game.s.buildings.find((b) => b.type === 'bigx');
   x.manualStop = true;
@@ -97,7 +94,6 @@ await page.mouse.move(gate.x, gate.y);
 await tip('stalled');
 await hover('.tb.matter');
 await tip('matter-stalled');
-// 物質の流れている対消滅炉と、建てる前のパレット
 await page.evaluate(() => {
   const g = window.game;
   const at = g.s.buildings.find((b) => b.type === 'generator');

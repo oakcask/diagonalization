@@ -1,4 +1,3 @@
-// 世界の終わりと始まり：世界が1点に縮んで光を溜め、弾けて消える
 import * as THREE from 'three';
 import { glowTexture } from './textures';
 
@@ -16,7 +15,6 @@ function ease(x: number) {
   return t * t * (3 - 2 * t);
 }
 
-// 外側の縁だけが光る輪
 function ringTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -33,10 +31,8 @@ function ringTexture(): THREE.CanvasTexture {
   return t;
 }
 
-// 世界の群の大きさ。t は弾けた瞬間を 0 とする秒
 export function bangWorldScale(t: number): number {
   if (t < 0) return Math.max(0.001, (1 - ease(1 + t / BANG_CHARGE)) ** 2);
-  // 弾けたあとは、次の世界が1点から広がる
   return Math.max(0.001, 1 - (1 - clamp01((t - 0.3) / (BANG_FADE - 0.3))) ** 3);
 }
 
@@ -95,12 +91,10 @@ export class BigBang {
     this.group.visible = false;
   }
 
-  // 縮んで光を溜めているところか
   get charging(): boolean {
     return this.t !== null && this.t < 0 && !this.rewind;
   }
 
-  // over なら閃光を手前のもの（岩や瓶）にもかぶせる
   start(over: boolean, onBurst: () => void) {
     this.t = -BANG_CHARGE;
     this.rewind = false;
@@ -108,17 +102,14 @@ export class BigBang {
     this.flash.material.depthTest = !over;
   }
 
-  // まだ弾けていなければ取りやめ、世界を元の大きさに戻していく
   cancel() {
     if (this.charging) this.rewind = true;
   }
 
-  // 演出をすぐに消す
   stop() {
     this.t = null;
   }
 
-  // world は一緒に縮む世界の群
   update(dt: number, world: THREE.Object3D) {
     if (this.t !== null) {
       const before = this.t;
@@ -138,7 +129,6 @@ export class BigBang {
     const fm = this.flash.material;
     const sm = this.sparks.material as THREE.PointsMaterial;
     if (t < 0) {
-      // まわりの光が1点に吸い込まれていく
       const u = 1 + t / BANG_CHARGE;
       const shake = u * u * 0.5;
       world.position.x += (Math.random() - 0.5) * shake * sc;
@@ -156,7 +146,6 @@ export class BigBang {
     }
     const u = t / BANG_FADE;
     const out = 1 - Math.exp(-t * 1.6); // 速く飛び出して、だんだん遅くなる
-    // 閃光は1度だけ。すばやく広がって、ゆっくり引く
     fm.opacity = ease(t / 0.06) * Math.exp(-t * 4.5);
     fm.color.setHex(0xffd2a0).multiplyScalar(1 + 2 * Math.exp(-t * 6)); // 白く飛んでから暖色に冷める
     this.flash.scale.setScalar(120 + 160 * out);
@@ -166,7 +155,6 @@ export class BigBang {
     rm.color.setHex(0xfff0d8).lerp(this.color.setHex(0xff8a5c), ease(t / 0.9));
     rm.opacity = 0.8 * (1 - ease(t / 1.2));
     this.ring.scale.setScalar(2 + 170 * out);
-    // 白熱から冷えて、橙、紫へ
     sm.color.setHex(0xffffff).lerp(this.color.setHex(0xffa04a), ease(t / 0.9));
     sm.color.lerp(this.color.setHex(0x7a5cff), ease((t - 0.8) / 1.6));
     sm.size = 1.5 - 0.8 * u;

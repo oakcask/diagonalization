@@ -6,7 +6,6 @@ import { buildQueue, derive, newGame, place, promoteBuild } from '../../src/core
 import type {} from './commands';
 import '../../src/style.css';
 
-// main.ts や WebGL を起動せず、本番の BuildPanel と CSS を使う。
 let panel: BuildPanel;
 let host: HTMLDivElement;
 let state: ReturnType<typeof newGame>;

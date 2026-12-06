@@ -25,14 +25,12 @@ export function absPorts<B extends BuildingLike>(b: B): AbsPort<B>[] {
   });
 }
 
-// ポートの向かいのマス
 export const portFront = (p: Pick<AbsPort, 'at' | 'dir'>): Hex => neighbor(p.at, p.dir);
 
 export function cellsOf(b: Pick<BuildingLike, 'q' | 'r' | 'size' | 'rot' | 'mirror'>): Hex[] {
   return footprint(b.size, b).map((h) => hexAdd(b, h));
 }
 
-// 一続きのパイプ
 export interface Net<B extends BuildingLike> {
   cells: Hex[]; // 端から順に並ぶ
   ports: AbsPort<B>[];
@@ -47,7 +45,6 @@ export interface Wiring<B extends BuildingLike> {
 
 type Pipes = Record<string, Pipe>;
 
-// 向かいのマスと向きから引くポートの表
 function portTable<B extends BuildingLike>(buildings: B[]): Map<string, AbsPort<B>> {
   const m = new Map<string, AbsPort<B>>();
   for (const b of buildings)
@@ -80,7 +77,6 @@ export function resolveWiring<B extends BuildingLike>(pipes: Pipes, buildings: B
     });
   for (const k in pipes) {
     if (netOf.has(k)) continue;
-    // 端まで戻ってから順にたどる（輪なら1周して止まる）
     let start = pipes[k];
     let from: Pipe | null = null;
     for (;;) {
@@ -121,7 +117,6 @@ export function resolveWiring<B extends BuildingLike>(pipes: Pipes, buildings: B
       const o = open.find((x) => x.port.io !== ports[0].io && x.port.b !== ports[0].b);
       if (o) attach(o);
     } else if (ports.length === 0) {
-      // 出口と入口の組のうち、いちばん曲がりの少ないもの
       let best: [(typeof open)[number], (typeof open)[number]] | null = null;
       let score = Infinity;
       for (const a of open)
@@ -147,13 +142,11 @@ export function resolveWiring<B extends BuildingLike>(pipes: Pipes, buildings: B
   return { nets, netOf, ends };
 }
 
-// まっすぐなら 0、折り返すほど大きい
 function bend(a: HexDir, b: HexDir): number {
   const t = turn(b, -a);
   return 3 - Math.min(t, 6 - t);
 }
 
-// 隣り合う2マスをつなぐ。どちらかの口が埋まっていればつながない
 export function linkPipes(pipes: Pipes, buildings: BuildingLike[], a: Hex, dir: HexDir): boolean {
   const b = neighbor(a, dir);
   const pa = pipes[hexKey(a)];

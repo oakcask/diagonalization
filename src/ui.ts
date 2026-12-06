@@ -1,4 +1,3 @@
-// DOM の HUD：上部バー、建設パレット、詳細、ヒント、通知、ダイアログ
 import { type Big, cmp, fmt, isPlain, num, strength, toNumber } from './core/big';
 import {
   BREAKTHROUGHS,
@@ -62,10 +61,8 @@ export interface MapTip {
   place: boolean; // 設備の配置中の操作説明
 }
 
-// 時間の速さの段階
 export const SPEEDS = [1, 2, 4];
 
-// 覗く先：瓶の id か、終わった時点の世界（墓標・到達）
 export type PeekId = number | 'final';
 
 export interface UIHandlers {
@@ -142,7 +139,6 @@ export function progressInfo(cur: Big, target: Big): Progress {
   };
   if (target.n > 1) return mk('矢印の入れ子', cur.n, target.n, (x) => `${Math.floor(x)}重`);
   if (target.n === 1) {
-    // 矢印の本数どうしを比べる
     const arrows = (x: Big): Big => (x.n >= 1 ? { ...x, n: x.n - 1 } : num(x.k));
     const p = progressInfo(arrows(cur), arrows(target));
     return { ...p, unit: `矢印数の${p.unit}` };
@@ -166,17 +162,14 @@ export function fmtTime(sec: number): string {
   const m = Math.floor((sec % 3600) / 60);
   const s = Math.floor(sec % 60);
   const ss = s.toString().padStart(2, '0');
-  // 1時間を超えたら h:mm:ss に伸ばす
   return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
-// キューがすべて終わるまでの見込み。マイルストーンと同じ単位で表し、年以外の単位なら年数をツールチップに添える
 export function queueEta(sec: number): { text: string; tip?: string } {
   const f = fmtWait(num(Math.max(0, sec)));
   return { text: `すべて終わるまで ${f.text}`, tip: f.years };
 }
 
-// まだ超えていない最初の名前のある数
 function nextMilestone(s: GameState) {
   return NAMED.find((n) => !s.milestones.includes(n.id)) ?? NAMED[NAMED.length - 1];
 }
@@ -211,7 +204,6 @@ function hudSource(target: HTMLElement): TipSource | null {
   };
 }
 
-// マップのマスのツールチップ。ポインタについて動く。配置中は、ゴーストと口を隠さないように離す
 function mapSource(map: MapTip, mx: number, my: number): TipSource | null {
   if (!map.html) return null;
   return {
@@ -230,7 +222,7 @@ function mapSource(map: MapTip, mx: number, my: number): TipSource | null {
 
 export class UI {
   paletteSig = '';
-  peeking: PeekId | null = null; // 中を覗いている瓶
+  peeking: PeekId | null = null;
   peekSig = '';
   tools = requireValue($('palette').querySelector<HTMLElement>('.pal-body'));
   inspSig = '';
@@ -279,7 +271,6 @@ export class UI {
       else if (a === 'guide') h.toggleGuide();
       else if (a === 'pano') h.togglePanorama();
     });
-    // 上部バーは毎フレーム描き直されるので、押した瞬間に開閉する
     $('topbar').addEventListener('pointerdown', (e) => {
       if ((e.target as HTMLElement).closest('[data-act="milestones"]')) this.msOpen = !this.msOpen;
     });
@@ -303,7 +294,6 @@ export class UI {
       else if (a === 'remove') h.removeSelected();
       else if (a === 'peek' && el.dataset.id) h.peek(Number(el.dataset.id));
     });
-    // 棚の瓶のツールチップの「中を覗く」
     document.addEventListener('click', (e) => {
       const pk = (e.target as HTMLElement).closest('.tooltip [data-peek]') as HTMLElement | null;
       if (!pk) return;
@@ -323,7 +313,6 @@ export class UI {
       if (el.dataset.act === 'ascend') h.askAscend();
       if (el.dataset.act === 'sub') h.askSubBottle();
     });
-    // HUD 上のポインタ。ボタンを押している間（ドラッグ中）とタッチではツールチップを出さない
     window.addEventListener('pointermove', (e) => {
       this.pointer =
         e.buttons === 0 && e.pointerType !== 'touch' ? { x: e.clientX, y: e.clientY } : null;
@@ -353,7 +342,6 @@ export class UI {
     this.peekBar(s, d);
   }
 
-  // 瓶の中を覗いている間の帯。s は瓶の中の凍った状態
   peekBar(s: GameState, d: Derived) {
     const el = $('peekbar');
     const final = this.peeking === 'final';
@@ -390,7 +378,6 @@ export class UI {
   }
 
   topbar(s: GameState, d: Derived, paused: boolean, speed: number) {
-    // 税収は維持費には使えないが、建設と研究には回るので供給に数える
     const sup = d.supply + d.popTax;
     const dem = d.need;
     const full = Math.max(sup, dem, d.projectedDemand, 1);
@@ -452,7 +439,6 @@ export class UI {
     );
   }
 
-  // 変わったときだけ描き直す
   setHtml(el: HTMLElement, html: string) {
     if (this.htmlOf.get(el) === html) return;
     this.htmlOf.set(el, html);
@@ -463,8 +449,6 @@ export class UI {
     this.setHtml(requireValue(this.info.querySelector<HTMLElement>(`[data-slot="${slot}"]`)), html);
   }
 
-  // 次の目標への進捗。描き直すとアニメーションが頭に戻るので、要素は使い回す。
-  // 巻き戻って減った分は、最大に到達した位置まで残像で見せる
   goalBar(s: GameState, goal: string, ratio: number, peak: number, paused: boolean) {
     const el = this.goalEl;
     const at = this.chaseGoal(s, goal, ratio);
@@ -483,8 +467,6 @@ export class UI {
     el.style.setProperty('--peak', `${peak * 100}%`);
   }
 
-  // バーの表示位置。効率が急に変わっても飛ばず、実時間で速やかに追いつく。
-  // 目標が次に移ったら 0 から伸ばし直し、世代や世界が変わったら飛ばす
   goalShown: { s: GameState; gen: number; goal: string; at: number; t: number } | null = null;
   chaseGoal(s: GameState, goal: string, ratio: number): number {
     const t = performance.now() / 1000;
@@ -498,11 +480,10 @@ export class UI {
     return at;
   }
 
-  // 物質の増え方。グーゴルまではそのまま毎秒の増分、その先は時間に対してほぼ一定の速さで伸びる座標で測る
   meter = new PaceMeter();
-  rate: Pace | null = null; // 今の増え方
-  stuck = false; // 増えていない
-  rewinding = false; // 減っている
+  rate: Pace | null = null;
+  stuck = false;
+  rewinding = false;
   growth(s: GameState, d: Derived): { label: string; title: string } {
     this.meter.record(s, d);
     const sm = this.meter.samples;
@@ -552,7 +533,6 @@ export class UI {
     return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
   }
 
-  // 次の目標までの見込み。一覧と同じ見積もりと単位で表す（growth の後に呼ぶ）
   eta(d: Derived, next: Named): string {
     const f = next.id === 'tree3' ? null : this.waitText(d.matter, next.value);
     if (!f)
@@ -565,7 +545,6 @@ export class UI {
     return `<span class="wait" ${tip}>・ 見込み ${esc(f.text)}</span>`;
   }
 
-  // 名前のある数の一覧。今の増え方のまま待つとどれだけかかるかで、先の数の遠さを見せる
   milestones(s: GameState, d: Derived) {
     this.msEl.classList.toggle('hidden', !this.msOpen);
     if (!this.msOpen) {
@@ -575,7 +554,6 @@ export class UI {
     const goal = this.info.querySelector('.tb.goal');
     if (goal) {
       const r = goal.getBoundingClientRect();
-      // 右端からはみ出さないようにする
       const left = Math.min(r.left, window.innerWidth - this.msEl.offsetWidth - 10);
       this.msEl.style.left = `${Math.max(10, left)}px`;
       this.msEl.style.top = `${r.bottom + 6}px`;
@@ -592,7 +570,6 @@ export class UI {
       else {
         const f: Wait = this.waitText(d.matter, n.value) ?? { text: '―' };
         wait = f.text;
-        // 年以外の単位なら、行どうしを比べられるよう年数をいつでも見せる
         if (f.years) tip = tipText(f.years);
       }
       const cls = [
@@ -664,7 +641,6 @@ export class UI {
       <button class="tool ${toolKey === 'pipe-r' ? 'sel' : ''} ${hasRot ? '' : 'locked'}" data-tool="pipe-r" ${tipDef('カウントパイプ', 'COUNT CONDUIT', 'カウント（再帰的リアクター・対角化炉が何回適用するか）を運ぶ管。')}><span class="sw" style="background:var(--cyan)"></span><span class="nm">${withIcon('r', 'カウントパイプ')}</span><span class="key">O</span><span class="cost">${hasRot ? '無料・すぐ完成' : '物質デジタイザーの解放後に使える'}</span></button>
       <button class="tool ${toolKey === 'remove' ? 'sel' : ''}" data-tool="remove" ${tipDef('撤去', '', '撤去すると建設費の半分が返ってくる（パイプは無料なので返却なし）')}><span class="sw" style="background:var(--red)"></span><span class="nm">撤去</span><span class="key">X</span><span class="cost">半額返却</span></button>
       <button class="tool ${toolKey === 'select' ? 'sel' : ''}" data-tool="select"><span class="sw" style="background:#fff"></span><span class="nm">選択</span><span class="key">Esc</span><span class="cost">設備をクリックして詳細</span></button>`;
-    // 研究前でも瓶は並べて、ツールチップから中を覗けるようにする（置けない間は locked）
     const canPut = s.unlocked.includes('bottle');
     const bottleList = s.bottles
       .map((b) => {
@@ -699,7 +675,6 @@ export class UI {
     );
   }
 
-  // 画面のコンパス。heading は北が画面の上から時計回りに何ラジアン回っているか
   compassDeg = NaN;
   compass(heading: number) {
     const deg = (heading * 180) / Math.PI;
@@ -711,15 +686,12 @@ export class UI {
 
   pointer: { x: number; y: number } | null = null;
   tips = new TipStack($('tooltip'));
-  // ポインタが乗っている data-tip 付きの要素か用語。上部バーは描き直されるので毎回探し直す
   tipTarget(under: Element | null): HTMLElement | null {
     const el = under?.closest<HTMLElement>('[data-tip], [data-term]') ?? null;
-    // 省略表示の全文を出すものは、実際に省略されているときだけ
     if (el && el.dataset.tipClipped != null && el.scrollWidth <= el.clientWidth) return null;
     return el;
   }
 
-  // 詳細パネルでポインタが乗っている口の行（ports の添字）。マップの三角を強調するのに使う
   hoveredPort(): number | null {
     if (!this.pointer) return null;
     const el = document
@@ -728,8 +700,6 @@ export class UI {
     return el ? Number(el.dataset.port) : null;
   }
 
-  // ポインタが乗っているもの（HUD の要素かマップのマス）のツールチップ。
-  // HUD のツールチップにはポインタを移せて、中の用語に乗せると説明が入れ子で開く
   tooltip(map: MapTip | null, mx: number, my: number) {
     const p = this.pointer;
     const now = performance.now();
@@ -857,7 +827,6 @@ export class UI {
   }
 }
 
-// 設備の配置中に、ポインタのそばに出す操作の説明
 export function placeTipHtml(
   s: GameState,
   d: Derived,
@@ -884,7 +853,6 @@ export function placeTipHtml(
 
 const CUT_NOTE: [string, string] = ['bad', 'この瓶を通る流れが切れる'];
 
-// 置くとドックがどうなるか
 function dockNotes(s: GameState, d: Derived, type: BType, spots: DockSpot[]): [string, string][] {
   const hit = spots.find((x) => x.state === 'hit');
   if (!hit)
@@ -945,7 +913,6 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
   const b = requireValue(o.b);
   const def = DEFS[b.type];
   const ports = portsOf(b.type, b.size);
-  // 口は出力とドックだけ（出力がなければ入力）
   const shown = facilityStats(s, d, b).filter(
     ({ port }) =>
       port == null ||
@@ -958,8 +925,6 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
   return `<div class="tn">${def.name}</div><div class="te">${esc(def.en)}</div>${rows.join('')}`;
 }
 
-// 物質が燃えている間の表示（燃えていなければ null）。増える量のほうが多ければ、燃え尽きることはない
-// 上部バー：Pop の人数と、次の Pop までの食糧プール
 function popBar(s: GameState): string {
   const p = popOf(s);
   const dev = deviants(p);
@@ -1002,7 +967,6 @@ export function titleHtml(
   </div>`;
 }
 
-// 次のアセンションで得られる施設（auto）、研究できるようになる施設（research）
 function nextFacilities(s: GameState, via: 'auto' | 'research'): string[] {
   const next = { ...s, gen: s.gen + 1, tech: { ...s.tech } };
   expireGenTech(next);
@@ -1030,7 +994,6 @@ function nextUnlocks(s: GameState): string {
 export function ascendHtml(s: GameState, preview: Bottle, sub: boolean): string {
   const best = bestBottleLevel(s);
   const lvl = preview.law.kind === 'shift' ? preview.law.j : -1;
-  // デジタイザーが無いうちは再帰的リアクターに自分の大きさを入れられず段を上げる手段が無いので警告しない
   const weak = obtainable(s, 'burner') && s.bottles.length > 0 && lvl <= best;
   const next = sub ? null : s.gen < MAX_GEN ? namedById(GENS[s.gen].target) : null;
   const unlock = sub ? '' : nextUnlocks(s);
@@ -1060,8 +1023,6 @@ export function choiceHtml(s: GameState): string {
   <div class="choices">${cs.map((c) => `<button class="choice" data-act="pick" data-id="${c.id}"><b>${esc(c.name)}</b>${esc(c.desc)}</button>`).join('')}</div>`;
 }
 
-// thumbs は瓶の絵（data URL。空なら玉で代える）。peek なら瓶を押して中を覗ける
-// final：終わった時点の世界を覗ける（墓標・到達を押す）
 export function resultHtml(
   s: GameState,
   thumbs: Map<number, string>,

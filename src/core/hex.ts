@@ -36,19 +36,16 @@ export function neighbors(h: Hex): Hex[] {
   return HEX_DIRS.map((d) => hexAdd(h, d));
 }
 
-// 方向を 60°×steps だけ時計回りに回す
 export function turn(d: number, steps: number): HexDir {
   return ((((d + steps) % 6) + 6) % 6) as HexDir;
 }
 
-// 原点を軸に 60°×steps だけ時計回りに回す
 export function rotateHex(h: Hex, steps: number): Hex {
   let { q, r } = h;
   for (let i = turn(steps, 0); i > 0; i--) [q, r] = [0 - r, q + r];
   return { q, r };
 }
 
-// 東西の軸で裏返す（方向 d は -d になる）
 export function mirrorHex(h: Hex): Hex {
   return { q: h.q + h.r, r: 0 - h.r };
 }
@@ -59,7 +56,6 @@ export function hexDist(a: Hex, b: Hex): number {
   return (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
 }
 
-// 隣り合うマスの中心どうしの距離を 1 とする平面座標
 export function hexToXY(h: Hex): [number, number] {
   return [h.q + h.r / 2, (h.r * SQRT3) / 2];
 }
@@ -78,7 +74,6 @@ export function xyToHex(x: number, y: number): Hex {
   return { q: q + 0, r: r + 0 };
 }
 
-// 原点から距離 radius 以内のマス
 export function hexDisc(radius: number): Hex[] {
   const out: Hex[] = [];
   for (let q = -radius; q <= radius; q++)
@@ -87,7 +82,6 @@ export function hexDisc(radius: number): Hex[] {
   return out;
 }
 
-// a から b までの直線上のマス（両端を含む）
 export function hexLine(a: Hex, b: Hex): Hex[] {
   const n = hexDist(a, b);
   const [ax, ay] = hexToXY(a);

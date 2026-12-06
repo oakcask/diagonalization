@@ -12,7 +12,6 @@ function lcg(seed: number) {
   };
 }
 
-// いちばん近い空洞と3番目に近い空洞との、距離の差。稜の上では 0 になる
 function offEdge(p: Vector3, centers: Vector3[]): number {
   const d = centers.map((c) => c.distanceTo(p)).sort((m, n) => m - n);
   return d[2] - d[0];
@@ -20,7 +19,7 @@ function offEdge(p: Vector3, centers: Vector3[]): number {
 
 describe('宇宙の網目', () => {
   const centers = voidCenters(SHAPE, lcg(7));
-  const web = makeWeb(SHAPE, lcg(7)); // 同じ種なので、同じ空洞から作られる
+  const web = makeWeb(SHAPE, lcg(7));
   const at = (arr: Float32Array, i: number) => new Vector3().fromArray(arr, i * 3);
 
   it('私たちの銀河は原点の結び目にある', () => {

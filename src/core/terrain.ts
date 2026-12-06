@@ -1,12 +1,11 @@
 import { requireValue } from '../required';
-// 地形の生成。シードと世代だけで決まる。特異点は原点に固定する
 import { type Hex, hexDisc, hexDist, hexKey, hexToXY, neighbors, parseHex } from './hex';
 import { hashSeed, rng } from './rng';
 
-export const MAP_AREA = 200; // 全世代で同じマス数
-export const MAP_RADIUS = 16; // 原点からこれより遠くへは広がらない
-const HOLES = [4, 8]; // 内側に空ける穴の数
-const CORE_RADIUS = 2; // 特異点のまわりは必ず空ける
+export const MAP_AREA = 200;
+export const MAP_RADIUS = 16;
+const HOLE_COUNT_RANGE = [4, 8];
+const CLEAR_CORE_RADIUS = 2;
 
 export type ShapeId = 'continent' | 'crescent' | 'twins' | 'atoll' | 'peninsula' | 'rift' | 'star';
 export const SHAPES: Record<ShapeId, string> = {
@@ -19,7 +18,6 @@ export const SHAPES: Record<ShapeId, string> = {
   star: '星形',
 };
 
-// 地形効果は将来ここに足す
 export type TerrainId = 'plain';
 
 export interface Cell {
@@ -36,7 +34,6 @@ export function hasCell(t: Terrain, h: Hex): boolean {
   return hexKey(h) in t.cells;
 }
 
-// 世代ごとの型。第1世代は大陸。1つのシードの中では、全部の型を使い切るまで重ならない
 export function shapeFor(seed: number, gen: number): ShapeId {
   const [first, ...pool] = Object.keys(SHAPES) as ShapeId[];
   const r = rng(hashSeed(seed, 'shapes'));
@@ -47,7 +44,6 @@ export function shapeFor(seed: number, gen: number): ShapeId {
   return [first, ...pool][(gen - 1) % (pool.length + 1)];
 }
 
-// なめらかなノイズ（-1〜1）
 function noise(seed: number, scale: number): (x: number, y: number) => number {
   const at = (ix: number, iy: number) => rng(hashSeed(seed, ix, iy))() * 2 - 1;
   const ease = (t: number) => t * t * (3 - 2 * t);
@@ -69,7 +65,6 @@ const disc =
   (x, y) =>
     radius - Math.hypot(x - cx, y - cy);
 
-// 原点から東へ伸びる帯
 const spoke =
   (length: number, half: number): Field =>
   (x, y) =>
@@ -85,7 +80,6 @@ const union =
   (x, y) =>
     Math.max(...fs.map((f) => f(x, y)));
 
-// 型のスコア（高いところから陸になる）。長さはマス単位
 function shapeField(shape: ShapeId, r: () => number): Field {
   const spread = (a: number, b: number) => a + (b - a) * r();
   switch (shape) {
@@ -94,7 +88,6 @@ function shapeField(shape: ShapeId, r: () => number): Field {
       return (x, y) => -Math.hypot(x / k, y * k);
     }
     case 'crescent': {
-      // 弧の中央に原点がある
       const R = spread(5.5, 7);
       return (x, y) => {
         const a = Math.abs(Math.atan2(y, x + R));
@@ -143,9 +136,8 @@ function shapeField(shape: ShapeId, r: () => number): Field {
   }
 }
 
-// 原点から、スコアの高い隣のマスを取り込んで広げる（連結とマス数が必ず保証される）
 function grow(area: number, score: (h: Hex) => number): Map<string, Hex> {
-  const cells = new Map(hexDisc(CORE_RADIUS).map((h) => [hexKey(h), h]));
+  const cells = new Map(hexDisc(CLEAR_CORE_RADIUS).map((h) => [hexKey(h), h]));
   const frontier = new Map<string, { h: Hex; v: number }>();
   const expand = (h: Hex) => {
     for (const n of neighbors(h)) {
@@ -171,10 +163,9 @@ function grow(area: number, score: (h: Hex) => number): Map<string, Hex> {
   return cells;
 }
 
-// 内側に穴を空ける。まわりがすべて陸のマスだけを抜くので、陸は途切れない
 function punch(cells: Map<string, Hex>, r: () => number): void {
   const n = cells.size - MAP_AREA;
-  const pool = [...cells.values()].filter((h) => hexDist(h, { q: 0, r: 0 }) > CORE_RADIUS);
+  const pool = [...cells.values()].filter((h) => hexDist(h, { q: 0, r: 0 }) > CLEAR_CORE_RADIUS);
   for (let left = n; left > 0 && pool.length; ) {
     const h = pool.splice(Math.floor(r() * pool.length), 1)[0];
     if (!neighbors(h).every((m) => cells.has(hexKey(m)))) continue;
@@ -183,7 +174,6 @@ function punch(cells: Map<string, Hex>, r: () => number): void {
   }
 }
 
-// 外の虚無に面したマス（内側の穴に面しただけのマスは含まない）
 export function rimOf(t: Pick<Terrain, 'cells'>): Hex[] {
   const bound = MAP_RADIUS + 1;
   const start = { q: bound, r: 0 };
@@ -203,7 +193,6 @@ export function rimOf(t: Pick<Terrain, 'cells'>): Hex[] {
   return [...rim.values()];
 }
 
-// 原点からの歩数
 export function walkDist(t: Pick<Terrain, 'cells'>): Map<string, number> {
   const out = new Map([['0,0', 0]]);
   const queue: Hex[] = [{ q: 0, r: 0 }];
@@ -226,7 +215,8 @@ export function makeTerrain(seed: number, gen: number): Terrain {
   const coarse = noise(hashSeed(seed, gen, 'coarse'), 4);
   const fine = noise(hashSeed(seed, gen, 'fine'), 1.5);
   const pits = rng(hashSeed(seed, gen, 'holes'));
-  const holes = HOLES[0] + Math.floor(pits() * (HOLES[1] - HOLES[0] + 1));
+  const holes =
+    HOLE_COUNT_RANGE[0] + Math.floor(pits() * (HOLE_COUNT_RANGE[1] - HOLE_COUNT_RANGE[0] + 1));
   const grown = grow(MAP_AREA + holes, (h) => {
     const [x, y] = hexToXY(h);
     return field(x, y) + coarse(x, y) * 1.1 + fine(x, y) * 0.5;
@@ -234,7 +224,6 @@ export function makeTerrain(seed: number, gen: number): Terrain {
   punch(grown, pits);
   const cells: Record<string, Cell> = {};
   for (const k of grown.keys()) cells[k] = { terrain: 'plain' };
-  // 具現化装置は、いちばん遠い縁のあたりから1つ選ぶ
   const dist = walkDist({ cells });
   const rim = rimOf({ cells });
   const far = Math.max(...rim.map((h) => requireValue(dist.get(hexKey(h)))));
@@ -243,7 +232,6 @@ export function makeTerrain(seed: number, gen: number): Terrain {
   return { shape, cells, gate: ends[Math.floor(pick() * ends.length)] };
 }
 
-// 地形を文字で描く（調整用）
 export function drawTerrain(t: Terrain): string {
   const hs = Object.keys(t.cells).map(parseHex);
   const xs = hs.map((h) => hexToXY(h)[0] * 2);

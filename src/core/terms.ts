@@ -1,4 +1,3 @@
-// 値の内訳。上から順に足す・掛ける・頭打ちにすると値になる。値の計算と表示の両方がこれを使う。
 export interface Term {
   label: string;
   op: 'base' | 'add' | 'mul' | 'cap';

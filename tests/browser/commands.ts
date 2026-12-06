@@ -1,6 +1,5 @@
 import { defineBrowserCommand } from '@vitest/browser-playwright';
 
-// 実際の押下と解放の間に、ブラウザ側で状態を更新するための操作。
 export const mouseDown = defineBrowserCommand(async ({ page }) => {
   await page.mouse.down();
 });

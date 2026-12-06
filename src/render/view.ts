@@ -57,17 +57,17 @@ import { cloudTexture, diskTexture, glowTexture, labelTexture } from './textures
 import { Vortex } from './vortex';
 import { WorldView } from './world';
 
-const HOLE_Y = 7.8; // 天体の高さ（マップの特異点の真上）
+const CELESTIAL_HEIGHT = 7.8;
 const HOLE_MIN_Y = 2.5;
-const HOLE_MARGIN = 135; // 画面の上端から天体の中心まで、これだけ空ける（px）
+const HOLE_TOP_MARGIN_PX = 135;
 const HOLE_SCALE = 0.22;
-const HEMI = 0.9; // 光の強さ（崩壊で落ちる）
+const HEMISPHERE_LIGHT_INTENSITY = 0.9;
 const SUN = 1.6;
 const ROCK = 0x3a3048;
 const HOLE_DIM = 0.38;
-const HOLE_FLOOR = 0.4; // 崩壊で天体が降りてくる高さ（原点の真上）
-const SHELF_BOTTLE_R = 1.1; // 棚に浮かぶ瓶の半径
-const RADIUS = 11; // 岩のおよその半径（まわりの物の配置に使う）
+const COLLAPSED_CELESTIAL_HEIGHT = 0.4;
+const SHELF_BOTTLE_RADIUS = 1.1;
+const ISLAND_LAYOUT_RADIUS = 11;
 export const cellCenter = (h: Hex) => {
   const [x, z] = hexToXY(h);
   return new THREE.Vector3(x, 0, z);
@@ -78,7 +78,6 @@ const centerOf = (b: Pick<Building, 'q' | 'r' | 'size' | 'rot' | 'mirror'>) => {
 };
 const DOCK_COLOR = { open: GLASS, hit: DOCKED, blocked: 0xff4455 };
 
-// 方向 d へ len だけ進むベクトル
 const dirVec = (d: number, len: number) =>
   new THREE.Vector3(Math.cos((d * Math.PI) / 3) * len, 0, Math.sin((d * Math.PI) / 3) * len);
 
@@ -129,7 +128,6 @@ interface Figure {
   seed: number;
 }
 
-// 人型の形と色
 const FIG_BODY_H = 0.34;
 const FIG_HEAD_R = 0.1;
 const FIG_BODY = new THREE.ConeGeometry(0.13, FIG_BODY_H, 14);
@@ -137,11 +135,11 @@ const FIG_HEAD = new THREE.SphereGeometry(FIG_HEAD_R, 14, 10);
 const FIG_PAD = new THREE.CircleGeometry(0.2, 24);
 const FIG_RING = new THREE.RingGeometry(0.19, 0.24, 32);
 const FIG_COLOR = [0xffc35a, 0xff4050, 0xb070ff] as const; // 就労・異端・飢え
-const FIG_STARVE_END = 0x5a5070; // 消える間際の色
-const STARVE_AT = 0.5; // 異端者のうち、飢えて消えるまでの時間がこれだけ過ぎたら飢えとして出す
-const FIG_ARRIVE = 0.7; // 現れる演出の秒数
-const FIG_LEAVE = 0.6; // 去る演出の秒数
-const FIG_DROP = 1.2; // 降りてくる高さ
+const FIG_FINAL_STARVATION_COLOR = 0x5a5070;
+const STARVATION_DISPLAY_THRESHOLD = 0.5;
+const FIG_ARRIVAL_SECONDS = 0.7;
+const FIG_DEPARTURE_SECONDS = 0.6;
+const FIG_DROP_HEIGHT = 1.2;
 const easeIn = (x: number) => x * x;
 
 interface Anim {
@@ -159,7 +157,7 @@ const blueprintMat = new THREE.MeshBasicMaterial({
   depthWrite: false,
 });
 
-const BANG_AT = 3.4; // 昇格の演出で、瓶に栓をしたあと下の世界が弾ける時刻（秒）
+const ASCENSION_BANG_SECONDS = 3.4;
 
 const barWidth = (size: Size) => (size === 1 ? 0.8 : 1.5);
 
@@ -178,7 +176,7 @@ export class GameView {
   bounds = { x: 0, z: 0, r: 9 };
   ghost = new THREE.Group();
   ghostKey = '';
-  docksG = new THREE.Group(); // 強調するドック
+  docksG = new THREE.Group();
   docksKey = '';
   dockMats: { m: THREE.MeshBasicMaterial; base: number }[] = [];
   dockPreview: number | null = null; // 置くと台座に変わる瓶（-1 はゴースト自身）
@@ -194,7 +192,7 @@ export class GameView {
   flowMesh: THREE.InstancedMesh;
   flowPhase = 0;
   jetTime = 0;
-  holeY = HOLE_Y;
+  holeY = CELESTIAL_HEIGHT;
   hole = new THREE.Group();
   holeType = -1;
   jet = new Jet();
@@ -214,7 +212,7 @@ export class GameView {
   private worldHeld = false; // 弾けて消えるまで、今の姿のまま待つ
   worldTarget = 0; // 物質の量に見合う進み具合（層をまたいで続く値）
   worldShown = 0; // 表示している進み具合。worldTarget をゆっくり追う
-  worldOverride: number | null = null; // 開発・確認用
+  worldOverride: number | null = null;
   stageKey = -1; // 表示している段階。-1 なら次の sync で物質の量にすぐ合わせる
   layer = 0;
   stars: THREE.Points;
@@ -225,7 +223,7 @@ export class GameView {
   frozen = false; // 瓶の中を覗いている間は、下の世界と星座を動かさない
   workersG = new THREE.Group(); // スロットを埋めている Pop の人型
   figures = new Map<string, Figure>(); // "hexKey#何人目か" -> 人型
-  leaving: Figure[] = []; // 去っていく途中の人型
+  leaving: Figure[] = [];
   workersMode = false; // 人型を並べたときに覗いていたか
   popCount = 0;
   rotIdx = 0;
@@ -238,7 +236,6 @@ export class GameView {
   orbit = 0;
   lights: { hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight };
   collapseAnim: Anim | null = null;
-  // 崩壊のあとに瓶の中を覗いている間、しまっておく崩壊した姿
   collapsedLook: {
     hemi: number;
     sun: number;
@@ -268,7 +265,7 @@ export class GameView {
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 2000);
     this.scene.background = new THREE.Color(0x07040f);
 
-    const hemi = new THREE.HemisphereLight(0x9a8cff, 0x201020, HEMI);
+    const hemi = new THREE.HemisphereLight(0x9a8cff, 0x201020, HEMISPHERE_LIGHT_INTENSITY);
     const sun = new THREE.DirectionalLight(0xfff0dd, SUN);
     sun.position.set(-12, 20, 10);
     this.scene.add(hemi, sun);
@@ -293,7 +290,6 @@ export class GameView {
     this.selRing.position.y = 0.03;
     this.selRing.visible = false;
     this.rockRoot.add(this.selRing);
-    // 詳細パネルで指している口の足元の輪
     this.portRing = new THREE.Mesh(
       new THREE.RingGeometry(0.22, 0.32, 24),
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthTest: false }),
@@ -315,7 +311,6 @@ export class GameView {
     this.hoverBox.visible = false;
     this.rockRoot.add(this.hoverBox);
 
-    // 流れる粒
     this.flowMesh = new THREE.InstancedMesh(
       new THREE.SphereGeometry(1, 8, 6),
       new THREE.MeshBasicMaterial({ color: 0xffffff }),
@@ -327,7 +322,6 @@ export class GameView {
     this.flowMesh.frustumCulled = false;
     this.rockRoot.add(this.flowMesh);
 
-    // 天体と、そこから特異点へ噴き出すジェット
     this.hole.scale.setScalar(HOLE_SCALE);
     this.scene.add(this.hole, this.jet.group);
     this.jetDots = new THREE.InstancedMesh(
@@ -344,7 +338,6 @@ export class GameView {
     this.jetDots.frustumCulled = false;
     this.scene.add(this.jetDots);
 
-    // 煙突の粒
     const N = 700;
     const cg = new THREE.BufferGeometry();
     cg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
@@ -371,7 +364,6 @@ export class GameView {
       });
     this.scene.add(this.chimney);
 
-    // 雲海
     for (let i = 0; i < 6; i++) {
       const c = new THREE.Mesh(
         new THREE.PlaneGeometry(110 + i * 18, 110 + i * 18),
@@ -395,7 +387,6 @@ export class GameView {
     wl.position.set(0, -20, 0);
     this.scene.add(wl);
 
-    // 星空と星座
     this.stars = this.makeStars();
     this.scene.add(this.stars);
     this.makeConstellations();
@@ -434,7 +425,6 @@ export class GameView {
       renderer.compileAsync(quads, this.camera),
       renderer.compileAsync(samples, this.camera, this.scene),
     ];
-    // 大地は育ちきると不透明な素材に変わる
     for (const p of [8, 0]) {
       this.world.update(p, 0, 0, true);
       jobs.push(renderer.compileAsync(this.scene, this.camera));
@@ -444,7 +434,6 @@ export class GameView {
     this.frame(0, true);
   }
 
-  // 遊んでいる途中で初めて現れる素材の見本
   private samples(): THREE.Group {
     const g = new THREE.Group();
     const geo = new THREE.BoxGeometry();
@@ -557,7 +546,6 @@ export class GameView {
     });
   }
 
-  // ---- 井戸の穴 ----
   makeHole(type: number) {
     this.hole.clear();
     const palette = [
@@ -626,7 +614,6 @@ export class GameView {
     this.islandG.add(rock, this.islandTop, this.islandGrid);
   }
 
-  // ---- 同期 ----
   sync(s: GameState, d: Derived, selected: number | null, hotPort: string | null = null) {
     if (s.wellType !== this.holeType) {
       this.holeType = s.wellType;
@@ -639,13 +626,11 @@ export class GameView {
 
     if (s.terrain !== this.terrain) this.rebuildIsland(s.terrain);
 
-    // 設備
     this.portRing.visible = false;
     const byNode = new Map<number, number>();
     d.nodeIds.forEach((id, i) => {
       byNode.set(id, i);
     });
-    // リアクターの部品になっている瓶
     const parts = new Set([...d.docks.values()].filter((k) => k.live).map((k) => k.bottle.id));
     this.syncLinks(s, d);
     const alive = new Set<number>();
@@ -676,9 +661,7 @@ export class GameView {
       st.opacity = b.autoStop ? 0.5 + 0.5 * Math.sin(this.time * 8) : 0.7;
       for (const p of v.ports) {
         const on = d.connected.get(p.id);
-        // 詳細パネルで行を指している口は、大きく脈打たせて目立たせる
         const hot = p.id === hotPort;
-        // パイプがつながっていない具現化装置の入口は、つなぐ先として穏やかに脈打たせる
         const call = !hot && !on && b.type === 'gate';
         const wave = Math.sin(this.time * (call ? 4 : 10));
         (p.mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = hot
@@ -690,7 +673,6 @@ export class GameView {
               : 0.25;
         (p.mesh.material as THREE.MeshStandardMaterial).opacity = hot || on || call ? 1 : 0.6;
         p.mesh.scale.setScalar(hot ? 2 + 0.3 * wave : call ? 1.6 + 0.2 * wave : 1);
-        // 台座に変わった瓶には口がない
         p.mesh.visible = hot || !d.closed.has(p.id);
         p.mesh.position.y = hot || call ? 0.3 : 0.12;
         if (hot) {
@@ -700,7 +682,6 @@ export class GameView {
           ring.scale.setScalar(1.4 + 0.25 * Math.sin(this.time * 10));
         }
       }
-      // 具現化装置は、反物質を生んでいる間だけ縁が揺らぐ
       v.group.userData.active =
         b.built &&
         !b.autoStop &&
@@ -731,7 +712,6 @@ export class GameView {
       }
     }
 
-    // パイプ
     const psig =
       Object.values(s.pipes)
         .map(
@@ -752,11 +732,9 @@ export class GameView {
     this.syncWorkers(s, d);
     if (this.frozen) return;
 
-    // 下の世界
     this.worldTarget = worldPhase(d.matter);
     if (this.stageKey < 0) this.worldShown = this.worldTarget;
 
-    // 星座
     const gi = mindex(d.matter);
     const targetId =
       s.gen <= 7
@@ -797,7 +775,6 @@ export class GameView {
         (m as THREE.SpriteMaterial).opacity += (op - (m as THREE.SpriteMaterial).opacity) * 0.05;
     }
 
-    // 棚
     if (!this.shelfLock && s.bottles.length !== this.shelfCount) this.rebuildShelf(s.bottles);
   }
 
@@ -842,7 +819,6 @@ export class GameView {
     g.add(barG);
     barG.userData.billboard = true;
     this.buildingsG.add(g);
-    // 口
     const ports: BVis['ports'] = [];
     portsOf(b.type, b.size).forEach((p, pi) => {
       const r = orientPort(p, b);
@@ -885,7 +861,6 @@ export class GameView {
     this.pipesG.clear();
     const geoC = new THREE.CylinderGeometry(0.16, 0.16, 0.2, 6);
     const geoArm = new THREE.BoxGeometry(0.5, 0.14, 0.16);
-    // 台座に変わった瓶の手前でパイプは途切れる（流れを切っていれば赤い）
     const shut = new Map<string, boolean>();
     for (const b of s.buildings)
       for (const p of absPorts(b)) {
@@ -946,9 +921,7 @@ export class GameView {
     });
   }
 
-  // スロットを埋めている Pop を、設備のマスの上に小さな人型で出す（就労・異端・飢えで姿が変わる）
   syncWorkers(s: GameState, d: Derived) {
-    // 覗き始めと終わりは別の世界に切り替わるので、演出なしで並べ直す
     const mode = this.frozen;
     const quiet = mode !== this.workersMode;
     if (quiet) {
@@ -964,7 +937,7 @@ export class GameView {
     for (const w of d.workers) {
       const id = `${w.key}#${w.i}`;
       seen.add(id);
-      const state = w.dev ? (w.hunger >= STARVE_AT ? 2 : 1) : 0;
+      const state = w.dev ? (w.hunger >= STARVATION_DISPLAY_THRESHOLD ? 2 : 1) : 0;
       let f = this.figures.get(id);
       const v = this.vis.get(w.id);
       if (!f) {
@@ -974,7 +947,6 @@ export class GameView {
         f.state = state;
         this.figures.set(id, f);
       } else if (v !== f.vis) {
-        // 設備が作り直されたら、新しい形の上に立ち直す
         f.vis = v;
         f.y = this.surfaceY(f.at, v);
       }
@@ -985,18 +957,15 @@ export class GameView {
     for (const [id, f] of this.figures) {
       if (seen.has(id)) continue;
       this.figures.delete(id);
-      // 飢えて消えた Pop は倒れて消え、ほかへ移った Pop は浮かんで消える
       f.gone = 0;
       f.fell = starved && f.state > 0;
       this.leaving.push(f);
     }
   }
 
-  // 人型の印。足元の円盤とあわせてマスに置く。quiet なら現れる演出をしない
   makeFigure(key: string, i: number, quiet: boolean): Figure {
     const h = parseHex(key);
     const at = cellCenter(h);
-    // 1 マスに何人もいるときは、横に少しずらして並べる
     if (i > 0) at.add(dirVec(i * 2, 0.22));
     const g = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({
@@ -1063,7 +1032,6 @@ export class GameView {
     f.ringMat.dispose();
   }
 
-  // マスの中心で、設備の上面の高さ（設備の形に上から光線を当てる）
   surfaceY(at: THREE.Vector3, v: BVis | undefined): number {
     if (!v) return 0;
     this.rockRoot.updateMatrixWorld(true);
@@ -1076,24 +1044,21 @@ export class GameView {
     return hit ? Math.max(0, this.workersG.worldToLocal(hit.point).y) : 0;
   }
 
-  // 人型の動き。就労は軽く弾み、異端は首を振って拒み、飢えると項垂れて縮み、明滅する
   updateFigures(dt: number) {
     const col = new THREE.Color();
     for (const f of this.figures.values()) {
       const t = this.time + f.seed;
-      // 割り当てられたとき：上から降りてきて弾み、足元に波紋が広がる
-      if (f.born < 1) f.born = Math.min(1, f.born + dt / FIG_ARRIVE);
+      if (f.born < 1) f.born = Math.min(1, f.born + dt / FIG_ARRIVAL_SECONDS);
       const b = f.born;
       const drop = b < 0.55 ? 1 - easeIn(b / 0.55) : 0;
       const squash = b >= 0.55 ? Math.sin(((b - 0.55) / 0.45) * Math.PI) * 0.35 * (1 - b) * 2 : 0;
       const ripple = b < 0.55 ? 0 : (b - 0.55) / 0.45;
-      // 状態が変わったとき：一瞬光って揺れる
       if (f.jolt < 1) f.jolt = Math.min(1, f.jolt + dt / 0.5);
       const jolt = f.jolt < 1 ? Math.sin(f.jolt * Math.PI * 6) * (1 - f.jolt) : 0;
       const h = f.hunger;
       const target = FIG_COLOR[f.state];
       col.setHex(target);
-      if (f.state === 2) col.lerp(new THREE.Color(FIG_STARVE_END), h);
+      if (f.state === 2) col.lerp(new THREE.Color(FIG_FINAL_STARVATION_COLOR), h);
       f.mat.color.lerp(col, Math.min(1, dt * 8));
       f.mat.emissive.copy(f.mat.color);
       f.padMat.color.copy(f.mat.color);
@@ -1108,13 +1073,11 @@ export class GameView {
         f.mat.emissiveIntensity = 0.55;
         f.padMat.opacity = 0.5;
       } else if (f.state === 1) {
-        // 首を横に振って、働くのを拒む
         head.position.x = Math.sin(t * 9) * 0.035;
         body.rotation.z = Math.sin(t * 4.5) * 0.1;
         f.mat.emissiveIntensity = 0.7 + 0.3 * Math.sin(t * 6);
         f.padMat.opacity = 0.6;
       } else {
-        // 横に傾いてうずくまり、頭が落ちていく
         body.rotation.z = 0.25 + 0.35 * h;
         head.position.y -= FIG_HEAD_R * (0.4 + 0.6 * h);
         head.position.x = FIG_HEAD_R * 0.5;
@@ -1127,7 +1090,7 @@ export class GameView {
       f.mat.emissiveIntensity += (f.jolt < 1 ? 1.5 * (1 - f.jolt) : 0) + (b < 1 ? 1 - b : 0);
       const crouch = f.state === 2 ? 1 - 0.2 * h : 1;
       body.scale.set(scale * (1 + squash), scale * crouch * (1 - squash), scale * (1 + squash));
-      body.position.y += drop * FIG_DROP;
+      body.position.y += drop * FIG_DROP_HEIGHT;
       f.mat.opacity = Math.min(1, b * 3);
       f.g.position.y += (f.y - f.g.position.y) * Math.min(1, dt * 10);
       f.ring.visible = ripple > 0 && ripple < 1;
@@ -1135,15 +1098,14 @@ export class GameView {
       f.ringMat.color.copy(f.mat.color);
       f.ringMat.opacity = (1 - ripple) * 0.9;
     }
-    // 去るとき
     this.leaving = this.leaving.filter((f) => {
-      f.gone = (f.gone ?? 0) + dt / FIG_LEAVE;
+      f.gone = (f.gone ?? 0) + dt / FIG_DEPARTURE_SECONDS;
       const k = Math.min(1, f.gone);
       if (f.fell) {
         f.body.rotation.z = 0.6 + easeIn(k) * (Math.PI / 2 - 0.6);
         f.body.position.y = -k * 0.1;
       } else {
-        f.body.position.y = easeIn(k) * FIG_DROP;
+        f.body.position.y = easeIn(k) * FIG_DROP_HEIGHT;
         f.body.scale.setScalar(1 - 0.5 * k);
       }
       f.mat.opacity = 1 - k;
@@ -1159,7 +1121,7 @@ export class GameView {
     this.shelfCount = bottles.length;
     this.shelf.clear();
     bottles.forEach((b, i) => {
-      const g = glassBottle(SHELF_BOTTLE_R);
+      const g = glassBottle(SHELF_BOTTLE_RADIUS);
       const mini = miniDiorama(b);
       mini.scale.setScalar(1.3);
       mini.position.y = -0.1;
@@ -1177,7 +1139,6 @@ export class GameView {
     });
   }
 
-  // 浮遊している棚の瓶の、いまの位置
   shelfPos(i: number): THREE.Vector3 {
     const p = this.shelfSlot(i);
     p.y += Math.sin(this.time * 0.8 + i) * 0.25;
@@ -1187,14 +1148,12 @@ export class GameView {
   shelfSlot(i: number): THREE.Vector3 {
     const a = -0.6 + i * 0.42;
     return new THREE.Vector3(
-      Math.cos(a) * (RADIUS + 7),
+      Math.cos(a) * (ISLAND_LAYOUT_RADIUS + 7),
       -3 - (i % 2) * 1.2,
-      Math.sin(a) * (RADIUS + 7),
+      Math.sin(a) * (ISLAND_LAYOUT_RADIUS + 7),
     );
   }
 
-  // ---- ドック ----
-  // リアクターと瓶の継ぎ手。どちらかが動いていなければ暗い
   syncLinks(s: GameState, d: Derived) {
     const links = s.buildings.flatMap((b) => {
       const k = d.docks.get(b.id);
@@ -1249,7 +1208,6 @@ export class GameView {
         };
         add(fillGeometry(cells), 0.3);
         add(outlineGeometry(cells, 0.1), 0.9);
-        // どのリアクターのドックかを示す橋
         const bar = add(new THREE.PlaneGeometry(0.7, 0.2).rotateX(-Math.PI / 2), 0.9);
         bar.position.copy(cellCenter(x.port.at)).add(dirVec(x.port.dir, 0.4)).setY(0.05);
         bar.rotation.y = -x.port.dir * (Math.PI / 3);
@@ -1259,7 +1217,6 @@ export class GameView {
     for (const { m, base } of this.dockMats) m.opacity = base * wave;
   }
 
-  // ---- ゴースト ----
   setGhost(
     s: GameState,
     type: BType | 'pipe-m' | 'pipe-r' | 'remove' | null,
@@ -1342,8 +1299,6 @@ export class GameView {
     this.ghost.position.copy(cellCenter(at));
   }
 
-  // ---- カメラ ----
-  // 画面の上方向に対する北の向き（ラジアン、時計回り）
   get heading(): number {
     return this.az + this.orbit;
   }
@@ -1390,17 +1345,15 @@ export class GameView {
     this.camera.lookAt(target);
   }
 
-  // 上のバーに隠れない範囲で、いちばん高い天体の高さ
   visibleHoleY(): number {
-    if (this.zoom > 0.5) return HOLE_Y;
-    const limit = 1 - (2 * HOLE_MARGIN) / Math.max(1, this.container.clientHeight);
+    if (this.zoom > 0.5) return CELESTIAL_HEIGHT;
+    const limit = 1 - (2 * HOLE_TOP_MARGIN_PX) / Math.max(1, this.container.clientHeight);
     this.camera.updateMatrixWorld();
-    let y = HOLE_Y;
+    let y = CELESTIAL_HEIGHT;
     while (y > HOLE_MIN_Y && new THREE.Vector3(0, y, 0).project(this.camera).y > limit) y -= 0.1;
     return y;
   }
 
-  // 画面の位置の真下にある、地面の平面座標（hexToXY と同じ）
   rayAt(clientX: number, clientY: number): THREE.Raycaster {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
@@ -1412,7 +1365,6 @@ export class GameView {
     return ray;
   }
 
-  // 棚の瓶のうち、ポインタの下にあるものの番号（s.bottles の添字）
   pickShelf(clientX: number, clientY: number): number | null {
     if (this.shelfLock) return null;
     const hit = this.rayAt(clientX, clientY).intersectObjects(this.shelf.children, true)[0];
@@ -1436,7 +1388,6 @@ export class GameView {
     return this.terrain && hasCell(this.terrain, h) ? h : null;
   }
 
-  // ---- 毎フレーム ----
   frame(dt: number, paused: boolean) {
     this.time += dt;
     const simDt = paused ? 0 : dt;
@@ -1451,9 +1402,7 @@ export class GameView {
     if (this.cleared && !this.frozen) this.orbit += dt * 0.05;
     this.updateCamera(dt);
     this.updateFigures(dt);
-    // 設備の動き
     for (const [id, v] of this.vis) {
-      // 土台と台座の入れ替わり
       if (v.setDocked) {
         const to = v.docked || id === this.dockPreview ? 1 : 0;
         v.dockT = v.dockT == null ? to : v.dockT + (to - v.dockT) * Math.min(1, dt * 6);
@@ -1474,7 +1423,6 @@ export class GameView {
         if (c.userData.billboard) c.rotation.y = this.az + this.orbit + v.group.rotation.y * -1;
       });
     }
-    // 流れる粒
     if (!paused) this.flowPhase += dt * 0.6;
     const o = new THREE.Object3D();
     let n = 0;
@@ -1509,7 +1457,6 @@ export class GameView {
     this.flowMesh.count = n;
     this.flowMesh.instanceMatrix.needsUpdate = true;
     if (this.flowMesh.instanceColor) this.flowMesh.instanceColor.needsUpdate = true;
-    // 井戸
     const disk = this.hole.getObjectByName('disk');
     if (disk && !paused) disk.rotation.z += dt * 0.6;
     const d2 = this.hole.getObjectByName('disk2');
@@ -1518,14 +1465,13 @@ export class GameView {
     this.holeY += (this.visibleHoleY() - this.holeY) * Math.min(1, dt * 6);
     this.hole.position.y = THREE.MathUtils.lerp(
       this.holeY + (1 - near) * 30,
-      HOLE_FLOOR,
+      COLLAPSED_CELESTIAL_HEIGHT,
       this.holeDrop,
     );
     if (!paused) this.jetTime += dt;
     this.jet.update(this.jetTime, 0.8 * near ** 3 * this.jetPower, this.holeY);
     this.jetDots.visible = near > 0.9 && this.jetPower > 0.9;
     for (let i = 0; i < this.jetDots.count; i++) {
-      // 先へ行くほど速く、少し広がりながら落ちる
       const u = (this.jetTime * 0.55 + i / this.jetDots.count) % 1;
       const a = i * 2.4;
       const w = 0.04 + u * 0.14;
@@ -1536,13 +1482,10 @@ export class GameView {
       this.jetDots.setMatrixAt(i, o.matrix);
     }
     this.jetDots.instanceMatrix.needsUpdate = true;
-    // 煙突
     this.updateChimney(simDt);
-    // 雲
     this.clouds.forEach((c, i) => {
       if (!paused) c.rotation.z += dt * 0.004 * (i % 2 ? 1 : -1) * (1 + i * 0.3);
     });
-    // 世界
     this.updateWorld(dt, paused);
     this.shelf.children.forEach((g, i) => {
       g.rotation.y += dt * 0.3;
@@ -1555,14 +1498,12 @@ export class GameView {
     this.composer.render();
   }
 
-  // 下の世界の表示を物質の量に追いつかせる。知らせや背景も、表示のほうに合わせる
   private updateWorld(dt: number, paused: boolean) {
     if (this.worldOverride !== null) this.worldShown = this.worldOverride;
     else if (!this.worldHeld && !this.bang.charging) {
       const next = chasePhase(this.worldShown, this.worldTarget, dt);
       const edge = layerStart(next);
       if (edge > this.worldShown) {
-        // 宇宙が育ちきった。弾けるまで手前で待ち、弾けたら次の層のはじまりへ（カメラは動かさない）
         this.worldShown = edge - 1e-6;
         this.bang.start(false, () => {
           this.worldShown = edge;
@@ -1582,7 +1523,6 @@ export class GameView {
     this.world.update(st.local, st.layer * 0.18, dt, paused);
   }
 
-  // 別のゲームを始めるとき、前の世界から追わずに今の状態から表示する
   resetWorld() {
     this.bang.stop();
     this.worldHeld = false;
@@ -1602,7 +1542,6 @@ export class GameView {
           spawn--;
           p.life = 0;
           p.p.copy(this.gatePos);
-          // 全方位にランダムに噴き出す（水平の速さ・上向きの速さともにばらつかせる）
           const a = Math.random() * Math.PI * 2;
           const sp = 0.6 + Math.random() ** 0.6 * 3.4;
           p.v.set(Math.cos(a) * sp, 1.5 + Math.random() * 4.5, Math.sin(a) * sp);
@@ -1615,12 +1554,10 @@ export class GameView {
       }
       p.life += dt;
       p.v.y -= 2.5 * dt;
-      // ゆらぎ
       const t = p.life * 2 + p.seed;
       p.v.x += Math.sin(t * 1.7) * 1.2 * dt;
       p.v.z += Math.cos(t * 1.3) * 1.2 * dt;
       p.p.addScaledVector(p.v, dt);
-      // 岩の上に落ちたものは消え、外に出たものは下の世界へ落ちていく
       const onRock =
         p.p.y < 0.05 &&
         p.p.y > -1 &&
@@ -1635,10 +1572,8 @@ export class GameView {
     colA.needsUpdate = true;
   }
 
-  // ---- 演出 ----
   playAscend(slotIndex: number, done: () => void) {
     const old = this.rockRoot;
-    // 古い岩をそのまま演出用にする
     const newRoot = new THREE.Group();
     this.buildingsG = new THREE.Group();
     this.pipesG = new THREE.Group();
@@ -1680,7 +1615,6 @@ export class GameView {
     const glass = glassBottle(this.bounds.r + 3);
     glass.position.set(this.bounds.x, -3, this.bounds.z);
     glass.scale.setScalar(0.001);
-    // 瓶の中心を anim の原点に合わせ、縮んだ先で棚の瓶とぴったり重なるようにする
     const start = glass.position.clone();
     const body = new THREE.Group();
     body.position.copy(start).negate();
@@ -1690,7 +1624,7 @@ export class GameView {
     body.add(old, glass);
     anim.add(body);
     this.scene.add(anim);
-    const endScale = SHELF_BOTTLE_R / (this.bounds.r + 3);
+    const endScale = SHELF_BOTTLE_RADIUS / (this.bounds.r + 3);
     const cork = requireValue(glass.getObjectByName('cork'));
     const corkY = cork.position.y;
     this.zoomTarget = 1;
@@ -1702,7 +1636,6 @@ export class GameView {
       dur: 6.5,
       fn: (t) => {
         const T = t * 6.5;
-        // 瓶が通れるように、天体は高みへ退いて、新しい岩が来たら戻る
         this.holeNear = T < 5.4 ? Math.max(0, 1 - T) : Math.min(1, T - 5.4);
         if (T > 1 && T < 2.4) glass.scale.setScalar(Math.max(0.001, (T - 1) / 1.4));
         if (T >= 2.4) glass.scale.setScalar(1);
@@ -1712,7 +1645,6 @@ export class GameView {
           const e = u * u * (3 - 2 * u);
           anim.scale.setScalar(THREE.MathUtils.lerp(1, endScale, e));
           anim.position.lerpVectors(start, this.shelfPos(slotIndex), e);
-          // 一回りして、作り直した棚の瓶（向き 0）と同じ向きで止まる
           anim.rotation.y = e * Math.PI * 2;
         }
         if (T > 4.4) {
@@ -1721,10 +1653,9 @@ export class GameView {
           newRoot.position.y = -70 * (1 - e);
         }
         if (T > 5.6) this.zoomTarget = 0;
-        if (T >= BANG_AT - BANG_CHARGE && !banged) {
+        if (T >= ASCENSION_BANG_SECONDS - BANG_CHARGE && !banged) {
           banged = true;
           this.bang.start(true, () => {
-            // 弾けた瞬間に、次の世界のはじまりへ
             this.worldHeld = false;
             this.worldShown = this.worldTarget;
             this.stageKey = -1;
@@ -1746,7 +1677,6 @@ export class GameView {
   playCollapse(s: GameState) {
     this.collapsed = true;
     this.bang.cancel();
-    // 追いつく途中でも、今見えている姿から崩れ始める
     this.worldTarget = Math.min(this.worldTarget, this.worldShown);
     const worldFloor = layerStart(this.worldShown);
     this.zoomTarget = 0.2;
@@ -1783,7 +1713,6 @@ export class GameView {
       dur: 7,
       fn: (t, dt) => {
         const T = t * 7;
-        // ジェットが止まり、天体は岩を呑み込みながら原点へ降りてきて、最後は一点に縮んで消える
         this.jetPower = 1 - THREE.MathUtils.smoothstep(T, 0.3, 1.2);
         this.holeDrop = THREE.MathUtils.smoothstep(T, 1, end - 0.4);
         this.hole.scale.setScalar(
@@ -1795,22 +1724,21 @@ export class GameView {
           base.y,
           base.z + (Math.random() - 0.5) * shake,
         );
-        // マスの境目が割れ目として赤く光り、剥がれ始めると消える
         grid.color.lerp(new THREE.Color(0xff5a3c), Math.min(1, dt * 4));
         grid.opacity = T < 1 ? 0.2 + 0.7 * T : Math.max(0, 0.9 - (T - 1) * 3);
         if (T >= gateGoes) this.gateActive = 0;
         vortex.update(
           T,
           dt,
-          THREE.MathUtils.lerp(this.holeY, HOLE_FLOOR, this.holeDrop) - this.rockRoot.position.y,
+          THREE.MathUtils.lerp(this.holeY, COLLAPSED_CELESTIAL_HEIGHT, this.holeDrop) -
+            this.rockRoot.position.y,
         );
         rockMat.color.lerp(new THREE.Color(0x0a0608), dt * 0.25);
-        // 光も特異点に呑まれ、すべてが吸い込まれるころには真っ暗になる
         const dark = THREE.MathUtils.smoothstep(T, end - 1.8, end + 0.2);
         hemi.intensity = hemi0 * (1 - dark);
         sun.intensity = sun0 * (1 - dark);
         this.renderer.toneMappingExposure = exposure0 * (1 - 0.97 * dark);
-        this.worldTarget = Math.max(worldFloor, this.worldTarget - dt * 1.5); // 世界が風化して崩れていく
+        this.worldTarget = Math.max(worldFloor, this.worldTarget - dt * 1.5);
         this.scene.background = (this.scene.background as THREE.Color)
           .clone()
           .lerp(new THREE.Color(0x000000), dt);
@@ -1819,10 +1747,8 @@ export class GameView {
     this.anims.push(this.collapseAnim);
   }
 
-  // 崩壊のあとに瓶の中を覗く間だけ、呑まれた岩と光を戻す（岩と設備は次の sync で覗く状態から描く）
   thawCollapse() {
     if (!this.collapsed || this.collapsedLook) return;
-    // 演出の途中なら、終わった姿まで進めてから戻す
     const a = this.collapseAnim;
     if (a && this.anims.includes(a)) {
       a.fn(1, 0);
@@ -1840,7 +1766,7 @@ export class GameView {
       drop: this.holeDrop,
       jet: this.jetPower,
     };
-    hemi.intensity = HEMI;
+    hemi.intensity = HEMISPHERE_LIGHT_INTENSITY;
     sun.intensity = SUN;
     this.renderer.toneMappingExposure = 1;
     this.scene.background = new THREE.Color(0x07040f).offsetHSL(this.layer * 0.18, 0.1, 0);
@@ -1853,7 +1779,6 @@ export class GameView {
     this.collapsed = false;
   }
 
-  // 覗き終えたら、崩壊した姿に戻す
   refreezeCollapse() {
     const c = this.collapsedLook;
     if (!c) return;
@@ -1873,7 +1798,6 @@ export class GameView {
     this.collapsed = true;
   }
 
-  // 岩の上のもの（島・設備・パイプ・労働者）を片づける。次の sync で描き直される
   clearRock() {
     this.islandG.clear();
     this.terrain = null;

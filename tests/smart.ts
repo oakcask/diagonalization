@@ -1,9 +1,3 @@
-// 賢い bot：主流の配置と研究に加えて、瓶を発電所として置く・取り替える判断も探す。
-//   - 主流（目標へ届く回路）は、ブロックの並びを総当たりする（evaluate.ts の searchLayouts と同じ）
-//   - 発電：主流の外に瓶を置く。元が取れるまでの秒数（建設費 ÷ 正味の生成）がしきい値 pay 未満なら置き、
-//     置いた瓶より良い瓶があれば、弱い瓶から取り替える
-//   - アセンションの前に、発電用の瓶を残すか外すか（次の瓶の生成と建設費が変わる）
-//   - 世代をまたいでビーム探索する（1世代だけ速くても、次の瓶が悪ければ後で遅れる）
 import { fmt } from '../src/core/big';
 import { pose } from '../src/core/defs';
 import { type Hex, hexDist, hexKey, neighbors, parseHex } from '../src/core/hex';
@@ -36,7 +30,6 @@ import { type Block, build, hooks, type Placer, runUntil, STD_PLANS, strip } fro
 import { type Buy, IDLE_LIMIT } from './evaluate';
 import { gateAt, type Layout, layoutPlacer, searchLayout } from './layout';
 
-// 発電用の瓶を置くマス。主流（r = -2..2）から離した段に、3マスの瓶も置けるよう間を空ける
 const POWER_ROWS = [5, 7, 9, 11];
 const POWER_COLS = [0, 3, 6, 9, 12];
 const POWER_SLOTS = POWER_ROWS.flatMap((r) => POWER_COLS.map((q) => ({ q, r })));
@@ -46,11 +39,9 @@ function widen(s: GameState) {
     for (let q = 0; q < 16; q++) s.terrain.cells[hexKey({ q, r })] = { terrain: 'plain' };
 }
 
-// 発電用に置いた瓶の印（structuredClone でも残る）
 type Tagged = Building & { pw?: true };
 const isPower = (b: Building) => (b as Tagged).pw === true;
 
-// 発電用の瓶を置いてよいマス。strip では決まった段、実地形では主流の配置と、そのまわり1マスを避けた空き地
 let powerSlots: (s: GameState) => Hex[] = () => POWER_SLOTS;
 
 export function terrainSlots(s: GameState, l: Layout | null): Hex[] {
@@ -69,7 +60,6 @@ export function terrainSlots(s: GameState, l: Layout | null): Hex[] {
     for (const path of l.starts) for (const h of path) add(h);
   }
   const center = { q: 0, r: 0 };
-  // 3マスの瓶でも主流にかからないよう、足元が全部空いているマスだけ
   const open = (h: Hex) => h && hexKey(h) in s.terrain.cells && !keep.has(hexKey(h));
   return Object.keys(s.terrain.cells)
     .map(parseHex)
@@ -77,7 +67,6 @@ export function terrainSlots(s: GameState, l: Layout | null): Hex[] {
     .sort((a, b) => hexDist(b, center) - hexDist(a, center));
 }
 
-// 実地形で主流の配置を探す（具現化装置の位置を変えて何度か試す）
 export function findLayout(
   s: GameState,
   chain: Block[],
@@ -99,13 +88,11 @@ export function findLayout(
 }
 
 function terrainLayout(s: GameState, chain: Block[]): Layout {
-  // 環礁などで見つからないときは、探索を広げて試し直す
   const l = findLayout(s, chain) ?? findLayout(s, chain, 40, 48, 96);
   if (!l) throw new Error('layout');
   return l;
 }
 
-// 主流を置いたあと、3マスの瓶を互いに離して何本置けるか（発電用の瓶の余地）
 export function powerRoom(s: GameState, l: Layout, max = 8): number {
   const taken = new Set<string>();
   let n = 0;
@@ -139,12 +126,11 @@ export interface Plan {
 }
 
 export interface PowerLog {
-  placed: number; // 置いた回数
-  swapped: number; // 取り替えた回数
+  placed: number;
+  swapped: number;
   cleared: number; // 主流の瓶のために外した回数
 }
 
-// 発電用の瓶の判断。1台ずつ、建設中のものがなければ次を決める
 function powerTick(s: GameState, pay: number, first: boolean, log: PowerLog, most = Infinity) {
   if (pay <= 0 || s.targetReached) return;
   if (s.buildings.some((b) => !b.built && isPower(b))) return;
@@ -186,7 +172,6 @@ function powerTick(s: GameState, pay: number, first: boolean, log: PowerLog, mos
     log.swapped++;
     b = place(s, 'bottle', at, pose(), best.id);
   } else {
-    // 瓶にも入出力の口があるので、隣のものと直結しない場所を選ぶ
     const edges = () => {
       const t = buildTopology(s);
       return `${t.graph.edges.length}:${t.badNets.size}`;
@@ -218,13 +203,11 @@ export interface GenRun {
   plan: Plan;
   power: PowerLog;
   bought: Record<string, number>;
-  // 目標に届いた時点の反物質の内訳
   supply: Derived['breakdown'] | null;
   bottles: number[]; // 発電用に置いた瓶の id
   sub?: string; // 詰め直した瓶
 }
 
-// terrain なら実地形のまま置く（strip は地形をまっすぐな帯に差し替える）
 export function runGen(s: GameState, plan: Plan, limit = IDLE_LIMIT, terrain = false): GenRun {
   const list = [...plan.buy.list];
   s.researchShare = plan.buy.share;
@@ -341,7 +324,6 @@ export function runGen(s: GameState, plan: Plan, limit = IDLE_LIMIT, terrain = f
   return r;
 }
 
-// アセンション。drop なら発電用の瓶を外してから詰める（次の瓶が安く、弱くなる）
 export function finish(s: GameState, drop: boolean) {
   for (const b of s.buildings.filter((x) => isPower(x) || !x.built)) {
     if (!drop && isPower(b) && b.built) continue;
@@ -407,14 +389,12 @@ export interface SearchOpt {
 
 const PAYS = [0, 60, 180, 600, 1800];
 
-// 1世代ぶんの探索。速い順に、互いに違う計画をいくつか返す
 export function searchGen(start: GameState, opt: SearchOpt): Attempt[] {
   const { maxLen = 3, keep = 3, rounds = 3, pays = PAYS } = opt;
   const g = start.gen;
   const attempt = (plan: Plan, cut: number): Attempt => {
     const c = structuredClone(start);
     const r = runGen(c, plan, cut);
-    // 瓶の法則が足りない配置は、次の世代で行き詰まるので捨てる
     if (r.ok && g < 7) {
       const law = makeBottle(c, false).law;
       if (law.kind !== 'shift' || law.j < LAW_FLOOR[g - 1]) {
@@ -431,7 +411,6 @@ export function searchGen(start: GameState, opt: SearchOpt): Attempt[] {
     if (!a.r.ok) return;
     pool = [...pool, a].sort((x, y) => time(x) - time(y)).slice(0, keep);
   };
-  // 研究しないと届かない世代のため、読み取りの研究を買う方針も試す
   const ids = treeOf(start)
     .nodes.filter(
       (n) =>
@@ -447,7 +426,6 @@ export function searchGen(start: GameState, opt: SearchOpt): Attempt[] {
     if (ids.includes('arrow')) seeds.push(['tower', 'arrow'].filter((x) => ids.includes(x)));
   }
   const cand = chains(start, maxLen);
-  // 主流の候補：発電はそこそこ（pay = 180）で総当たり
   for (const list of seeds)
     for (const chain of cand)
       push(
@@ -456,9 +434,6 @@ export function searchGen(start: GameState, opt: SearchOpt): Attempt[] {
           cutoff(),
         ),
       );
-  // 主流ごとに、発電のしきい値と研究を山登りで磨く。
-  // 発電用の瓶を使うと目先は速くても、建設費の倍率が瓶に持ち越されて後の世代で遅れることがある。
-  // ビームで後の世代まで比べられるよう、使わない最良の計画も残す
   const plain = (a: Attempt) => a.r.plan.pay === 0 && a.r.plan.sub === 0;
   let bestPlain: Attempt | null = pool[0] ?? null;
   const out: Attempt[] = [];
@@ -472,7 +447,6 @@ export function searchGen(start: GameState, opt: SearchOpt): Attempt[] {
           for (const first of [false, true])
             if (pay > 0 || (!clear && !first)) tries.push({ ...cur.r.plan, pay, clear, first });
       if (g >= 2)
-        // 詰め直した瓶は発電用に置かないと意味がない
         for (const sub of [0, 2, 3, 4])
           if (sub !== cur.r.plan.sub)
             tries.push({ ...cur.r.plan, sub, pay: cur.r.plan.pay || 600, clear: true });
@@ -620,7 +594,6 @@ export function describe(n: Node): string {
 
 export { fmt };
 
-// 見つけた計画を、別のシード（地形）でそのままなぞる。terrain なら実地形に置く
 export function replay(tree: TechTree, seed: number, runs: Node['runs'], terrain: boolean) {
   const s = newGame(seed, tree);
   const out: { gen: number; ok: boolean; why: string; ready: number }[] = [];

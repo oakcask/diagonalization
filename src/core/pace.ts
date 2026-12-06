@@ -1,4 +1,3 @@
-// 物質の増え方の測定と、そのまま待った場合の見積もり
 import { type Big, cmp, isPlain, mulNum, num, pow10 } from './big';
 import { OMEGA, phi } from './law';
 import { type Derived, type GameState, iterRate, plainPhi, readLimit, xfactor } from './sim';
@@ -9,7 +8,6 @@ export interface Sample {
   v: Big;
 }
 
-// 座標 φ_j での増え方
 export interface Pace {
   j: number;
   d: number; // 測った間の平均の速さ（毎秒）
@@ -18,10 +16,9 @@ export interface Pace {
   log?: { k: number; tau: number };
 }
 
-const WINDOW = 6; // 測る長さ（秒）
+const MEASUREMENT_WINDOW_SECONDS = 6;
 const MIN_SPAN = 2;
 
-// 流量を決める回路の形。時間で進む値（回転数や特異点の累計）は含まない
 function circuitKey(s: GameState, d: Derived): string {
   return JSON.stringify([
     s.gen,
@@ -35,7 +32,6 @@ function circuitKey(s: GameState, d: Derived): string {
   ]);
 }
 
-// 物質の標本。回路が変わって跳ねた分は時間での伸びではないので、変わるたびに測り直す
 export class PaceMeter {
   samples: Sample[] = [];
   private seen = new Map<string, number>();
@@ -50,20 +46,18 @@ export class PaceMeter {
       this.seen.clear();
       sm.length = 0;
     }
-    // 反物質不足で停止と再開をくり返す間も測れるよう、少し前と同じ回路に戻っただけなら続ける
     const key = circuitKey(s, d);
     if (!this.seen.has(key)) sm.length = 0;
     this.seen.set(key, s.time);
-    for (const [k, t] of this.seen) if (s.time - t > WINDOW) this.seen.delete(k);
+    for (const [k, t] of this.seen)
+      if (s.time - t > MEASUREMENT_WINDOW_SECONDS) this.seen.delete(k);
     const end = sm[sm.length - 1];
     if (!end || s.time - end.t >= 0.5) sm.push({ t: s.time, v: d.matter });
-    // 増減の向きが変わったら、変わる前の分は捨てる
     const [x, y, z] = sm.slice(-3);
     if (z && cmp(z.v, y.v) * cmp(y.v, x.v) < 0) sm.splice(0, sm.length - 2);
-    while (sm.length > 3 && s.time - sm[0].t > WINDOW) sm.shift();
+    while (sm.length > 3 && s.time - sm[0].t > MEASUREMENT_WINDOW_SECONDS) sm.shift();
   }
 
-  // 測るのに足りる長さの標本の、最初・中ほど・最後
   span(): [Sample, Sample, Sample] | null {
     const sm = this.samples;
     const a = sm[0];
@@ -108,8 +102,6 @@ function slowing(
   return { a: 0, log: { k: r2 / meanInv(tau, h), tau } };
 }
 
-// グーゴルから先の増え方。測れる座標がなければ null
-// clock は最後の標本の時点での、特異点の時計の秒数。turning は、時間で回るリアクターが流量を伸ばしているか
 export function measurePace(
   span: [Sample, Sample, Sample],
   clock: number,
@@ -117,7 +109,6 @@ export function measurePace(
 ): Pace | null {
   const [a, b, c] = span;
   for (let j = 1; j <= OMEGA; j++) {
-    // 値が届いていない高い座標では、どんな増え方も潰れて一定に見える
     if (c.v.n === 0 && j > c.v.k + 2 && (j < OMEGA || c.v.k < 4)) continue;
     const ya = plainPhi(j, a.v);
     const yb = plainPhi(j, b.v);
@@ -127,7 +118,6 @@ export function measurePace(
     if (yc - ya <= 8 * noise) continue;
     const r1 = (yb - ya) / (b.t - a.t);
     const r2 = (yc - yb) / (c.t - b.t);
-    // 加速しているなら、もっと上の座標で一定の速さになっている
     if (j < OMEGA && r2 > r1 * 1.05 + noise / (c.t - b.t)) continue;
     const d = (yc - ya) / (c.t - a.t);
     return { j, d, ...(slowing(j, span, r1, r2, noise, clock, turning) ?? { a: d }) };
@@ -135,7 +125,6 @@ export function measurePace(
   return null;
 }
 
-// このままの増え方で cur から target に届くまでの秒数
 export function waitFor(p: Pace, cur: Big, target: Big): Big | null {
   const yt = phi(p.j, target);
   const yc = phi(p.j, cur);

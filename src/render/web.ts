@@ -3,27 +3,26 @@
 import * as THREE from 'three';
 
 export interface Web {
-  from: Float32Array; // 集まる前の位置
-  to: Float32Array; // 集まったあとの位置
+  from: Float32Array;
+  to: Float32Array;
   node: Float32Array; // 網の結び目への近さ（0〜1）
   field: Float32Array; // フィラメントに集まらない銀河は 1
 }
 
 export interface WebShape {
   n: number; // 銀河の数
-  radius: number; // 広がりの半径
+  radius: number;
   half: number; // 厚みの半分
   cell: number; // 空洞の間隔
 }
 
-const FIELD = 0.06; // フィラメントに集まらない銀河の割合
-const THICK = 0.024; // フィラメントの太さ（空洞の間隔に対する比）
+const FIELD_GALAXY_FRACTION = 0.06;
+const FILAMENT_THICKNESS_RATIO = 0.024;
 
-const BEND = 0.045; // フィラメントの曲がり（空洞の間隔に対する比）
+const FILAMENT_BEND_RATIO = 0.045;
 
 type Near = [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 
-// 空洞の中心。原点を囲む正四面体を必ず置き、原点（私たちの銀河）を網の結び目にする
 export function voidCenters(s: WebShape, rnd: () => number): THREE.Vector3[] {
   const r0 = s.cell * 0.62;
   const out = [
@@ -47,7 +46,6 @@ export function voidCenters(s: WebShape, rnd: () => number): THREE.Vector3[] {
   return out;
 }
 
-// 近い順に4つの空洞
 function nearest(p: THREE.Vector3, centers: THREE.Vector3[]): Near {
   const best = [centers[0], centers[0], centers[0], centers[0]] as Near;
   const d = [Infinity, Infinity, Infinity, Infinity];
@@ -82,11 +80,10 @@ function nearby(centers: THREE.Vector3[], cell: number): (p: THREE.Vector3) => T
   };
 }
 
-// フィラメントをゆるやかに曲げる。原点は動かさない
 function bend(p: THREE.Vector3, cell: number) {
   const k = (Math.PI * 2) / (cell * 0.62);
   const w = (u: number, v: number) =>
-    cell * BEND * (Math.sin(k * u) + 0.6 * Math.sin(k * 1.7 * v + u * k * 0.4));
+    cell * FILAMENT_BEND_RATIO * (Math.sin(k * u) + 0.6 * Math.sin(k * 1.7 * v + u * k * 0.4));
   p.set(p.x + w(p.z, p.y), p.y + w(p.x, p.z), p.z + w(p.y, p.x));
 }
 
@@ -97,7 +94,7 @@ function gap(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, n: THREE.Vect
 
 export function makeWeb(s: WebShape, rnd: () => number): Web {
   const centers = voidCenters(s, rnd);
-  const rich = new Map<string, number>(); // フィラメントごとの銀河の多さ
+  const galaxiesPerFilament = new Map<string, number>();
   const web: Web = {
     from: new Float32Array(s.n * 3),
     to: new Float32Array(s.n * 3),
@@ -114,7 +111,6 @@ export function makeWeb(s: WebShape, rnd: () => number): Web {
 
   const around = nearby(centers, s.cell);
 
-  // x をいちばん近い稜に寄せ、稜をなす空洞を返す。決まらなければ null
   const toEdge = (): Near | null => {
     let v = nearest(x, around(x));
     for (let k = 0; k < 5; k++) {
@@ -129,7 +125,6 @@ export function makeWeb(s: WebShape, rnd: () => number): Web {
       if (det < 1e-6 * aa * bb) return null;
       x.addScaledVector(a, (ga * bb - gb * ab) / det).addScaledVector(b, (gb * aa - ga * ab) / det);
       const w = nearest(x, around(x));
-      // 寄せた先でも、同じ3つがいちばん近い
       if (w[3] !== v[0] && w[3] !== v[1] && w[3] !== v[2]) return w;
       v = w;
     }
@@ -141,10 +136,9 @@ export function makeWeb(s: WebShape, rnd: () => number): Web {
     const t = rnd() * Math.PI * 2;
     p.set(Math.cos(t) * r, (rnd() * 2 - 1) * s.half, Math.sin(t) * r);
     x.copy(p);
-    const field = i > 0 && rnd() < FIELD;
+    const field = i > 0 && rnd() < FIELD_GALAXY_FRACTION;
     let node = 0;
     if (i === 0) {
-      // 私たちの銀河
       p.set(0, 0, 0);
       x.copy(p);
       node = 1;
@@ -155,13 +149,12 @@ export function makeWeb(s: WebShape, rnd: () => number): Web {
         .map((e) => centers.indexOf(e))
         .sort((m, n) => m - n)
         .join();
-      let keep = rich.get(key);
+      let keep = galaxiesPerFilament.get(key);
       if (keep === undefined) {
         keep = 0.12 + 0.88 * rnd();
-        rich.set(key, keep);
+        galaxiesPerFilament.set(key, keep);
       }
       if (rnd() > keep) continue;
-      // 稜に沿って、近いほうの結び目へ寄せる
       a.subVectors(v[1], v[0]);
       b.subVectors(v[2], v[0]);
       c.subVectors(v[3], v[0]);
@@ -173,7 +166,7 @@ export function makeWeb(s: WebShape, rnd: () => number): Web {
         node = Math.max(0, 1 - (Math.abs(along) * (1 - pull)) / (s.cell * 0.12));
       }
       bend(x, s.cell);
-      const thick = s.cell * THICK * (1 + node * 0.8);
+      const thick = s.cell * FILAMENT_THICKNESS_RATIO * (1 + node * 0.8);
       x.x += gauss() * thick;
       x.y += gauss() * thick;
       x.z += gauss() * thick;

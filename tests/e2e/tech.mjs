@@ -1,4 +1,3 @@
-// 研究パネル：タイトルでのツリー選択、列、取得、維持費の切り替え、保存と再開
 import { chromium } from 'playwright';
 
 const [base = 'http://localhost:5179/', out = '.'] = process.argv.slice(2);
@@ -30,7 +29,6 @@ await page.click('[data-act="speed4"]');
 await page.waitForFunction(() => window.game.s.unlocked.includes('generator'));
 await page.click('[data-act="speed1"]');
 await page.waitForTimeout(500);
-// 同じ場所を連打しても、ボタンが動かず全部並ぶ
 const teeth = page.locator('[data-tech="queue"][data-id="teeth"]');
 const at = await teeth.boundingBox();
 for (let i = 0; i < 6; i++) {
@@ -40,7 +38,6 @@ for (let i = 0; i < 6; i++) {
 const now = await teeth.boundingBox();
 check('連打で6つ並ぶ', (await page.evaluate(() => window.game.s.research.length)) === 6);
 check('ボタンが動かない', now.y === at.y);
-// 値段の内訳。ボタンを隠さない
 await page.waitForTimeout(400);
 const tip = await page.locator('#tooltip').textContent();
 check('値段の内訳', /先にキューにある × 6/.test(tip) && /次の段/.test(tip));
@@ -50,7 +47,6 @@ check(
   tipBox.x + tipBox.width <= now.x || tipBox.x >= now.x + now.width,
 );
 await page.screenshot({ path: `${out}/tech-0c-rapid.png` });
-// ポインタの下のカードは、上にカードが増えても動かない
 await page.evaluate(() => {
   const s = window.game.s;
   s.research.length = 2;
@@ -79,7 +75,6 @@ await page.screenshot({ path: `${out}/tech-1-queue.png` });
 await page.click('[data-act="speed4"]');
 await page.waitForTimeout(6000);
 check('増歯が取れる', (await page.evaluate(() => window.game.s.tech.teeth)) >= 1);
-// 第3世代の供給と取得済みの塔を作って、切り替えを見る
 await page.evaluate(() => {
   const s = window.game.s;
   s.gen = 3;
@@ -109,7 +104,6 @@ await page.reload();
 await page.waitForTimeout(1000);
 await page.click('[data-act="continue"]');
 check('再開しても残る', (await page.evaluate(() => window.game.s.tech.tower)) === 1);
-// 研究のないツリーではパネルを出さない
 await page.goto(`${base}?seed=3&autostart=1&tree=legacy`);
 await page.waitForTimeout(800);
 check('legacy では隠れる', await page.isHidden('#tech'));

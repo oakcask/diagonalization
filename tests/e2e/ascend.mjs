@@ -13,7 +13,6 @@ page.on('console', (m) => {
 });
 await page.goto(url);
 await page.waitForTimeout(1200);
-// スクリプトで工場を組む（井戸の東に×炉を並べ門へ）
 await page.evaluate(strip);
 await page.evaluate(() => {
   const g = window.game;
@@ -35,7 +34,6 @@ await page.waitForTimeout(2600);
 await page.screenshot({ path: `${out}/7-ascend-mid.png` });
 await page.waitForTimeout(5000);
 await page.screenshot({ path: `${out}/8-gen2.png` });
-// アセンションだけでは解放されず、研究を待つ
 const locked = await page.evaluate(() => window.game.s.unlocked);
 if (locked.length) {
   console.log('FAIL 研究なしで建てられる', locked.join());
@@ -44,7 +42,6 @@ if (locked.length) {
 await page.click('[data-tech="queue"][data-id="unlock-bottle"]');
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${out}/8b-research.png` });
-// 第2世代：反復器に瓶を入れて置く
 await page.evaluate(strip);
 await page.evaluate(() => {
   const g = window.game;
@@ -61,7 +58,6 @@ const p = await page.evaluate(() => window.game.screen(1, 0));
 await page.mouse.click(p.x, p.y);
 await page.waitForTimeout(400);
 await page.screenshot({ path: `${out}/9-gen2-play.png` });
-// 崩壊を起こす
 await page.evaluate(() => {
   for (let i = 0; i < 6; i++) window.game.place('accel', 2 + (i % 3) * 3, i < 3 ? -3 : 2);
   for (const b of window.game.s.buildings) {
@@ -74,7 +70,6 @@ await page.evaluate(() => {
   s.unlocked.push('accel');
   for (let i = 0; i < 6; i++) window.game.place('accel', 2 + (i % 3) * 3, i < 3 ? -3 : 2);
   for (const b of s.buildings) b.built = true;
-  // 物質を燃え尽きる寸前にする
   s.matter = { n: 0, k: 0, h: 1e6 };
   s.ebb = { peak: s.matter, y: 1, net: 0 };
   s.wellCount = 0;

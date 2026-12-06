@@ -1,8 +1,6 @@
-// テクノロジーツリー。ツリーは入れ替えられるデータで、係数・施設の解放・研究の値段をここから引く。
 import { type BType, NAMED, UNLOCKS_BY_ASC } from './defs';
 import { evalTerms, type Term } from './terms';
 
-// 係数。既定値は STAT_BASE にあり、ツリーの base とノードの効果で変わる
 export type Stat =
   | 'xfactor' // 倍積の倍率
   | 'iterRate' // 時間で回る再帰的リアクターの速さ（/秒）
@@ -72,8 +70,6 @@ export interface TechTree {
   nodes: TechNode[];
 }
 
-// 判定に必要な状態だけ（sim.ts の GameState はこれを満たす）。
-// 3択で取ったもの（breakthroughs）も段数に数える
 export interface TechState {
   gen: number;
   treeId?: string;
@@ -128,7 +124,6 @@ export const LEGACY: TechTree = {
 
 const registry = new Map<string, TechTree>([[LEGACY.id, LEGACY]]);
 
-// セーブにはツリーの id だけを残すので、使う前に登録する
 export function registerTree(tree: TechTree): TechTree {
   const errors = validateTree(tree);
   if (errors.length) throw new Error(`tree ${tree.id}: ${errors.join(', ')}`);
@@ -143,7 +138,6 @@ export function treeOf(s: { treeId?: string }): TechTree {
   return t;
 }
 
-// ツリーの差分：drop で外し、set で置き換え（同じ id があれば）または追加する
 export function patchTree(
   base: TechTree,
   p: {
@@ -191,7 +185,6 @@ export function validateTree(tree: TechTree): string[] {
       if (c.kind === 'milestone' && !NAMED.some((m) => m.id === c.id && m.id !== 'tree3'))
         errors.push(`${n.id} requires unknown milestone ${c.id}`);
     }
-  // 前提をたどって取れないノード（循環など）
   const ok = new Set<string>();
   for (let changed = true; changed; ) {
     changed = false;
@@ -202,7 +195,6 @@ export function validateTree(tree: TechTree): string[] {
     }
   }
   for (const n of tree.nodes) if (!ok.has(n.id)) errors.push(`${n.id} is unreachable`);
-  // クリアに必須の施設
   const types = new Set(tree.start);
   for (const n of tree.nodes)
     if (ok.has(n.id) && n.via !== 'choice')
@@ -222,7 +214,6 @@ export function techLevel(s: TechState, id: string): number {
   return n;
 }
 
-// 今効いている段数。維持費のあるものは、払い始めるまで 0（払えないものを入れ直した瞬間だけ効くのを防ぐ）
 export function activeLevel(s: TechState, n: TechNode): number {
   const lv = techLevel(s, n.id);
   return lv && runState(s, n) === 'on' ? lv : 0;
@@ -243,7 +234,6 @@ export function techUpkeepTerms(s: TechState, n: TechNode): Term[] {
   ];
 }
 
-// 手で止める・動かす
 export function setTechStop(s: TechState, id: string, stop: boolean) {
   s.techStop = (s.techStop ?? []).filter((x) => x !== id);
   s.techOff = (s.techOff ?? []).filter((x) => x !== id);
@@ -252,14 +242,12 @@ export function setTechStop(s: TechState, id: string, stop: boolean) {
   if (s.techPaid) s.techPaid[id] = 0;
 }
 
-// 維持費のかかる、取得済みで手で止めていないノード
 export function upkeepNodes(s: TechState): TechNode[] {
   return treeOf(s).nodes.filter(
     (n) => n.upkeep && techLevel(s, n.id) > 0 && !s.techStop?.includes(n.id),
   );
 }
 
-// level を渡すと、その段数で計算する（表示の見込み用）
 export function stat(s: TechState, st: Stat, level?: (n: TechNode) => number): number {
   const tree = treeOf(s);
   let value = tree.base?.[st] ?? STAT_BASE[st];
@@ -277,7 +265,6 @@ export function stat(s: TechState, st: Stat, level?: (n: TechNode) => number): n
   return value;
 }
 
-// 係数の内訳（基本値、加算、乗算の順）。効いていないものは含まない
 export function statTerms(
   s: TechState,
   st: Stat,
@@ -298,14 +285,12 @@ export function statTerms(
   return [{ label: '基本', op: 'base', value: tree.base?.[st] ?? STAT_BASE[st] }, ...adds, ...muls];
 }
 
-// 係数を、別の値に掛ける（足す）項として見たもの。混ざっていて分けられなければ1つにまとめる
 export function statFactors(s: TechState, st: Stat, op: 'add' | 'mul'): Term[] {
   const [base, ...mods] = statTerms(s, st);
   if (mods.some((m) => m.op !== op)) return [{ label: 'テクノロジー', op, value: stat(s, st) }];
   return base.value === (op === 'mul' ? 1 : 0) ? mods : [{ ...base, op }, ...mods];
 }
 
-// 維持費や切り替えのあるものの状態
 export function runState(s: TechState, n: TechNode): 'stop' | 'off' | 'wait' | 'on' {
   if (s.techStop?.includes(n.id)) return 'stop';
   if (s.techOff?.includes(n.id)) return 'off';
@@ -313,7 +298,6 @@ export function runState(s: TechState, n: TechNode): 'stop' | 'off' | 'wait' | '
   return 'on';
 }
 
-// 取得済みなのに、まだ動いていなくて、この係数に効いていないノード
 export function idleNodes(s: TechState, st: Stat): TechNode[] {
   return treeOf(s).nodes.filter(
     (n) =>
@@ -333,10 +317,8 @@ export function available(s: TechState, n: TechNode): boolean {
   return techLevel(s, n.id) < (n.max ?? Infinity) && n.requires.every((c) => condMet(s, c));
 }
 
-// もう建てられるか、この世代で研究すれば建てられる
 export function obtainable(s: TechState, type: BType): boolean {
   const nodes = treeOf(s).nodes;
-  // 前提の研究が今から取れるものなら、たどって取れる
   const reachable = (n: TechNode): boolean =>
     n.via === 'research' &&
     n.requires.every(
@@ -357,7 +339,6 @@ export function obtainable(s: TechState, type: BType): boolean {
   );
 }
 
-// ahead は、この前にキューに並んでいる同じ研究の数
 export function researchCost(s: TechState, n: TechNode, ahead = 0): number {
   return n.cost ? evalTerms(researchTerms(s, n, ahead)) : 0;
 }
@@ -378,7 +359,6 @@ export function researchTerms(s: TechState, n: TechNode, ahead = 0): Term[] {
   ];
 }
 
-// 効果のうち、その場で起きるもの（施設の解放）
 export function applyUnlocks(s: TechState, n: TechNode) {
   for (const e of n.effects)
     if (e.kind === 'unlock' && !s.unlocked.includes(e.type)) s.unlocked.push(e.type);
@@ -390,14 +370,12 @@ export function gainTech(s: TechState, n: TechNode) {
   applyUnlocks(s, n);
 }
 
-// 条件を満たした自動解放
 export function grantAuto(s: TechState): TechNode[] {
   const got = treeOf(s).nodes.filter((n) => n.via === 'auto' && available(s, n));
   for (const n of got) gainTech(s, n);
   return got;
 }
 
-// アセンションで、今の世代だけのテクノロジーと、それで建てられた施設を失う
 export function expireGenTech(s: TechState) {
   const tree = treeOf(s);
   for (const n of tree.nodes) if (n.scope === 'gen' && s.tech) delete s.tech[n.id];

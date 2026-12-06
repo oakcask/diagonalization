@@ -25,7 +25,6 @@ export function isPlain(a: Big): boolean {
   return a.n === 0 && a.k === 0;
 }
 
-// V(k, h) を double で。表せなければ Infinity。
 function plainV(k: number, h: number): number {
   if (k === 0) return h;
   if (k === 1) return 10 ** h;
@@ -38,7 +37,6 @@ function plainV(k: number, h: number): number {
   return plainV(k - 1, inner);
 }
 
-// V(k, h) = x となる h（x は普通の数）。
 export function slogPlain(k: number, x: number): number {
   if (k === 0) return x;
   if (k === 1) return x > 0 ? Math.log10(x) : -400;
@@ -80,7 +78,6 @@ export function norm(n: number, k: number, h: number): Big {
     k = 0;
   }
   if (n >= 1 && k === 0 && h < KLIM) {
-    // A(h) に戻せる
     const kk = Math.max(1, Math.floor(h));
     return norm(n - 1, kk, 10);
   }
@@ -131,7 +128,6 @@ export function pow10(a: Big): Big {
   return hyper(1, a);
 }
 
-// V(k, h) = a となる高さ h（Big）。
 export function heightAt(k: number, a: Big): Big {
   if (k === 0) return a;
   if (a.n > 0) return a;
@@ -146,7 +142,6 @@ function slogBig(k: number, a: Big): number {
   return 1 + slogBig(k, heightAt(k - 1, a));
 }
 
-// 10 ↑^k H（k は普通の整数、H は Big）
 export function hyper(k: number, H: Big): Big {
   if (k === 0) return H;
   if (k >= KLIM) return arrowBig(num(k), H);
@@ -157,7 +152,6 @@ export function hyper(k: number, H: Big): Big {
   return H;
 }
 
-// 10 ↑^K H（K も Big）。K が大きければ A(K) で近似する。
 export function arrowBig(K: Big, H: Big): Big {
   if (isPlain(K) && K.h < KLIM) return hyper(Math.max(0, Math.floor(K.h)), H);
   let r: Big;
@@ -166,7 +160,6 @@ export function arrowBig(K: Big, H: Big): Big {
   return max(r, H);
 }
 
-// ---- 矢印の入れ子（n）の座標 ----
 function uOf(h: number): number {
   return Math.log10(1 + Math.log10(1 + Math.max(0, h))) / Math.log10(11);
 }
@@ -196,7 +189,6 @@ export function nestInv(s: Big): Big {
   return max(floor, n === 0 ? inner : norm(n + inner.n, inner.k, inner.h));
 }
 
-// ---- 進行度（級）の尺度。単調な実数 ----
 export function rank(a: Big): number {
   if (a.n >= 1) return KLIM + (a.n - 1) + fracOf(a);
   if (a.k === 0) return a.h <= 1 ? 0 : Math.log10(a.h) / 10;
@@ -210,7 +202,6 @@ export function rank(a: Big): number {
   );
 }
 
-// ---- 表記 ----
 function fmtPlain(x: number): string {
   if (x < 0) return `-${fmtPlain(-x)}`;
   if (x < 1000) return x < 10 ? x.toFixed(2) : x < 100 ? x.toFixed(1) : x.toFixed(0);
@@ -239,7 +230,6 @@ export function fmt(a: Big): string {
     return `10^${fmtPlain(a.h)}`;
   }
   if (a.k === 2 && a.h < 5) {
-    // 10^10^...^y の形
     let h = a.h;
     let pre = '';
     while (h > 2) {
@@ -254,7 +244,6 @@ export function fmt(a: Big): string {
   return `10↑^${a.k} ${hs}`;
 }
 
-// 急成長階層での目安（値の大きさから）
 export function strength(a: Big): string {
   if (a.n >= 2) return 'f_{ω+1}';
   if (a.n === 1) return 'f_ω';

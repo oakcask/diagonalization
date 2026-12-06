@@ -1,5 +1,4 @@
 import { requireValue } from '../required';
-// 回路の評価。工場（マップ）と瓶の中身の両方で使う。
 import { add, type Big, cmp, isPlain, log10, mulNum, num, pow10, ZERO } from './big';
 import { type BType, DEFS, type PortDef, type Size } from './defs';
 import { applyLaw, applyLifted, type Law } from './law';
@@ -48,7 +47,6 @@ export function portsOf(type: BType, size: Size): PortDef[] {
   return DEFS[type].ports;
 }
 
-// 裏返すと形が変わるか
 export function canFlip(type: BType, size: Size): boolean {
   if (DEFS[type].fixed) return false;
   return size > 1 || portsOf(type, size).some((p) => p.dir % 3 !== 0);
@@ -118,7 +116,6 @@ export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
     const o = outs[i];
     const x = inp[0] ?? ZERO;
     if (!nd.active && nd.type !== 'well' && nd.type !== 'gate') {
-      // 止まった設備は素通し
       const first = ports.findIndex((p) => p.io === 'out' && p.kind === 'm');
       if (first >= 0 && ports[0].kind === 'm') o[first] = x;
       continue;
@@ -126,7 +123,6 @@ export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
     const law = nd.bottleId != null ? ctx.laws.get(nd.bottleId) : undefined;
     switch (nd.type) {
       case 'well': {
-        // つながった口に等分する（物質は複製できない）
         const used = new Set(g.edges.filter((e) => e.from === i).map((e) => e.fromPort));
         const share = used.size > 1 ? mulNum(input, 1 / used.size) : input;
         ports.forEach((_, pi) => {

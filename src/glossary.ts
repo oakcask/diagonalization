@@ -1,5 +1,3 @@
-// 巨大数の用語集。UI とツールチップの文字列から用語を見つけて囲み、ポインタを乗せると説明を出す。
-// 説明の中の用語もさらに囲むので、ツールチップは入れ子になる（UI.tooltip）
 import { esc } from './html';
 
 interface Entry {
@@ -152,8 +150,6 @@ const PATTERNS: [string, string | null][] = [
 
 const RE = new RegExp(PATTERNS.map(([p]) => `(${p})`).join('|'), 'g');
 
-// HTML 片の文字の部分にある用語を <span class="term" data-term="…"> で囲む。
-// タグの中と、囲み済みの用語の中は触らない。except の用語は囲まない（説明の中の自分自身など）
 export function termify(html: string, except?: string): string {
   let inTerm = false;
   return (
@@ -176,7 +172,6 @@ export function termify(html: string, except?: string): string {
   );
 }
 
-// 用語のツールチップ。説明の中の別の用語も囲むので、さらにたどれる
 export function glossaryHtml(id: string): string {
   const e = GLOSSARY[id];
   if (!e) return '';

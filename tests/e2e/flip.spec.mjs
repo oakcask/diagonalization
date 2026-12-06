@@ -66,17 +66,15 @@ test('操作説明は配置中のゴーストと一緒に出て、取消で消�
   await page.mouse.move(p.x, p.y);
   await expect(tip).toBeHidden();
 
-  // 裏返しても変わらない設備には、V を出さない
   await page.keyboard.press('2');
   await expect(tip).toHaveText('左クリック配置R回転右クリック / Esc取消');
   await page.locator('#palette [data-tool="bigx"]').click();
-  await expect(tip).not.toContainText('左クリック'); // パレットの上では設備の説明
+  await expect(tip).not.toContainText('左クリック');
   await page.mouse.move(p.x, p.y);
   await expect(tip).toHaveText('左クリック配置R回転V反転右クリック / Esc取消');
   await expect(tip).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('place.png') });
 
-  // 配置しても連続して置けるので、出たまま
   await page.mouse.click(p.x, p.y);
   await expect(tip).toContainText('左クリック');
   await page.keyboard.press('Escape');

@@ -5,6 +5,7 @@ import { evalGraph } from '../src/core/graph';
 import type { Hex } from '../src/core/hex';
 import {
   laborOf,
+  laborPower,
   POP,
   POP_BUFF,
   poolSize,
@@ -61,7 +62,7 @@ describe('Pop の誕生', () => {
   it('物質が具現化装置に届いている間だけ生まれる', () => {
     const s = game();
     expect(derive(s).linked).toBe(true);
-    run(s, POP.P0 / POP.feed + 2);
+    run(s, POP.initialPoolSize / POP.feedPerSecond + 2);
     expect(popOf(s).count).toBe(1);
     const cut = game(false);
     run(cut, 60);
@@ -71,14 +72,14 @@ describe('Pop の誕生', () => {
 
   it('プールは人数に応じて指数的に大きくなる', () => {
     const s = game();
-    expect(poolSize(s, 0)).toBe(POP.P0);
-    expect(poolSize(s, 3) / poolSize(s, 2)).toBeCloseTo(POP.g);
+    expect(poolSize(s, 0)).toBe(POP.initialPoolSize);
+    expect(poolSize(s, 3) / poolSize(s, 2)).toBeCloseTo(POP.poolGrowthFactor);
   });
 
   it('1回で何度も満杯を超えたら、その回数だけ生まれ、はみ出た分は繰り越す', () => {
     const s = game();
     const r = popStep(s, 1e6, 1000, true);
-    let left = 1000 * POP.feed;
+    let left = 1000 * POP.feedPerSecond;
     let n = 0;
     while (left >= poolSize(s, n)) left -= poolSize(s, n++);
     expect(r.born).toBe(n);
@@ -102,7 +103,7 @@ describe('雇用', () => {
     const s = game(false);
     const a = put(s, 'bigx', at(3, 2));
     const b = put(s, 'smallx', at(8, 2));
-    expect(slotCount(s)).toBe(4); // 特異点と具現化装置にはスロットがない
+    expect(slotCount(s)).toBe(4);
     popOf(s).count = 2;
     popStep(s, 100, 1, false);
     expect(laborOf(s).get(a.id)).toEqual({ work: 2, dev: 0 });
@@ -152,10 +153,15 @@ describe('雇用', () => {
     );
   });
 
-  it('反物質を生む設備の労働者が増やす量は、1人の消費（税を除く）より小さい', () => {
+  it.each([1, 4, 7])('第%i世代でも、発電と税収だけでは労働者自身の消費を賄えない', (gen) => {
     const s = game();
-    for (const t of ['generator', 'bottle'] as const)
-      expect(requireValue(POP_BUFF[t])).toBeLessThan(1 - POP.tau);
+    s.gen = gen;
+    const netConsumption = popCost(s) * (1 - POP.taxRate);
+    for (const type of ['generator', 'bottle'] as const) {
+      const addedPower = laborPower(s, type, { work: 1, dev: 0 }, 1);
+      expect(addedPower).toBeGreaterThan(0);
+      expect(addedPower).toBeLessThan(netConsumption);
+    }
     expect(popCost(s)).toBeGreaterThan(0);
   });
 });
@@ -174,11 +180,9 @@ describe('反物質の受け取りと飢え', () => {
     const s = game(false);
     const b = put(s, 'bigx', at(3, 2));
     popOf(s).count = 5;
-    // 2人分しかない
     popStep(s, 2 * popCost(s), 1, false);
     expect(popOf(s).fed).toBe(2);
     expect(laborOf(s).get(b.id)).toEqual({ work: 2, dev: 1 });
-    // 受け取れるようになったら、すぐ戻る
     popStep(s, 5 * popCost(s), 1, false);
     expect(laborOf(s).get(b.id)).toEqual({ work: 3, dev: 0 });
   });
@@ -187,7 +191,6 @@ describe('反物質の受け取りと飢え', () => {
     const s = game(false);
     const b = put(s, 'bigx', at(3, 2));
     popOf(s).count = 5;
-    // 1人分しかない：失業者 2 人と、異端者 2 人が受け取れない
     popStep(s, popCost(s), 1, false);
     popStep(s, popCost(s), 1, false);
     popOf(s).hungry = [20, 15, 12, 6];
@@ -195,16 +198,20 @@ describe('反物質の受け取りと飢え', () => {
     expect(ws.map((w) => w.id)).toEqual([b.id, b.id, b.id]);
     expect(new Set(ws.map((w) => w.key)).size).toBe(3);
     expect(ws.map((w) => w.dev)).toEqual([false, true, true]);
-    // 失業者が FIFO の先頭 2 つ。最後のスロットが次に空く
-    expect(ws.map((w) => w.hunger)).toEqual([0, 6 / POP.T, 12 / POP.T]);
+    expect(ws.map((w) => w.hunger)).toEqual([
+      0,
+      6 / POP.starvationSeconds,
+      12 / POP.starvationSeconds,
+    ]);
     expect(laborOf(s, undefined, ws).get(b.id)).toEqual({ work: 1, dev: 2 });
   });
 
-  it('T 秒受け取れないと飢えて消え、その間プールはたまらない', () => {
+  it('飢餓の制限時間まで受け取れないと飢えて消え、その間プールはたまらない', () => {
     const s = game();
     popOf(s).count = 3;
     let starved = 0;
-    for (let t = 0; t < POP.T - 1; t++) starved += popStep(s, popCost(s), 1, true).starved;
+    for (let t = 0; t < POP.starvationSeconds - 1; t++)
+      starved += popStep(s, popCost(s), 1, true).starved;
     expect(starved).toBe(0);
     expect(popOf(s).pool).toBe(0);
     for (let t = 0; t < 2; t++) starved += popStep(s, popCost(s), 1, true).starved;
@@ -217,15 +224,14 @@ describe('反物質の受け取りと飢え', () => {
     put(s, 'bigx', at(3, 2));
     const p = popOf(s);
     p.count = 2;
-    popStep(s, 100, 1, false); // 働いて賃金を受け取る
-    expect(p.credits).toBeCloseTo(2 * POP.w);
+    popStep(s, 100, 1, false);
+    expect(p.credits).toBeCloseTo(2 * POP.wagePerSecond);
     const r = popStep(s, 100, 1, false);
-    expect(r.budget).toBeCloseTo(100 - 2 * POP.c * (1 - POP.tau));
-    // 失業者は給付なので、予算には何も戻らない
+    expect(r.budget).toBeCloseTo(100 - 2 * POP.consumptionPerSecond * (1 - POP.taxRate));
     const idle = game(false);
     popOf(idle).count = 2;
     popOf(idle).credits = 0;
-    expect(popStep(idle, 100, 1, false).budget).toBeCloseTo(100 - 2 * POP.c);
+    expect(popStep(idle, 100, 1, false).budget).toBeCloseTo(100 - 2 * POP.consumptionPerSecond);
   });
 });
 
@@ -251,10 +257,9 @@ describe('瓶詰め', () => {
     const fs = requireValue(peekState(s, bottle));
     expect(fs.bottles).toBe(s.bottles);
     expect(fs.pop?.count).toBe(2);
-    expect(fs.wellType).toBe(well); // 特異点の色も詰めた時点のまま
+    expect(fs.wellType).toBe(well);
     expect(s.wellType).not.toBe(well);
     expect(derive(fs).labor.get(a.id)).toEqual(before);
-    // 覗いた状態を変えても、瓶の記録は変わらない
     requireValue(fs.pop).count = 0;
     expect(bottle.snap?.pop?.count).toBe(2);
   });
@@ -281,7 +286,7 @@ describe('ツールチップ', () => {
     popStep(s, 100, 1, false);
     popStep(s, 100, 1, false);
     const d = derive(s);
-    expect(d.popTax).toBeCloseTo(2 * POP.c * POP.tau);
+    expect(d.popTax).toBeCloseTo(2 * POP.consumptionPerSecond * POP.taxRate);
     const tip = powerTip(s, d);
     expect(tip).toContain('税収（Pop の購入）');
     expect(tip).toContain(`供給 ${(d.supply + d.popTax).toFixed(1)} /秒`);

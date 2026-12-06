@@ -18,7 +18,6 @@ const eachGeneration = (seed: number, f: (t: Terrain, gen: number) => void) => {
   for (const gen of GENS) f(makeTerrain(seed, gen), gen);
 };
 
-// 三角3マスの設備を、すき間を見つけしだい置いていったときの数
 function packTriangles(t: Terrain): number {
   const free = new Set(Object.keys(t.cells));
   free.delete('0,0');

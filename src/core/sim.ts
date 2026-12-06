@@ -1,5 +1,4 @@
 import { requireValue } from '../required';
-// ゲーム状態とシミュレーション。描画から独立していて、テストやボットからも動かせる。
 import {
   type Big,
   cmp,
@@ -148,7 +147,6 @@ export interface Bottle {
   snap?: BottleSnap; // 詰めた時点の状態（覗く用）。労働者の配置も含む
 }
 
-// 瓶に残す、詰めた時点の状態。入れ子にならないよう瓶の一覧は持たず、覗くときに外の世界の棚を使う
 export type BottleSnap = Omit<GameState, 'bottles' | 'history' | 'log'>;
 
 export type Status = 'play' | 'collapsed' | 'cleared';
@@ -167,12 +165,11 @@ export interface GameEvent {
     | 'stage';
   text: string;
   sub?: string;
-  bottle?: number; // アセンションで詰めた瓶
+  bottle?: number;
   t: number;
 }
 
 export type LogKind = 'info' | 'built' | 'warn' | 'milestone' | 'ascend' | 'world';
-// 画面右のログの1行。t はゲーム内時間（秒）
 export interface LogEntry {
   t: number;
   kind: LogKind;
@@ -196,10 +193,10 @@ export interface GameState {
   unlocked: BType[];
   breakthroughs: string[];
   treeId?: string; // テクノロジーツリー（古いセーブには無い。legacy とみなす）
-  tech?: Record<string, number>; // 取った段数
+  tech?: Record<string, number>;
   techPaid?: Record<string, number>; // テクノロジーの維持費を払い続けている時間（秒）
-  techOff?: string[]; // 反物質不足で止まっているテクノロジー
-  techStop?: string[]; // 手で止めているテクノロジー
+  techOff?: string[];
+  techStop?: string[];
   research?: { id: string; cost: number; progress: number }[]; // 研究キュー（先頭から進む）
   researchShare?: number; // 余剰反物質のうち研究に回す割合
   milestones: string[];
@@ -217,7 +214,6 @@ export interface GameState {
   pop?: PopState; // 人口（古いセーブには無い。0 人から始まる）
 }
 
-// 毎フレーム再計算される派生情報
 export interface Derived {
   graph: Graph;
   nodeIds: number[]; // graph node index -> building id
@@ -240,7 +236,7 @@ export interface Derived {
   warnProjected: boolean;
   projectedDemand: number;
   speed: number;
-  badNets: Set<string>; // 違反した網のパイプ
+  badNets: Set<string>;
   netOf: Map<string, number>;
   connected: Map<string, boolean>; // "bid:port" -> つながっているか
   genPower: Map<number, number>;
@@ -249,18 +245,16 @@ export interface Derived {
   routes: Map<string, Hex[]>;
   docks: Map<number, Dock>; // リアクターの id -> ドックの瓶
   closed: Map<string, boolean>; // ドックに挿した瓶の閉じた口 -> そこで流れが切れているか
-  labor: Map<number, Labor>; // 設備の id -> 労働者
-  workers: Worker[]; // スロットを埋めている Pop（マスごと）
+  labor: Map<number, Labor>;
+  workers: Worker[];
   popDemand: number; // Pop 全員の消費（反物質/秒）。維持費を払った残りから差し引く
   popTax: number; // 直近のサイクルの税収（反物質/秒）。維持費には使えず、建設と研究に回る
 }
 
-// 反物質がまったく足りないとき、世界の物質が燃え尽きるまでの秒数
 export function burnTime(s: GameState): number {
   return stat(s, 'burnTime');
 }
 
-// 自動停止している設備の維持費
 function stoppedUpkeep(s: GameState, docks: Map<number, Dock>): number {
   return s.buildings.reduce(
     (a, b) => a + (b.built && !b.manualStop && b.autoStop ? upkeepOf(s, b, docks) : 0),
@@ -284,7 +278,6 @@ export function accelCap(s: GameState): number {
   return stat(s, 'accelCap');
 }
 
-// デジタイザーが出せるカウントの上限 10 ↑^級 高さ。瓶の中では効かない
 export function readLimit(s: GameState): Big | undefined {
   const c = stat(s, 'readClass');
   if (!Number.isFinite(c)) return undefined;
@@ -313,7 +306,6 @@ function ratedTerms(s: GameState, base: number, st: 'ratedGenerator'): Term[] {
   ];
 }
 
-// 稼働率 u のときの生成（具現化装置も、届いた物質で対消滅炉と同じだけ生む）
 export function generatorTerms(s: GameState, u: number): Term[] {
   return [
     ...ratedTerms(s, RATED_GENERATOR, 'ratedGenerator'),
@@ -321,7 +313,6 @@ export function generatorTerms(s: GameState, u: number): Term[] {
   ];
 }
 
-// 時間圧縮機による時間の速さ
 export function speedTerms(s: GameState, accelAdd: Map<number, number>): Term[] {
   return [
     { label: '基本', op: 'base', value: 1 },
@@ -336,7 +327,6 @@ export function speedTerms(s: GameState, accelAdd: Map<number, number>): Term[] 
   ];
 }
 
-// 時間で回る再帰的リアクターの、毎秒の回数
 export function iterRateTerms(s: GameState, speed: number): Term[] {
   return [...statTerms(s, 'iterRate'), { label: '時間の速さ', op: 'mul', value: speed }];
 }
@@ -395,9 +385,7 @@ export function mindex(v: Big): number {
   return L.length - 1 + Math.min(1, (r - L[L.length - 1]) / 100);
 }
 
-// mindex の逆関数
 function mindexInv(m: number): Big {
-  // 最初の名前のある数まで（普通の数。rank は桁数 / 10）
   if (m < 0) return num(10 ** ((m + 1) * NAMED_RANKS[0] * 10));
   const last = NAMED_VALUES.length - 1;
   const i = Math.max(0, Math.min(last, Math.floor(m)));
@@ -416,14 +404,12 @@ export const GEN_START_UTIL = 0.3;
 const GEN_FLOOR_RETURN = 1.5;
 export const GEN_FLOOR_INPUT = num(10);
 
-// GEN_FLOOR_INPUT での稼働率
 export function genFloorUtil(gen: number): number {
   if (gen <= 1) return 0;
   const upkeep = DEFS.generator.upkeep + DEFS.splitter.upkeep;
   return (GEN_FLOOR_RETURN * upkeep) / (RATED_GENERATOR * RATED_GROWTH ** (gen - 1));
 }
 
-// 稼働率の折れ線：[級, 稼働率]。第1世代には前の目標がないので、助走の区間もない
 function genCurve(gen: number): [number, number][] {
   const [lo, hi] = genRange(gen);
   const a = mindex(lo);
@@ -437,7 +423,6 @@ function genCurve(gen: number): [number, number][] {
   ];
 }
 
-// 折れ線を、from 番目の座標から to 番目の座標へ読む
 function readCurve(pts: [number, number][], x: number, from: 0 | 1, to: 0 | 1): number {
   const i = pts.findIndex((p) => x <= p[from]);
   if (i === 0) return pts[0][to];
@@ -450,18 +435,15 @@ export function genUtilization(gen: number, v: Big): number {
   return readCurve(genCurve(gen), mindex(v), 0, 1);
 }
 
-// 稼働率がちょうど u になる、対消滅炉の入力
 export function genInputAt(gen: number, u: number): Big {
   if (u <= 0) return gen <= 1 ? genRange(gen)[0] : num(1);
   return mindexInv(readCurve(genCurve(gen), u, 1, 0));
 }
 
-// 対消滅炉が定格に達する入力
 export function genRatedInput(gen: number): Big {
   return genInputAt(gen, 1);
 }
 
-// 対消滅炉の効率：入力のうち、定格に達するまでに使われる量の割合（定格までは 1、余分に流し込むほど下がる）
 export function genEfficiency(gen: number, v: Big): number {
   const rated = genRatedInput(gen);
   if (cmp(v, rated) <= 0) return 1;
@@ -489,7 +471,6 @@ function dirToward(a: Hex, b: Hex): HexDir {
   return turn(Math.round(Math.atan2(by - ay, bx - ax) / (Math.PI / 3)), 0);
 }
 
-// 具現化装置を at に置いたときの向き。入口を、なるべく特異点に近い向きで陸に向ける
 export function gateRot(s: GameState, at: Hex): number {
   const best = turn(dirToward(at, CENTER), 3);
   const ok = (rot: number) => hasCell(s.terrain, neighbor(at, turn(rot, 3)));
@@ -558,7 +539,6 @@ export function newGame(seed: number, tree: TechTree = LEGACY): GameState {
   return s;
 }
 
-// ---- 占有と配置 ----
 export interface Occupant {
   b?: Building;
   p?: Pipe;
@@ -576,12 +556,10 @@ export function sizeFor(s: GameState, type: BType, bottleId: number | null): Siz
   return DEFS[type].size;
 }
 
-// 瓶は中身によらず、まとめて数える
 export function countOf(s: GameState, type: BType): number {
   return s.buildings.filter((b) => b.type === type).length;
 }
 
-// 瓶まわりの釣り合い（bot での検討用に外から変えられる）
 export const BALANCE = {
   bottleBuild: 0.7, // 瓶の建設費 = 工場（置いた瓶も含む）の建設費の合計 × これ
   bottleUpkeep: 0.4, // 瓶の維持費 = 工場の維持費の合計 × これ
@@ -606,7 +584,6 @@ export function costOf(
   return { build: evalTerms(buildTerms(s, type, bottleId)), upkeep };
 }
 
-// 次の1台の建設費
 export function buildTerms(s: GameState, type: BType, bottleId: number | null): Term[] {
   const bottleBuild = s.bottles.find((b) => b.id === bottleId)?.build ?? 0;
   const base = type === 'bottle' ? bottleBuild : DEFS[type].build;
@@ -621,7 +598,6 @@ export function buildTerms(s: GameState, type: BType, bottleId: number | null): 
   const growth = statTerms(s, 'copyGrowth');
   let each = 1 + growth[0].value;
   terms.push({ label: `設置済み × ${n}`, op: 'mul', value: each ** n });
-  // 研究ごとの割引。「設置済み」と全部掛けると (1 + copyGrowth) ** n になる
   growth.slice(1).forEach((t, i) => {
     const next = 1 + evalTerms(growth.slice(0, i + 2));
     terms.push({ label: t.label, op: 'mul', value: (next / each) ** n, diff: true });
@@ -635,7 +611,6 @@ export interface Dock {
   live: boolean; // 挿して使っている（false なら、どちらかが建設中か、瓶が止めてある）
 }
 
-// ドックの向かいにある瓶
 export function bottleAtDock(s: GameState, b: Building): Building | null {
   const p = absPorts(b).find((x) => x.kind === 'b');
   if (!p) return null;
@@ -646,7 +621,6 @@ export function bottleAtDock(s: GameState, b: Building): Building | null {
   );
 }
 
-// リアクターの id -> 使う瓶。1つの瓶は1台だけが使い、先に置いたリアクターが優先
 export function docksOf(s: GameState): Map<number, Dock> {
   const out = new Map<number, Dock>();
   const used = new Set<number>();
@@ -659,13 +633,12 @@ export function docksOf(s: GameState): Map<number, Dock> {
   return out;
 }
 
-// ドックの向かいのマスの状態。open=瓶を置ける hit=瓶がつながる blocked=塞がっている
 export interface DockSpot {
   reactor: Building;
   port: AbsPort<Building>;
-  cell: Hex; // ドックの向かい
+  cell: Hex;
   state: 'open' | 'hit' | 'blocked';
-  bottle: Building | null; // つながる瓶
+  bottle: Building | null;
 }
 
 function dockSpot(s: GameState, docks: Map<number, Dock>, reactor: Building): DockSpot | null {
@@ -679,7 +652,6 @@ function dockSpot(s: GameState, docks: Map<number, Dock>, reactor: Building): Do
   return { reactor, port, cell, state, bottle };
 }
 
-// 設備を置こうとしているときに示すドック。瓶なら空いているドックすべて、リアクターなら自分のドック
 export function placingDocks(
   s: GameState,
   type: BType,
@@ -716,31 +688,26 @@ export function placingDocks(
   const docks = docksOf(after);
   return s.buildings.flatMap((b) => {
     const spot = before.has(b.id) ? null : dockSpot(after, docks, b);
-    // ゴーストが重なっていても、先に置いたリアクターに取られるドックは塞がっている扱い
     return spot && spot.state !== 'blocked' ? [spot] : [];
   });
 }
 
-// 瓶がドックにつながったら、その瓶を通る流れが切れるか（瓶とリアクターは建設予定でもよい）
 export function placedCut(s: GameState, { reactor, bottle }: DockSpot): boolean {
   if (!bottle) return false;
   const buildings = s.buildings
     .filter((b) => b.id !== reactor.id && b.id !== bottle.id)
     .concat({ ...reactor, built: true }, { ...bottle, built: true, manualStop: false });
-  // 置くマスにあるパイプは撤去される
   const pipes = { ...s.pipes };
   for (const b of [reactor, bottle]) for (const h of cellsOf(b)) delete pipes[hexKey(h)];
   const { closed } = buildTopology({ ...s, buildings, pipes });
   return absPorts(bottle).some((p) => closed.get(`${bottle.id}:${p.pi}`));
 }
 
-// 置いてあるリアクターの、空いているドック
 export function emptyDock(s: GameState, b: Building): DockSpot | null {
   const docks = docksOf(s);
   return docks.has(b.id) ? null : dockSpot(s, docks, b);
 }
 
-// 挿して使っている瓶（口は閉じている）
 export function liveBottles(docks: Map<number, Dock>): Set<number> {
   return new Set([...docks.values()].filter((k) => k.live).map((k) => k.bottle.id));
 }
@@ -749,7 +716,6 @@ export function upkeepOf(s: GameState, b: Building, docks = docksOf(s)): number 
   return evalTerms(upkeepTerms(s, b, docks));
 }
 
-// 挿した瓶の維持費は、瓶ではなくリアクターが払う
 export function upkeepTerms(s: GameState, b: Building, docks = docksOf(s)): Term[] {
   const terms: Term[] = [{ label: '基本の維持費', op: 'base', value: b.upkeep }];
   if (b.type === 'bottle' && liveBottles(docks).has(b.id))
@@ -760,14 +726,12 @@ export function upkeepTerms(s: GameState, b: Building, docks = docksOf(s)): Term
   return terms;
 }
 
-// 上流（出力がここに流れ込む設備。自分も含む）の、評価グラフでの番号
 function upstreamOf(d: Derived, id: number): Set<number> {
   const seen = new Set([d.nodeIds.indexOf(id)]);
   for (const v of seen) for (const e of d.graph.edges) if (e.to === v) seen.add(e.from);
   return seen;
 }
 
-// 上流の設備を、流れる順に
 export function upstream(s: GameState, d: Derived, id: number): Building[] {
   const seen = upstreamOf(d, id);
   return d.graph.order
@@ -775,12 +739,10 @@ export function upstream(s: GameState, d: Derived, id: number): Building[] {
     .flatMap((i) => s.buildings.filter((b) => b.id === d.nodeIds[i]));
 }
 
-// 時間で回る再帰的リアクター1台の、毎秒の回数（労働者のバフを含む）
 export function iterRateOf(s: GameState, d: Derived, id: number): number {
   return evalTerms(iterRateTerms(s, d.speed)) * laborFactor('iterator', d.labor.get(id));
 }
 
-// 時間で回っている再帰的リアクター
 export function isTurning(nd: GNode): boolean {
   return nd.type === 'iterator' && nd.active && nd.bottleId != null && !nd.rotWired;
 }
@@ -797,7 +759,6 @@ export function turningGrows(s: GameState, d: Derived): boolean {
   return cmp(gate, d.gate) > 0;
 }
 
-// 座標 φ_j での値。j = 0 は値そのもの
 function growthCoord(j: number, x: Big): number | null {
   if (j > 0) return plainPhi(j, x);
   const v = toNumber(x);
@@ -813,8 +774,6 @@ export interface GrowthPart {
 // 座標の値 y0 に対して、これより小さい伸びは丸め誤差に埋もれる
 const GROWTH_RESOLUTION = 1e-12;
 
-// 具現化装置の流量の、今から1秒間の伸び（座標 φ_j）。parts は、それだけを1秒進めたときの伸び。
-// 座標で測れなければ null
 export function growthParts(
   s: GameState,
   d: Derived,
@@ -850,7 +809,6 @@ export function growthParts(
   return { total, parts };
 }
 
-// 上流（出力がここに流れ込む設備）のうち、素通しになっているもの（停止中、瓶のないリアクター）
 export function stalledUpstream(s: GameState, d: Derived, id: number): Building[] {
   const seen = upstreamOf(d, id);
   return s.buildings.filter((b) => {
@@ -892,7 +850,6 @@ export function place(
 ): Building | null {
   if (canPlace(s, type, at, pose, bottleId)) return null;
   const size = sizeFor(s, type, bottleId);
-  // 下にあるパイプは撤去して置き換える
   for (const h of cellsOf({ ...at, size, ...pose })) if (s.pipes[hexKey(h)]) remove(s, h);
   const { build, upkeep } = costOf(s, type, bottleId);
   const b: Building = {
@@ -918,7 +875,6 @@ export function place(
   return b;
 }
 
-// 1マス分のパイプを置く。無料で、置いた瞬間に完成する
 export function placePipe(s: GameState, at: Hex, kind: PipeKind): boolean {
   if (s.status !== 'play') return false;
   if (!hasCell(s.terrain, at)) return false;
@@ -928,8 +884,6 @@ export function placePipe(s: GameState, at: Hex, kind: PipeKind): boolean {
   return true;
 }
 
-// 隣り合うマスを順にたどってパイプを敷き、たどった順につなぐ。
-// 端が設備なら、そのポートにつなぐ。最後に敷けた位置の番号を返す（1つも敷けなければ -1）
 export function placePath(s: GameState, path: Hex[], kind: PipeKind): number {
   let last = -1;
   for (let i = 0; i < path.length; i++) {
@@ -948,7 +902,6 @@ export function placePath(s: GameState, path: Hex[], kind: PipeKind): number {
   return last;
 }
 
-// 1マスだけ置いたパイプを、口の余っている隣のパイプにつなぐ
 export function linkLoose(s: GameState, at: Hex) {
   const p = s.pipes[hexKey(at)];
   if (!p) return;
@@ -989,9 +942,8 @@ function fits(s: GameState, b: Building, p: Pose): boolean {
   });
 }
 
-// 60°回す。ふさがっている向きは飛ばす
 export function rotateBuilding(s: GameState, b: Building): boolean {
-  if (b.type === 'well') return false; // 6方向とも同じ
+  if (b.type === 'well') return false;
   for (let t = 1; t < 6; t++) {
     const rot = turn(b.rot, t);
     if (!fits(s, b, { rot, mirror: b.mirror })) continue;
@@ -1001,8 +953,6 @@ export function rotateBuilding(s: GameState, b: Building): boolean {
   return false;
 }
 
-// 裏返す。主流の入口と出口は動かさない。
-// 裏返した先がふさがっていれば 60°ずらす（占めるマスが変わらないので、必ず置ける）
 export function flipBuilding(s: GameState, b: Building): boolean {
   if (!canFlip(b.type, b.size)) return false;
   const mirror = !b.mirror;
@@ -1011,7 +961,6 @@ export function flipBuilding(s: GameState, b: Building): boolean {
   return true;
 }
 
-// 特異点は動かせない。具現化装置は、無料でほかの縁のマスへ移せる
 export function canMove(s: GameState, b: Building, at: Hex): string | null {
   if (s.status !== 'play') return 'ゲームは終わっています';
   if (!DEFS[b.type].rimOnly) return `${DEFS[b.type].name}は移動できません`;
@@ -1030,7 +979,6 @@ export function moveBuilding(s: GameState, b: Building, at: Hex): boolean {
   return true;
 }
 
-// ---- 配線の解決 ----
 export interface Topology {
   graph: Graph;
   nodeIds: number[];
@@ -1115,7 +1063,6 @@ function connectionsOf(s: GameState): Connections {
   return value;
 }
 
-// 建設中の設備も配線には含め、素通しとして扱う
 function resolveConnections(s: GameState): Connections {
   const live = s.buildings;
   const idx = new Map<number, number>();
@@ -1132,7 +1079,6 @@ function resolveConnections(s: GameState): Connections {
   const routes = new Map<string, Hex[]>();
   const docks = docksOf(s);
   const docked = liveBottles(docks);
-  // 挿した瓶の口は閉じる
   const closed = new Map<string, boolean>();
   for (const b of live)
     if (docked.has(b.id)) for (const p of absPorts(b)) closed.set(`${b.id}:${p.pi}`, false);
@@ -1150,7 +1096,6 @@ function resolveConnections(s: GameState): Connections {
     connected.set(`${a.b.id}:${a.pi}`, true);
     connected.set(`${c.b.id}:${c.pi}`, true);
   };
-  // 設備どうしの直結
   for (const b of live)
     for (const p of absPorts(b)) {
       if (p.io !== 'out') continue;
@@ -1172,7 +1117,6 @@ function resolveConnections(s: GameState): Connections {
       for (const p of net.ports) if (!docked.has(p.b.id)) connected.set(`${p.b.id}:${p.pi}`, true);
   }
   const netOf = wiring.netOf;
-  // 入口に2本入るのを防ぐ（直結とパイプの両方）
   const seen = new Set<string>();
   const dedup: GEdge[] = [];
   for (const e of edges) {
@@ -1254,7 +1198,6 @@ export function buildTopology(s: GameState): Topology {
   return { ...connections, labor, workers, graph: { nodes, edges, order, cyclic } };
 }
 
-// パイプの流れ。flow はつながっている出口の値、cut は瓶の閉じた口につながっているか
 export function pipeFlow(s: GameState, d: Derived, cell: Hex): { flow: Big | null; cut: boolean } {
   const net = d.netOf.get(hexKey(cell));
   const kind = s.pipes[hexKey(cell)]?.kind;
@@ -1263,7 +1206,6 @@ export function pipeFlow(s: GameState, d: Derived, cell: Hex): { flow: Big | nul
   for (const b of s.buildings)
     for (const p of absPorts(b)) {
       const front = hexKey(portFront(p));
-      // 口の前を通るだけで、その口につながっていないパイプもある
       if (p.kind !== kind || d.netOf.get(front) !== net) continue;
       if (!d.pipeEnds.get(front)?.includes(turn(p.dir, 3))) continue;
       if (d.closed.has(`${b.id}:${p.pi}`)) cut = true;
@@ -1276,7 +1218,6 @@ export function lawMap(s: GameState): Map<number, Law> {
   return new Map(s.bottles.map((b) => [b.id, b.law]));
 }
 
-// ---- 研究 ----
 export function canResearch(s: GameState, id: string): boolean {
   const n = nodeById(s, id);
   return (
@@ -1294,7 +1235,6 @@ export function startResearch(s: GameState, id: string): boolean {
   return true;
 }
 
-// 同じ研究を続けてキューに並べる（値段は並んでいる分だけ上がる）
 export function canQueueResearch(s: GameState, id: string): boolean {
   const n = nodeById(s, id);
   const ahead = (s.research ?? []).filter((r) => r.id === id).length;
@@ -1314,7 +1254,6 @@ export function queueResearch(s: GameState, id: string): boolean {
   return true;
 }
 
-// キューから外す。進みは失われ、後ろに並ぶ同じ研究は1段ぶん安くなる
 export function cancelResearch(s: GameState, index: number) {
   const q = s.research ?? [];
   q.splice(index, 1);
@@ -1324,7 +1263,6 @@ export function cancelResearch(s: GameState, index: number) {
   });
 }
 
-// キューの項目を最優先にする。同じ研究は段の順に進むので、手前に並ぶ同じ研究もまとめて先頭に移す
 export function canPromoteResearch(s: GameState, index: number): boolean {
   const q = s.research ?? [];
   return index < q.length && q.slice(0, index).some((r) => r.id !== q[index].id);
@@ -1339,7 +1277,6 @@ export function promoteResearch(s: GameState, index: number): boolean {
   return true;
 }
 
-// 建設キュー（先頭から進む）
 export function buildQueue(s: GameState): Building[] {
   return s.buildings
     .filter((b) => !b.built)
@@ -1354,7 +1291,6 @@ export function promoteBuild(s: GameState, id: number): boolean {
   return true;
 }
 
-// 研究キューに反物質を流し込み、余りを返す
 function advanceResearch(s: GameState, budget: number, events: GameEvent[]): number {
   const q = s.research ?? [];
   while (q.length && budget > 0) {
@@ -1366,14 +1302,12 @@ function advanceResearch(s: GameState, budget: number, events: GameEvent[]): num
     q.shift();
     const n = requireValue(nodeById(s, r.id));
     gainTech(s, n);
-    // 何段も取れるものは、取った段も添える（研究パネルの Lv 表示と同じ条件）
     const lv = n.max === 1 ? '' : ` Lv${techLevel(s, n.id)}`;
     events.push({ kind: 'info', text: `研究完了：${n.name}${lv}`, t: s.time });
   }
   return budget;
 }
 
-// ---- 1ステップ ----
 function wellLinked(g: Graph): boolean {
   const from = g.nodes.findIndex((n) => n.type === 'well');
   const seen = new Set([from]);
@@ -1417,7 +1351,6 @@ export function derive(s: GameState): Derived {
       genPower.set(b.id, p);
       genP += p;
     }
-    // 瓶は物質が流れ込んでいるときだけ発電する
     if (
       nd.type === 'bottle' &&
       b.built &&
@@ -1438,7 +1371,6 @@ export function derive(s: GameState): Derived {
       accelAdd.set(b.id, add * laborFactor('accel', l));
     }
   });
-  // 具現化装置は、届いた物質を流し込んだ対消滅炉と同じだけ生む（物質は消費しない）
   const gateP = evalTerms(generatorTerms(s, genUtilization(s.gen, gate)));
   const base = evalTerms(baseSupplyTerms(s));
   const ms = s.milestones.length * BALANCE.milestoneSupply;
@@ -1449,11 +1381,9 @@ export function derive(s: GameState): Derived {
     const u = upkeepOf(s, b, topo.docks);
     if (b.built && !b.manualStop && !b.autoStop) demand += u;
     if (!b.manualStop) projected += u;
-    // 建設中のリアクターができると、ドックの瓶は発電しなくなる
     const k = topo.docks.get(b.id);
     if (k && !b.built) projected += genPower.get(k.bottle.id) ?? 0;
   }
-  // 維持費のあるテクノロジーは設備より先に止まるので、不足には数えない
   const idle = stoppedUpkeep(s, topo.docks);
   const owed = demand + idle;
   for (const n of upkeepNodes(s)) {
@@ -1495,8 +1425,6 @@ export function derive(s: GameState): Derived {
   };
 }
 
-// 反物質が足りない間、世界の物質を燃やす。燃やす量が増える量を超えると物質は減り始める。
-// 燃やすものがなくなったら true（まだ何も放出していなければ、燃やすものもない）
 function burnMatter(s: GameState, d: Derived, dt: number, before: Big): boolean {
   const frac = (d.shortage * dt) / burnTime(s);
   if (frac > 0 && cmp(s.matter, ZERO) > 0) s.ebb = ebbBurn(s.ebb ?? startEbb(s.matter), frac);
@@ -1509,7 +1437,6 @@ function burnMatter(s: GameState, d: Derived, dt: number, before: Big): boolean 
     return true;
   }
   s.matter = ebbMatter(s.ebb);
-  // 流れ込んだ量に追いついたら、もとどおり流量から数える
   if (ebbFull(s.ebb)) {
     s.matter = max(s.matter, s.ebb.peak);
     s.ebb = null;
@@ -1524,9 +1451,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   const before = s.matter;
   s.time += dt;
   s.genTime += dt;
-  // 具現化装置まで配線が途切れている間は特異点も止まる（つなぎ直すと、切る前の続きから流れる）
   if (d.linked) s.wellCount += wellRate(s) * dt;
-  // 時間で回る反復器
   if (BALANCE.countMode !== 'buy')
     d.graph.nodes.forEach((nd, i) => {
       if (isTurning(nd)) {
@@ -1544,21 +1469,17 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     }));
     const grown = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evalCtx(s)).gate;
     if (!s.ebb) s.matter = accrue(s.matter, d.gate, grown);
-    // peak を超えた分は、あとで流量から数える
     else s.ebb = ebbGrow(s.ebb, d.gate, cmp(grown, s.ebb.peak) > 0 ? s.ebb.peak : grown);
   }
-  // 反物質：不足なら新しいものから自動停止、余裕ができたら古いものから再開
   const cands = s.buildings
     .filter((b) => b.built && !b.manualStop && !DEFS[b.type].generates)
     .sort((a, b) => b.order - a.order);
   let demand = d.demand;
-  // 足りなければ、施設より先に維持費のあるテクノロジーを止める
   const powered = upkeepNodes(s);
   for (const n of [...powered].reverse()) {
     if (demand <= d.supply + 1e-9) break;
     if (s.techOff?.includes(n.id)) continue;
     s.techOff = [...(s.techOff ?? []), n.id];
-    // 止まったばかりのものが細かく行き来しても、通知はくり返さない
     if ((s.techPaid?.[n.id] ?? 0) > 5)
       events.push({ kind: 'warn', text: `反物質不足で停止：${n.name}`, t: s.time });
     if (s.techPaid) s.techPaid[n.id] = 0;
@@ -1571,7 +1492,6 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
       b.autoStop = true;
       demand -= upkeepOf(s, b, d.docks);
     }
-    // 反物質を生む設備しか残っていないのに足りない場合も赤字
   } else {
     const stopped = cands.filter((b) => b.autoStop).sort((a, b) => a.order - b.order);
     for (const b of stopped) {
@@ -1592,7 +1512,6 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     s.techPaid ??= {};
     s.techPaid[n.id] = (s.techPaid[n.id] ?? 0) + dt;
   }
-  // 回数を買う分を先に取り分け、建設で余った分もあとで回数に回す
   // 自動停止で浮いた分は余剰ではない。不足している間は建設も研究も進まない
   let budget = Math.max(0, d.supply - demand - stoppedUpkeep(s, d.docks)) * dt;
   // Pop の消費と食糧プール。足りなければ先に飢えるのは Pop で、設備は止まらない
@@ -1654,7 +1573,6 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   }
   const closedBefore = d.closed;
   d = derive(s);
-  // 建設が終わって瓶がドックにつながると、その瓶を通る流れが切れる
   const cut = s.buildings.find((b) =>
     absPorts(b).some(
       (p) => d.closed.get(`${b.id}:${p.pi}`) && !closedBefore.has(`${b.id}:${p.pi}`),
@@ -1666,7 +1584,6 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
       text: `瓶 #${cut.bottleId} がドックにつながり、入出力の口が閉じた（流れが切れています）`,
       t: s.time,
     });
-  // 物質は世界に残す
   s.matter = d.matter;
   if (s.ebb) s.ebb = ebbGrow(s.ebb, s.ebb.peak, d.gate);
   if (burnMatter(s, d, dt, before)) {
@@ -1678,7 +1595,6 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     });
     return d;
   }
-  // 記録とマイルストーン
   const g = s.matter;
   if (cmp(g, s.maxValue) > 0) s.maxValue = g;
   if (cmp(g, s.genMax) > 0) s.genMax = g;
@@ -1709,13 +1625,10 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   return d;
 }
 
-// ---- アセンション ----
 export function makeBottle(s: GameState, sub: boolean): Bottle {
   const d = derive(s);
   const t = buildTopology(s);
   const graph = t.graph;
-  // 瓶の中では時間は止まる：回った回数は固定
-  // カウント口の上限は外の世界の制約なので、瓶の中では外す
   graph.nodes = graph.nodes.map((n) => ({ ...n, cap: undefined }));
   const ctx = { laws: lawMap(s), xfactor: xfactor(s), progress: mindex };
   const law = measureLaw((x) => evalGraph(graph, x, ctx).gate);
@@ -1726,7 +1639,6 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
     build += b.cost;
     if (!b.manualStop) upkeep += upkeepOf(s, b, d.docks);
   }
-  // 詰めた時点の Pop の消費も維持費に含める（瓶の中の Pop は、詰めたあとは計算しない）
   upkeep += popDemand(s);
   const area =
     s.buildings.filter((b) => b.built).reduce((a, b) => a + b.size, 0) +
@@ -1766,7 +1678,6 @@ export function snapshotOf(s: GameState): BottleSnap {
   return structuredClone(rest);
 }
 
-// 瓶の中を覗くための、凍った状態。棚（入れ子の瓶の参照先）は外の世界のものを使う
 export function peekState(s: GameState, bottle: Bottle): GameState | null {
   return bottle.snap ? peekSnap(s, bottle.snap) : null;
 }
@@ -1833,7 +1744,6 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
   s.genMax = ZERO;
   s.matter = ZERO;
   s.ebb = null;
-  // Pop・食糧プール・クレジットは持ち越さない
   s.pop = newPop();
   layoutMap(s);
   return bottle;

@@ -9,7 +9,6 @@ export function rng(seed: number): () => number {
   };
 }
 
-// 用途ごとに独立した乱数の種を作る（用途を足しても、ほかの結果は変わらない）
 export function hashSeed(...parts: (string | number)[]): number {
   let h = 0x811c9dc5;
   for (const c of parts.join('|')) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193);

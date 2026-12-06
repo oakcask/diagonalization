@@ -67,7 +67,6 @@ const READ: TechNode = up(
   8,
 );
 
-// 施設の解放。この世代だけ。値段は、はじめて研究できる世代での値から、世代ごとに上がる
 const FIRST_GEN = new Map<BType, number>(
   Object.entries(UNLOCKS_BY_ASC).flatMap(([asc, ts]) => ts.map((t) => [t, Number(asc) + 1])),
 );
@@ -85,7 +84,6 @@ function unlock(type: BType, base: number, req: TechNode['requires']): TechNode 
   };
 }
 
-// 最初の世代から研究できる施設。パイプだけは研究なしで敷ける
 const BASIC_UNLOCKS: TechNode[] = [
   unlock('bigx', 50, []),
   unlock('splitter', 30, []),
@@ -94,7 +92,6 @@ const BASIC_UNLOCKS: TechNode[] = [
   unlock('smallx', 100, hasBigx),
 ];
 
-// アセンションで研究できるようになる施設。アセンションだけでは解放されない
 const BURNER_COST = 1500;
 const ASC_COST: Partial<Record<BType, number>> = {
   bottle: 200,
@@ -108,13 +105,11 @@ const ASC_UNLOCKS: TechNode[] = Object.entries(UNLOCKS_BY_ASC).flatMap(([asc, ty
     const base = ASC_COST[type];
     if (base === undefined) throw new Error(`no research cost for ${type}`);
     const req: TechNode['requires'] = [{ kind: 'asc', n: Number(asc) }];
-    // ドックに挿す瓶がないと動かない
     if (type === 'iterator' || type === 'diag') req.push({ kind: 'node', id: 'unlock-bottle' });
     return unlock(type, base, req);
   }),
 );
 
-// 複製器。legacy では3択だが、研究で取る
 const COPIERS: TechNode[] = [unlock('digitcopy', 5000, [{ kind: 'asc', n: 4 }])];
 
 export const V1 = patchTree(LEGACY, {
@@ -123,9 +118,7 @@ export const V1 = patchTree(LEGACY, {
   drop: ['digitcopy', 'xgrade', 'power', 'accelcap', 'iterspeed'],
   set: [...BASIC_UNLOCKS, ...ASC_UNLOCKS, ...COPIERS, ...UPGRADES],
 });
-// デジタイザーの読み取りに上限。はじめは世代の範囲の 20%
 export const V1_CAP = patchTree(V1, { id: 'v1-cap', base: { readCap: 0.2 }, set: [READ] });
-// 施設の研究にマイルストンの条件も付ける
 export const V1_UNLOCK = patchTree(V1_CAP, {
   id: 'v1-cap-unlock',
   set: [
@@ -134,14 +127,11 @@ export const V1_UNLOCK = patchTree(V1_CAP, {
     unlock('accel', 2500, [{ kind: 'milestone', id: 'micrillion' }]),
   ],
 });
-// デジタイザーをグーゴル到達で先に研究できる（上限なしと、上限あり）
 const EARLY = unlock('burner', BURNER_COST, [{ kind: 'milestone', id: 'googol' }]);
 export const V1_EARLY = patchTree(V1, { id: 'v1-early', set: [EARLY] });
 export const V1_CAP_EARLY = patchTree(V1_CAP, { id: 'v1-cap-early', set: [EARLY] });
-// 建設費と維持費を世代ごとに ×1.6
 export const V1_CAP_COST = patchTree(V1_CAP, { id: 'v1-cap-cost', base: { costGen: 1.6 } });
 
-// 読み取りを級で制限する。桁（級 1）から始め、級を上げる研究は永続
 function klass(
   id: string,
   name: string,
@@ -203,7 +193,6 @@ export const TREES = [
 ];
 for (const t of TREES) registerTree(t);
 
-// タイトル画面での呼び名
 export const TREE_LABELS: Record<string, string> = {
   legacy: '研究なし（これまでの挙動）',
   v1: 'v1：改良と施設の研究',

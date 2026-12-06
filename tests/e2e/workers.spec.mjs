@@ -21,7 +21,6 @@ test('スロットを埋めた Pop がマスの上に人型で出て、異端と
   await page.waitForTimeout(500);
   expect(await figures(page)).toEqual([]);
 
-  // 割り当てられると、降りてくる演出つきで現れる
   await page.evaluate(() => {
     window.game.s.pop.count = 3;
   });
@@ -32,7 +31,6 @@ test('スロットを埋めた Pop がマスの上に人型で出て、異端と
   expect((await figures(page)).every((f) => f.state === 0)).toBe(true);
   await shot(page, 'work');
 
-  // 反物質が足りないと異端者になり、時間が経つと飢えとして出る（余剰より多くのスロットを用意する）
   await page.evaluate(() => {
     const g = window.game;
     for (let q = 2; q <= 12; q += 3) for (const r of [-3, 3]) g.place('smallx', q, r);

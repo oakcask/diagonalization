@@ -1,7 +1,6 @@
 import { chromium } from 'playwright';
 import { finish, strip } from './util.mjs';
 
-// 詳細パネルの口の行を指すと、マップ上のその口が強調されるかを確かめる
 const [url = 'http://localhost:5179/?seed=3&autostart=1&tree=legacy', out = '.'] =
   process.argv.slice(2);
 const browser = await chromium.launch({
