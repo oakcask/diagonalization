@@ -1,13 +1,21 @@
-// 設計資料: docs/technology-ideas.md 第4節
 import { type BType, DEFS, UNLOCKS_BY_ASC } from './defs';
 import { LEGACY, patchTree, registerTree, type TechNode } from './tech';
 
 type Cost = NonNullable<TechNode['cost']>;
-const GEN = 1.6;
-const lin = (base: number): Cost => ({ base, growth: 'linear', genScale: GEN });
-const exp = (base: number, rho: number): Cost => ({ base, growth: 'exp', rho, genScale: GEN });
+const RESEARCH_COST_GENERATION_SCALE = 1.6;
+const linearCost = (base: number): Cost => ({
+  base,
+  growth: 'linear',
+  genScale: RESEARCH_COST_GENERATION_SCALE,
+});
+const exponentialCost = (base: number, rho: number): Cost => ({
+  base,
+  growth: 'exp',
+  rho,
+  genScale: RESEARCH_COST_GENERATION_SCALE,
+});
 
-function up(
+function generationUpgrade(
   id: string,
   name: string,
   cost: Cost,
@@ -24,29 +32,45 @@ const hasGenerator: TechNode['requires'] = [{ kind: 'node', id: 'unlock-generato
 const hasBurner: TechNode['requires'] = [{ kind: 'node', id: 'unlock-burner' }];
 
 const UPGRADES: TechNode[] = [
-  up('teeth', 'シャフトの耐久性', lin(30), [{ kind: 'add', stat: 'xfactor', by: 1 }], hasBigx),
-  up('runup', '起動時間の削減', lin(40), [{ kind: 'add', stat: 'iterStart', by: 5 }], hasIter),
-  up(
+  generationUpgrade(
+    'teeth',
+    'シャフトの耐久性',
+    linearCost(30),
+    [{ kind: 'add', stat: 'xfactor', by: 1 }],
+    hasBigx,
+  ),
+  generationUpgrade(
+    'runup',
+    '起動時間の削減',
+    linearCost(40),
+    [{ kind: 'add', stat: 'iterStart', by: 5 }],
+    hasIter,
+  ),
+  generationUpgrade(
     'rotation',
     '回転数の引き上げ',
-    exp(60, 2),
+    exponentialCost(60, 2),
     [{ kind: 'mul', stat: 'iterRate', by: 1.25 }],
     hasIter,
   ),
-  up(
+  generationUpgrade(
     'core',
     '次世代の炉心',
-    exp(60, 2.5),
+    exponentialCost(60, 2.5),
     [{ kind: 'mul', stat: 'ratedGenerator', by: 1.2 }],
     hasGenerator,
   ),
-  up('slowburn', '特異点の安定化', lin(20), [{ kind: 'add', stat: 'burnTime', by: 10 }]),
-  up('parallel', '素早い認可', exp(50, 1.7), [{ kind: 'mul', stat: 'copyGrowth', by: 0.9 }]),
+  generationUpgrade('slowburn', '特異点の安定化', linearCost(20), [
+    { kind: 'add', stat: 'burnTime', by: 10 },
+  ]),
+  generationUpgrade('parallel', '素早い認可', exponentialCost(50, 1.7), [
+    { kind: 'mul', stat: 'copyGrowth', by: 0.9 },
+  ]),
   {
-    ...up(
+    ...generationUpgrade(
       'overdrive',
       'オーバードライブ',
-      { base: 300, growth: 'linear', genScale: GEN },
+      { base: 300, growth: 'linear', genScale: RESEARCH_COST_GENERATION_SCALE },
       [
         { kind: 'mul', stat: 'iterRate', by: 2 },
         { kind: 'mul', stat: 'iterUpkeep', by: 2 },
@@ -58,10 +82,10 @@ const UPGRADES: TechNode[] = [
   },
 ];
 
-const READ: TechNode = up(
+const READ: TechNode = generationUpgrade(
   'readcap',
   '読み取り桁の拡張',
-  exp(250, 1.4),
+  exponentialCost(250, 1.4),
   [{ kind: 'add', stat: 'readCap', by: 0.1 }],
   hasBurner,
   8,
@@ -77,7 +101,12 @@ function unlock(type: BType, base: number, req: TechNode['requires']): TechNode 
     name: DEFS[type].name,
     via: 'research',
     requires: req,
-    cost: { base, growth: 'linear', genScale: GEN, genFrom: FIRST_GEN.get(type) },
+    cost: {
+      base,
+      growth: 'linear',
+      genScale: RESEARCH_COST_GENERATION_SCALE,
+      genFrom: FIRST_GEN.get(type),
+    },
     max: 1,
     scope: 'gen',
     effects: [{ kind: 'unlock', type }],
@@ -132,7 +161,7 @@ export const V1_EARLY = patchTree(V1, { id: 'v1-early', set: [EARLY] });
 export const V1_CAP_EARLY = patchTree(V1_CAP, { id: 'v1-cap-early', set: [EARLY] });
 export const V1_CAP_COST = patchTree(V1_CAP, { id: 'v1-cap-cost', base: { costGen: 1.6 } });
 
-function klass(
+function permanentReadClassUpgrade(
   id: string,
   name: string,
   base: number,
@@ -151,32 +180,39 @@ function klass(
     effects: [{ kind: 'add', stat: 'readClass', by: 1 }],
   };
 }
-function classTree(id: string, opt: { upkeep: number }) {
-  const digits = up(
+function readClassTree(id: string, opt: { upkeep: number }) {
+  const digits = generationUpgrade(
     'digits',
     'スキャナーの解像度',
-    exp(250, 2),
+    exponentialCost(250, 2),
     [{ kind: 'add', stat: 'readDigits', by: 0.5 }],
     hasBurner,
   );
-  const tower = klass('tower', '多層スキャン', 20000, hasBurner, 40 * opt.upkeep);
-  const arrow = klass(
+  const tower = permanentReadClassUpgrade(
+    'tower',
+    '多層スキャン',
+    20000,
+    hasBurner,
+    40 * opt.upkeep,
+  );
+  const arrow = permanentReadClassUpgrade(
     'arrow',
     '超越スキャン',
     60000,
     [{ kind: 'node', id: 'tower' }],
     80 * opt.upkeep,
   );
-  if (opt.upkeep) digits.upkeep = { base: 2 * opt.upkeep, genScale: GEN };
+  if (opt.upkeep)
+    digits.upkeep = { base: 2 * opt.upkeep, genScale: RESEARCH_COST_GENERATION_SCALE };
   return patchTree(V1, {
     id,
     base: { readClass: 1, readDigits: 1 },
     set: [digits, tower, arrow],
   });
 }
-export const V2 = classTree('v2-class', { upkeep: 0 });
-export const V2_UP = classTree('v2-upkeep', { upkeep: 1 });
-export const V2_UP_HARD = classTree('v2-upkeep-x2', { upkeep: 2 });
+export const V2 = readClassTree('v2-class', { upkeep: 0 });
+export const V2_UP = readClassTree('v2-upkeep', { upkeep: 1 });
+export const V2_UP_HARD = readClassTree('v2-upkeep-x2', { upkeep: 2 });
 
 export const DEFAULT_TREE = V2_UP;
 export const TREES = [
