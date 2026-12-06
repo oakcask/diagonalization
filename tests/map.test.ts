@@ -134,9 +134,9 @@ describe('map', () => {
       for (const type of ['merge', 'bigx', 'splitter', 'iterator', 'digitcopy', 'diag'] as const)
         for (let rot = 0; rot < 6; rot++) {
           const ports = portsOf(type, 3);
-          for (const pi of [0, ports.findIndex((p) => p.io === 'out')])
-            expect(orientPort(ports[pi], pose(rot, true))).toEqual(
-              orientPort(ports[pi], pose(rot)),
+          for (const portIndex of [0, ports.findIndex((p) => p.io === 'out')])
+            expect(orientPort(ports[portIndex], pose(rot, true))).toEqual(
+              orientPort(ports[portIndex], pose(rot)),
             );
         }
     });
@@ -267,7 +267,7 @@ describe('antimatter shortage', () => {
 
   it('slows the growth of matter', () => {
     const { s, short } = setup(10);
-    short(0.5); // 毎秒 10 × 0.5 / 60 ほど燃える
+    short(0.5);
     run(s, 2);
     expect(s.matter.h).toBeGreaterThan(11.5);
     expect(s.matter.h).toBeLessThan(11.9);
@@ -281,7 +281,7 @@ describe('antimatter shortage', () => {
     const { s, short } = setup(6000);
     short(0.5);
     const events: GameEvent[] = [];
-    run(s, 60, events); // 正味で毎秒 −50 ほど
+    run(s, 60, events);
     expect(s.status).toBe('play');
     expect(s.matter.h).toBeGreaterThan(2900);
     expect(s.matter.h).toBeLessThan(3200);
@@ -519,9 +519,9 @@ describe('wiring', () => {
     put(s, 'smallx', at(1));
     put(s, 'smallx', at(0, 1), 1);
     const d = built(s);
-    expect(d.values.outs[0].map((v) => v.h)).toEqual([50, 50, 0, 0, 0, 0]);
+    expect(d.values.outputs[0].map((v) => v.h)).toEqual([50, 50, 0, 0, 0, 0]);
     remove(s, at(0, 1));
-    expect(derive(s).values.outs[0][0].h).toBe(100);
+    expect(derive(s).values.outputs[0][0].h).toBe(100);
     expect(rotateBuilding(s, s.buildings[0])).toBe(false);
   });
 

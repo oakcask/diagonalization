@@ -1,5 +1,3 @@
-// ツリーの比較は時間がかかるので EVAL_TREE=1 のときだけ動かす。
-//   EVAL_TREE=1 pnpm test evaluate --disable-console-intercept
 import { describe, it } from 'vitest';
 import { TREES } from '../src/core/trees';
 import {

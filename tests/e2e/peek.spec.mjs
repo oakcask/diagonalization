@@ -18,12 +18,12 @@ test('詰めた瓶の中を、労働者の配置ごと覗ける', async ({ page 
     g.place('bigx', 3, 0);
     g.place('smallx', 6, 0);
     g.s.pop.count = 3;
-    g.s.wellType = (g.s.wellType + 1) % 4; // 詰めたあとの世界と特異点の色を変えておく
+    g.s.wellType = (g.s.wellType + 1) % 4;
   });
   const sealed = await page.evaluate(() => window.game.s.wellType);
   const hole = () => page.evaluate(() => window.game.view.holeType);
   await page.evaluate(finish);
-  await page.waitForTimeout(1500); // 雇用が決まるまで回す
+  await page.waitForTimeout(1500);
   await page.click('[data-act="sub"]');
   await page.click('[data-act="ok"]');
   await page.waitForFunction(() => window.game.s.bottles.length === 1);
@@ -56,8 +56,8 @@ test('詰めた瓶の中を、労働者の配置ごと覗ける', async ({ page 
   await page.waitForTimeout(500);
   expect(await page.evaluate(() => window.game.s.time)).toBe(time);
 
-  await page.keyboard.press('Escape'); // 選択の解除
-  await page.keyboard.press('Escape'); // 戻る
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await expect(bar).toBeHidden();
   await expect(page.locator('#palette')).toBeVisible();
   await expect(page.locator('#tech')).toBeVisible();
@@ -81,7 +81,7 @@ test('クリア後の結果に瓶の絵が並び、押すと中を覗いて結�
   await page.click('[data-act="sub"]');
   await page.click('[data-act="ok"]');
   await page.waitForFunction(() => window.game.s.bottles.length === 1);
-  await page.waitForTimeout(7000); // 瓶詰めの演出が終わるまで
+  await page.waitForTimeout(7000);
   await page.evaluate(() => {
     const g = window.game;
     g.s.status = 'cleared';
@@ -96,7 +96,7 @@ test('クリア後の結果に瓶の絵が並び、押すと中を覗いて結�
   const bar = page.locator('#peekbar');
   await expect(bar).toContainText('瓶 #1 の中');
   await expect(page.locator('#modal')).toBeHidden();
-  await page.waitForTimeout(2500); // 空の高みから寄るまで
+  await page.waitForTimeout(2500);
   await shot(page, 'result-peek');
   await page.keyboard.press('Escape');
   await expect(bar).toBeHidden();
@@ -109,7 +109,6 @@ test('クリア後の結果に瓶の絵が並び、押すと中を覗いて結�
 });
 
 test('崩壊後の結果からも覗けて、戻ると崩壊した姿に戻る', async ({ page }) => {
-  // 崩壊演出と複数の撮影は、CI の SwiftShader では 60 秒を超えることがある
   test.setTimeout(120_000);
   await page.goto('/?seed=3&autostart=1');
   await page.waitForFunction(() => window.game?.s);
@@ -125,7 +124,7 @@ test('崩壊後の結果からも覗けて、戻ると崩壊した姿に戻る',
   await page.click('[data-act="sub"]');
   await page.click('[data-act="ok"]');
   await page.waitForFunction(() => window.game.s.bottles.length === 1);
-  await page.waitForTimeout(7000); // 瓶詰めの演出が終わるまで
+  await page.waitForTimeout(7000);
   await page.evaluate(() => {
     const g = window.game;
     g.s.status = 'collapsed';
@@ -138,10 +137,9 @@ test('崩壊後の結果からも覗けて、戻ると崩壊した姿に戻る',
       const v = window.game.view;
       return { sun: v.lights.sun.intensity, exposure: v.renderer.toneMappingExposure };
     });
-  // 結果は崩壊演出の終了前に出るので、光が落ちきった姿を記録する
   await page.waitForFunction(() => {
     const v = window.game.view;
-    return v.collapseAnim && !v.anims.includes(v.collapseAnim);
+    return v.collapseAnim && !v.animations.includes(v.collapseAnim);
   });
   const dark = await light();
   expect(dark.exposure).toBeLessThan(0.5);
@@ -155,7 +153,7 @@ test('崩壊後の結果からも覗けて、戻ると崩壊した姿に戻る',
   await page.keyboard.press('Escape');
   await expect(jar).toBeVisible();
   expect(await light()).toEqual(dark);
-  expect(await page.evaluate(() => window.game.view.vis.size)).toBe(0);
+  expect(await page.evaluate(() => window.game.view.buildingVisualsById.size)).toBe(0);
   await shot(page, 'collapse-back');
   await page.locator('#modal [data-act="peek"][data-id="final"]').click();
   await expect(page.locator('#peekbar')).toContainText('墓標');

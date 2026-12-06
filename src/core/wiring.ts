@@ -1,54 +1,53 @@
-// パイプの解決。パイプは「どの隣とつながるか」を自分で持ち、並んでいるだけではつながらない。
-// 1マスのパイプのつなぎ口は2つまで。余っている口は、向かい合う設備のポートに自動でつながる。
 import { type BuildingLike, footprint, orientPort, type PipeKind, type PortKind } from './defs';
 import { portsOf } from './graph';
 import { type Hex, type HexDir, hexAdd, hexKey, neighbor, turn } from './hex';
 
 export interface Pipe extends Hex {
   kind: PipeKind;
-  ends: HexDir[]; // つなぐと決めた向き（2つまで）
+  ends: HexDir[];
 }
 
-export interface AbsPort<B extends BuildingLike = BuildingLike> {
+export interface AbsolutePort<B extends BuildingLike = BuildingLike> {
   b: B;
-  pi: number;
+  portIndex: number;
   at: Hex;
   dir: HexDir;
   io: 'in' | 'out';
   kind: PortKind;
 }
 
-export function absPorts<B extends BuildingLike>(b: B): AbsPort<B>[] {
-  return portsOf(b.type, b.size).map((p, pi) => {
+export function absolutePorts<B extends BuildingLike>(b: B): AbsolutePort<B>[] {
+  return portsOf(b.type, b.size).map((p, portIndex) => {
     const r = orientPort(p, b);
-    return { b, pi, at: hexAdd(b, r), dir: r.dir, io: p.io, kind: p.kind };
+    return { b, portIndex, at: hexAdd(b, r), dir: r.dir, io: p.io, kind: p.kind };
   });
 }
 
-export const portFront = (p: Pick<AbsPort, 'at' | 'dir'>): Hex => neighbor(p.at, p.dir);
+export const portFront = (p: Pick<AbsolutePort, 'at' | 'dir'>): Hex => neighbor(p.at, p.dir);
 
 export function cellsOf(b: Pick<BuildingLike, 'q' | 'r' | 'size' | 'rot' | 'mirror'>): Hex[] {
   return footprint(b.size, b).map((h) => hexAdd(b, h));
 }
 
 export interface Net<B extends BuildingLike> {
-  cells: Hex[]; // 端から順に並ぶ
-  ports: AbsPort<B>[];
-  bad: boolean; // 出口どうし・入口どうしをつないでいる
+  cells: Hex[];
+  ports: AbsolutePort<B>[];
+  bad: boolean;
 }
 
 export interface Wiring<B extends BuildingLike> {
   nets: Net<B>[];
   netOf: Map<string, number>;
-  ends: Map<string, HexDir[]>; // 実際につながっている向き（自動でつないだものを含む）
+  ends: Map<string, HexDir[]>;
 }
 
 type Pipes = Record<string, Pipe>;
 
-function portTable<B extends BuildingLike>(buildings: B[]): Map<string, AbsPort<B>> {
-  const m = new Map<string, AbsPort<B>>();
+function portTable<B extends BuildingLike>(buildings: B[]): Map<string, AbsolutePort<B>> {
+  const m = new Map<string, AbsolutePort<B>>();
   for (const b of buildings)
-    for (const p of absPorts(b)) m.set(`${hexKey(portFront(p))}:${turn(p.dir, 3)}:${p.kind}`, p);
+    for (const p of absolutePorts(b))
+      m.set(`${hexKey(portFront(p))}:${turn(p.dir, 3)}:${p.kind}`, p);
   return m;
 }
 
@@ -91,8 +90,8 @@ export function resolveWiring<B extends BuildingLike>(pipes: Pipes, buildings: B
       netOf.set(hexKey(c), nets.length);
       c = linksOf(c).find((n) => !netOf.has(hexKey(n)));
     }
-    const ports: AbsPort<B>[] = [];
-    const open: { p: Pipe; d: HexDir; port: AbsPort<B>; bend: number }[] = [];
+    const ports: AbsolutePort<B>[] = [];
+    const open: { p: Pipe; d: HexDir; port: AbsolutePort<B>; bend: number }[] = [];
     for (const c of cells) {
       const own = ends.get(hexKey(c)) ?? [];
       for (const d of own) {
@@ -132,11 +131,11 @@ export function resolveWiring<B extends BuildingLike>(pipes: Pipes, buildings: B
       if (best) best.forEach(attach);
       else if (open.length) attach(open[0]);
     }
-    const outs = ports.filter((p) => p.io === 'out').length;
+    const outputs = ports.filter((p) => p.io === 'out').length;
     nets.push({
       cells: cells.map(({ q, r }) => ({ q, r })),
       ports,
-      bad: outs > 1 || ports.length - outs > 1,
+      bad: outputs > 1 || ports.length - outputs > 1,
     });
   }
   return { nets, netOf, ends };

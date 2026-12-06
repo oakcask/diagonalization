@@ -31,12 +31,12 @@ import {
 } from './defs';
 import {
   canFlip,
-  type EvalCtx,
-  type EvalResult,
+  type EvaluationContext,
   evalGraph,
-  type GEdge,
-  type GNode,
   type Graph,
+  type GraphEdge,
+  type GraphEvaluation,
+  type GraphNode,
   topoOrder,
 } from './graph';
 import {
@@ -80,8 +80,8 @@ import {
 import { hashSeed, rng } from './rng';
 import { hasCell, makeTerrain, rimOf, type Terrain } from './terrain';
 import {
-  type AbsPort,
-  absPorts,
+  type AbsolutePort,
+  absolutePorts,
   cellsOf,
   linkPipes,
   type Pipe,
@@ -89,7 +89,7 @@ import {
   resolveWiring,
 } from './wiring';
 
-export { type AbsPort, absPorts, cellsOf, type Pipe, portFront };
+export { type AbsolutePort, absolutePorts, cellsOf, type Pipe, portFront };
 
 import {
   applyUnlocks,
@@ -120,11 +120,11 @@ export interface Building extends BuildingLike {
   manualStop: boolean;
   autoStop: boolean;
   ratio: number;
-  bottleId: number | null; // 瓶だけが持つ。リアクターが使う瓶は docksOf で決まる
+  bottleId: number | null;
   count: number;
-  charge?: number; // カウント口に買った進み具合（世代の範囲を 1 として）
-  order: number; // 置いた順（自動停止と瓶の割り当てに使う）
-  buildPriority?: number; // 建設の優先度。大きいほど先、同じなら置いた順
+  charge?: number;
+  order: number;
+  buildPriority?: number;
 }
 
 export type MiniItem = BuildingLike;
@@ -143,8 +143,8 @@ export interface Bottle {
   land: Hex[];
   mini: MiniItem[];
   pipes: (Hex & { kind: PipeKind; ends: HexDir[] })[];
-  graph: Graph; // 中身（入れ子の評価用ではなく、記録として）
-  snap?: BottleSnap; // 詰めた時点の状態（覗く用）。労働者の配置も含む
+  graph: Graph;
+  snap?: BottleSnap;
 }
 
 export type BottleSnap = Omit<GameState, 'bottles' | 'history' | 'log'>;
@@ -192,39 +192,38 @@ export interface GameState {
   bottles: Bottle[];
   unlocked: BType[];
   breakthroughs: string[];
-  treeId?: string; // テクノロジーツリー（古いセーブには無い。legacy とみなす）
+  treeId?: string;
   tech?: Record<string, number>;
-  techPaid?: Record<string, number>; // テクノロジーの維持費を払い続けている時間（秒）
+  techPaid?: Record<string, number>;
   techOff?: string[];
   techStop?: string[];
-  research?: { id: string; cost: number; progress: number }[]; // 研究キュー（先頭から進む）
-  researchShare?: number; // 余剰反物質のうち研究に回す割合
+  research?: { id: string; cost: number; progress: number }[];
+  researchShare?: number;
   milestones: string[];
-  ebb: Ebb | null; // 燃やされて減った物質（減っていなければ null）
+  ebb: Ebb | null;
   status: Status;
   targetReached: boolean;
   maxValue: Big;
   genMax: Big;
-  // 具現化された物質。流れが止まっても世界に残る（流量 gate とは別）
   matter: Big;
   pendingChoice: string[] | null;
   wellType: number;
   history: { gen: number; reached: Big; time: number }[];
   log?: LogEntry[];
-  pop?: PopState; // 人口（古いセーブには無い。0 人から始まる）
+  pop?: PopState;
 }
 
 export interface Derived {
   graph: Graph;
-  nodeIds: number[]; // graph node index -> building id
-  values: EvalResult;
-  gate: Big; // 具現化装置に今届いている流量（反物質の生成は、これを入力とした対消滅炉と同じ）
-  matter: Big; // 世界に残っている物質（目標・マイルストーン・世界の段階はこれで決まる）
-  linked: boolean; // 特異点から具現化装置まで配線がつながっているか
+  nodeIds: number[];
+  values: GraphEvaluation;
+  gate: Big;
+  matter: Big;
+  linked: boolean;
   supply: number;
-  demand: number; // 稼働中の維持費
-  need: number; // 自動停止している設備も動かした場合の維持費
-  surplus: number; // need を払った残り。これがなくなると建設も研究も止まる
+  demand: number;
+  need: number;
+  surplus: number;
   breakdown: {
     base: number;
     gate: number;
@@ -232,23 +231,23 @@ export interface Derived {
     bottles: number;
     milestones: number;
   };
-  shortage: number; // 反物質の不足率（止まっている分も含めた維持費のうち、払えない割合）
+  shortage: number;
   warnProjected: boolean;
   projectedDemand: number;
   speed: number;
   badNets: Set<string>;
   netOf: Map<string, number>;
-  connected: Map<string, boolean>; // "bid:port" -> つながっているか
+  connected: Map<string, boolean>;
   genPower: Map<number, number>;
-  accelAdd: Map<number, number>; // 時間圧縮機ごとの、時間の速さへの上乗せ
+  accelAdd: Map<number, number>;
   pipeEnds: Map<string, HexDir[]>;
   routes: Map<string, Hex[]>;
-  docks: Map<number, Dock>; // リアクターの id -> ドックの瓶
-  closed: Map<string, boolean>; // ドックに挿した瓶の閉じた口 -> そこで流れが切れているか
+  docks: Map<number, Dock>;
+  closed: Map<string, boolean>;
   labor: Map<number, Labor>;
   workers: Worker[];
-  popDemand: number; // Pop 全員の消費（反物質/秒）。維持費を払った残りから差し引く
-  popTax: number; // 直近のサイクルの税収（反物質/秒）。維持費には使えず、建設と研究に回る
+  popDemand: number;
+  popTax: number;
 }
 
 export function burnTime(s: GameState): number {
@@ -331,11 +330,6 @@ export function iterRateTerms(s: GameState, speed: number): Term[] {
   return [...statTerms(s, 'iterRate'), { label: '時間の速さ', op: 'mul', value: speed }];
 }
 
-// 名前のある数の並びを目盛りにした尺度。i 番目の数で i になる。
-// 区間の中は、両端の比が COORD_RATIO 以内に収まる最も低い座標 φ_j で測る。
-// 増え方の法則が一定（φ_j で一定量ずつ進む）なら、目盛りもほぼ一定の速さで進む。
-// rank のままだと k の繰り上がりの前後で目盛りが詰まり、たとえば 10^10^10 から先のグーゴルプレックスまでがほとんど動かない。
-// 比が COORD_LOG_RATIO を超える広い区間は φ_j の対数で測り、前半を少し速く進める（反物質の立ち上がりを早めるため）。
 const COORD_RATIO = 20;
 const COORD_LOG_RATIO = 10;
 const NAMED_VALUES = NAMED.filter((n) => n.id !== 'tree3').map((n) => n.value);
@@ -395,12 +389,8 @@ function mindexInv(m: number): Big {
   return phiInv(c.j, num(c.log ? Math.exp(y) : y));
 }
 
-// 対消滅炉は前の目標から、今の目標までの道のりのこの割合の級で定格に達する
 export const GEN_RATED_SPAN = 0.35;
-// 前の目標での稼働率。前の世代の瓶が重くて動かせなくても、それより小さい物質で反物質を増やせるようにする
 export const GEN_START_UTIL = 0.3;
-// 物質が少しでも流れていれば（GEN_FLOOR_INPUT 以上）、発散プリズムと合わせた維持費のこの倍数を生む。
-// 稼働率で決めると、定格の大きい後の世代ほど得になりすぎる
 const GEN_FLOOR_RETURN = 1.5;
 export const GEN_FLOOR_INPUT = num(10);
 
@@ -449,7 +439,7 @@ export function genEfficiency(gen: number, v: Big): number {
   if (cmp(v, rated) <= 0) return 1;
   const a = log10(rated);
   const b = log10(v);
-  if (!isPlain(b)) return 0; // 差が大きすぎて比を数で表せない
+  if (!isPlain(b)) return 0;
   return 10 ** (a.h - b.h);
 }
 
@@ -561,16 +551,15 @@ export function countOf(s: GameState, type: BType): number {
 }
 
 export const BALANCE = {
-  bottleBuild: 0.7, // 瓶の建設費 = 工場（置いた瓶も含む）の建設費の合計 × これ
-  bottleUpkeep: 0.4, // 瓶の維持費 = 工場の維持費の合計 × これ
-  bottlePower: 0.5, // 瓶の生成 = 工場の生成 × これ
-  bottlePowerCap: Infinity, // 瓶の生成は維持費 × これまで
-  milestoneSupply: 1, // マイルストン1個あたりの供給
-  // 回数の買い方：time=時間で回る（現状） buy=反物質で買うだけ mixed=時間＋買い足し
+  bottleBuild: 0.7,
+  bottleUpkeep: 0.4,
+  bottlePower: 0.5,
+  bottlePowerCap: Infinity,
+  milestoneSupply: 1,
   countMode: 'time' as 'time' | 'buy' | 'mixed',
-  countShare: 0.5, // 余剰反物質のうち回数に回す割合
-  countPrice: 2, // 時間で回る再帰的リアクターの1回の値段（世代ごとに ×1.6）
-  rangePrice: 3500, // カウント口の出力を、世代の範囲（前の目標→今の目標）の分だけ進める値段（世代ごとに ×1.6）
+  countShare: 0.5,
+  countPrice: 2,
+  rangePrice: 3500,
 };
 
 export function costOf(
@@ -608,11 +597,11 @@ export function buildTerms(s: GameState, type: BType, bottleId: number | null): 
 
 export interface Dock {
   bottle: Building;
-  live: boolean; // 挿して使っている（false なら、どちらかが建設中か、瓶が止めてある）
+  live: boolean;
 }
 
 export function bottleAtDock(s: GameState, b: Building): Building | null {
-  const p = absPorts(b).find((x) => x.kind === 'b');
+  const p = absolutePorts(b).find((x) => x.kind === 'b');
   if (!p) return null;
   const front = hexKey(portFront(p));
   return (
@@ -635,14 +624,14 @@ export function docksOf(s: GameState): Map<number, Dock> {
 
 export interface DockSpot {
   reactor: Building;
-  port: AbsPort<Building>;
+  port: AbsolutePort<Building>;
   cell: Hex;
   state: 'open' | 'hit' | 'blocked';
   bottle: Building | null;
 }
 
 function dockSpot(s: GameState, docks: Map<number, Dock>, reactor: Building): DockSpot | null {
-  const port = absPorts(reactor).find((p) => p.kind === 'b');
+  const port = absolutePorts(reactor).find((p) => p.kind === 'b');
   if (!port) return null;
   const cell = portFront(port);
   const bottle = docks.get(reactor.id)?.bottle ?? null;
@@ -700,7 +689,7 @@ export function placedCut(s: GameState, { reactor, bottle }: DockSpot): boolean 
   const pipes = { ...s.pipes };
   for (const b of [reactor, bottle]) for (const h of cellsOf(b)) delete pipes[hexKey(h)];
   const { closed } = buildTopology({ ...s, buildings, pipes });
-  return absPorts(bottle).some((p) => closed.get(`${bottle.id}:${p.pi}`));
+  return absolutePorts(bottle).some((p) => closed.get(`${bottle.id}:${p.portIndex}`));
 }
 
 export function emptyDock(s: GameState, b: Building): DockSpot | null {
@@ -743,19 +732,17 @@ export function iterRateOf(s: GameState, d: Derived, id: number): number {
   return evalTerms(iterRateTerms(s, d.speed)) * laborFactor('iterator', d.labor.get(id));
 }
 
-export function isTurning(nd: GNode): boolean {
-  return nd.type === 'iterator' && nd.active && nd.bottleId != null && !nd.rotWired;
+export function isTurning(node: GraphNode): boolean {
+  return node.type === 'iterator' && node.active && node.bottleId != null && !node.hasCountInput;
 }
 
-// 時間で回るリアクターの回転が、具現化装置の流量を伸ばすか（読み取りの上限などで効かないこともある）。
-// 小さな伸びが丸めで消えないよう、長く回してみる
 export function turningGrows(s: GameState, d: Derived): boolean {
   if (!d.graph.nodes.some(isTurning)) return false;
   const turns = iterRate(s) * 3600;
-  const nodes = d.graph.nodes.map((nd) =>
-    isTurning(nd) ? { ...nd, count: nd.count + turns } : nd,
+  const nodes = d.graph.nodes.map((node) =>
+    isTurning(node) ? { ...node, count: node.count + turns } : node,
   );
-  const gate = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evalCtx(s)).gate;
+  const gate = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evaluationContext(s)).gate;
   return cmp(gate, d.gate) > 0;
 }
 
@@ -766,12 +753,11 @@ function growthCoord(j: number, x: Big): number | null {
 }
 
 export interface GrowthPart {
-  id: number; // 特異点か、時間で回る再帰的リアクター
-  d: number; // 測れないほど小さければ 0
-  tiny?: true; // 今の座標の値に比べて小さすぎ、浮動小数の差では測れない
+  id: number;
+  d: number;
+  tiny?: true;
 }
 
-// 座標の値 y0 に対して、これより小さい伸びは丸め誤差に埋もれる
 const GROWTH_RESOLUTION = 1e-12;
 
 export function growthParts(
@@ -783,16 +769,16 @@ export function growthParts(
   const well = s.buildings.find((b) => b.type === 'well');
   const y0 = growthCoord(j, d.gate);
   if (!gate || !well || !d.linked || y0 === null) return null;
-  const ctx = evalCtx(s);
+  const context = evaluationContext(s);
   const up = upstreamOf(d, gate.id);
   const after = (moved: (id: number) => boolean): number | null => {
-    const nodes = d.graph.nodes.map((nd, i) =>
-      isTurning(nd) && moved(d.nodeIds[i])
-        ? { ...nd, count: nd.count + iterRateOf(s, d, d.nodeIds[i]) }
-        : nd,
+    const nodes = d.graph.nodes.map((node, i) =>
+      isTurning(node) && moved(d.nodeIds[i])
+        ? { ...node, count: node.count + iterRateOf(s, d, d.nodeIds[i]) }
+        : node,
     );
     const x = num(s.wellCount + (moved(well.id) ? wellRate(s) : 0));
-    const y = growthCoord(j, evalGraph({ ...d.graph, nodes }, x, ctx).gate);
+    const y = growthCoord(j, evalGraph({ ...d.graph, nodes }, x, context).gate);
     return y === null ? null : y - y0;
   };
   const tiny = (g: number) => Math.abs(g) <= Math.abs(y0) * GROWTH_RESOLUTION;
@@ -800,9 +786,9 @@ export function growthParts(
   if (all === null) return null;
   const total = tiny(all) ? 0 : all;
   const parts: GrowthPart[] = [];
-  d.graph.nodes.forEach((nd, i) => {
+  d.graph.nodes.forEach((node, i) => {
     const id = d.nodeIds[i];
-    if (!up.has(i) || (id !== well.id && !isTurning(nd))) return;
+    if (!up.has(i) || (id !== well.id && !isTurning(node))) return;
     const g = after((x) => x === id);
     if (g !== null) parts.push(tiny(g) ? { id, d: 0, tiny: true } : { id, d: g });
   });
@@ -814,8 +800,8 @@ export function stalledUpstream(s: GameState, d: Derived, id: number): Building[
   return s.buildings.filter((b) => {
     const i = d.nodeIds.indexOf(b.id);
     if (b.id === id || DEFS[b.type].fixed || !seen.has(i)) return false;
-    const nd = d.graph.nodes[i];
-    return !nd.active || ((b.type === 'iterator' || b.type === 'diag') && nd.bottleId == null);
+    const node = d.graph.nodes[i];
+    return !node.active || ((b.type === 'iterator' || b.type === 'diag') && node.bottleId == null);
   });
 }
 
@@ -836,7 +822,7 @@ export function canPlace(
   for (const h of cellsOf({ ...at, size, ...pose })) {
     if (!hasCell(s.terrain, h)) return 'マップの外です';
     const o = occ.get(hexKey(h));
-    if (o && !o.p) return 'ふさがっています'; // パイプの上は置き換えられる
+    if (o && !o.p) return 'ふさがっています';
   }
   return null;
 }
@@ -985,8 +971,8 @@ export interface Topology {
   badNets: Set<string>;
   netOf: Map<string, number>;
   connected: Map<string, boolean>;
-  pipeEnds: Map<string, HexDir[]>; // パイプが実際につながっている向き
-  routes: Map<string, Hex[]>; // "to:toPort" -> 通るパイプのマス（出口から入口の順）
+  pipeEnds: Map<string, HexDir[]>;
+  routes: Map<string, Hex[]>;
   docks: Map<number, Dock>;
   closed: Map<string, boolean>;
   labor: Map<number, Labor>;
@@ -996,8 +982,6 @@ export interface Topology {
 type Connections = Omit<Topology, 'graph' | 'labor' | 'workers'> &
   Pick<Graph, 'edges' | 'order' | 'cyclic'>;
 
-// 配線だけを再利用する。状態は直接編集されることもあるため、参照だけでなく値も比較する。
-// グラフのノード（稼働状態・反復回数・労働者の倍率など）は毎回作り直す。
 const connectionCache = new WeakMap<
   GameState,
   {
@@ -1069,21 +1053,22 @@ function resolveConnections(s: GameState): Connections {
   live.forEach((b, i) => {
     idx.set(b.id, i);
   });
-  const portIn = new Map<string, AbsPort<Building>>();
+  const portIn = new Map<string, AbsolutePort<Building>>();
   for (const b of live)
-    for (const p of absPorts(b))
+    for (const p of absolutePorts(b))
       if (p.io === 'in') portIn.set(`${hexKey(p.at)}:${p.dir}:${p.kind}`, p);
   const wiring = resolveWiring(s.pipes, live);
-  const edges: GEdge[] = [];
+  const edges: GraphEdge[] = [];
   const connected = new Map<string, boolean>();
   const routes = new Map<string, Hex[]>();
   const docks = docksOf(s);
   const docked = liveBottles(docks);
   const closed = new Map<string, boolean>();
   for (const b of live)
-    if (docked.has(b.id)) for (const p of absPorts(b)) closed.set(`${b.id}:${p.pi}`, false);
-  const connect = (a: AbsPort<Building>, c: AbsPort<Building>, route: Hex[]) => {
-    const ends = [a, c].map((p) => `${p.b.id}:${p.pi}`);
+    if (docked.has(b.id))
+      for (const p of absolutePorts(b)) closed.set(`${b.id}:${p.portIndex}`, false);
+  const connect = (a: AbsolutePort<Building>, c: AbsolutePort<Building>, route: Hex[]) => {
+    const ends = [a, c].map((p) => `${p.b.id}:${p.portIndex}`);
     if (ends.some((k) => closed.has(k))) {
       for (const k of ends)
         if (closed.has(k)) closed.set(k, true);
@@ -1091,13 +1076,13 @@ function resolveConnections(s: GameState): Connections {
       return;
     }
     const to = idx.get(c.b.id) as number;
-    edges.push({ from: idx.get(a.b.id) as number, fromPort: a.pi, to, toPort: c.pi });
-    routes.set(`${to}:${c.pi}`, route);
-    connected.set(`${a.b.id}:${a.pi}`, true);
-    connected.set(`${c.b.id}:${c.pi}`, true);
+    edges.push({ from: idx.get(a.b.id) as number, fromPort: a.portIndex, to, toPort: c.portIndex });
+    routes.set(`${to}:${c.portIndex}`, route);
+    connected.set(`${a.b.id}:${a.portIndex}`, true);
+    connected.set(`${c.b.id}:${c.portIndex}`, true);
   };
   for (const b of live)
-    for (const p of absPorts(b)) {
+    for (const p of absolutePorts(b)) {
       if (p.io !== 'out') continue;
       const op = portIn.get(`${hexKey(portFront(p))}:${turn(p.dir, 3)}:${p.kind}`);
       if (op) connect(p, op, []);
@@ -1114,11 +1099,12 @@ function resolveConnections(s: GameState): Connections {
       const first = hexKey(portFront(out)) === hexKey(net.cells[0]);
       connect(out, into, first ? net.cells : [...net.cells].reverse());
     } else if (net.ports.length < 2)
-      for (const p of net.ports) if (!docked.has(p.b.id)) connected.set(`${p.b.id}:${p.pi}`, true);
+      for (const p of net.ports)
+        if (!docked.has(p.b.id)) connected.set(`${p.b.id}:${p.portIndex}`, true);
   }
   const netOf = wiring.netOf;
   const seen = new Set<string>();
-  const dedup: GEdge[] = [];
+  const dedup: GraphEdge[] = [];
   for (const e of edges) {
     const k = `${e.to}:${e.toPort}`;
     const k2 = `o${e.from}:${e.fromPort}`;
@@ -1130,7 +1116,7 @@ function resolveConnections(s: GameState): Connections {
   for (const [id, k] of docks)
     if (k.live) {
       const b = live.find((x) => x.id === id) as Building;
-      connected.set(`${id}:${absPorts(b).find((p) => p.kind === 'b')?.pi}`, true);
+      connected.set(`${id}:${absolutePorts(b).find((p) => p.kind === 'b')?.portIndex}`, true);
     }
   const { order, cyclic } = topoOrder(live.length, dedup);
   return {
@@ -1159,41 +1145,41 @@ export function buildTopology(s: GameState): Topology {
   };
   const workers = workersOf(s, docked);
   const labor = laborOf(s, docked, workers);
-  const nodes: GNode[] = live.map((b) => {
-    const nd: GNode = {
+  const nodes: GraphNode[] = live.map((b) => {
+    const node: GraphNode = {
       type: b.type,
       active: b.built && !b.manualStop && !b.autoStop && !docked.has(b.id),
       ratio: b.ratio,
       bottleId: bottleOf(b),
       count: b.count,
       size: b.size,
-      rotWired: false,
+      hasCountInput: false,
     };
     const boost =
       b.type === 'bigx' || b.type === 'smallx' ? laborFactor(b.type, labor.get(b.id)) : 1;
-    if (boost !== 1) nd.boost = boost;
-    return nd;
+    if (boost !== 1) node.boost = boost;
+    return node;
   });
   for (const e of edges) {
-    const nd = nodes[e.to];
-    if ((nd.type === 'iterator' || nd.type === 'diag') && e.toPort === 2) nd.rotWired = true;
+    const node = nodes[e.to];
+    if ((node.type === 'iterator' || node.type === 'diag') && e.toPort === 2)
+      node.hasCountInput = true;
   }
   if (BALANCE.countMode !== 'time') {
     const [lo, hi] = genRange(s.gen);
     const a = mindex(lo);
     const b = mindex(hi);
-    nodes.forEach((nd, i) => {
-      if (nd.rotWired) nd.cap = a + (b - a) * (live[i].charge ?? 0);
+    nodes.forEach((node, i) => {
+      if (node.hasCountInput) node.cap = a + (b - a) * (live[i].charge ?? 0);
     });
   }
   const readCap = stat(s, 'readCap');
-  // 世代の範囲の 100% に達したら上限は無くなる（ちょうど目標の手前で止まらないように）
   if (readCap < 1 - 1e-9) {
     const [lo, hi] = genRange(s.gen);
     const a = mindex(lo);
     const b = mindex(hi);
-    for (const nd of nodes)
-      if (nd.rotWired) nd.cap = Math.min(nd.cap ?? Infinity, a + (b - a) * readCap);
+    for (const node of nodes)
+      if (node.hasCountInput) node.cap = Math.min(node.cap ?? Infinity, a + (b - a) * readCap);
   }
   return { ...connections, labor, workers, graph: { nodes, edges, order, cyclic } };
 }
@@ -1204,12 +1190,13 @@ export function pipeFlow(s: GameState, d: Derived, cell: Hex): { flow: Big | nul
   let flow: Big | null = null;
   let cut = false;
   for (const b of s.buildings)
-    for (const p of absPorts(b)) {
+    for (const p of absolutePorts(b)) {
       const front = hexKey(portFront(p));
       if (p.kind !== kind || d.netOf.get(front) !== net) continue;
       if (!d.pipeEnds.get(front)?.includes(turn(p.dir, 3))) continue;
-      if (d.closed.has(`${b.id}:${p.pi}`)) cut = true;
-      else if (p.io === 'out') flow = d.values.outs[d.nodeIds.indexOf(b.id)]?.[p.pi] ?? null;
+      if (d.closed.has(`${b.id}:${p.portIndex}`)) cut = true;
+      else if (p.io === 'out')
+        flow = d.values.outputs[d.nodeIds.indexOf(b.id)]?.[p.portIndex] ?? null;
     }
   return { flow, cut };
 }
@@ -1324,14 +1311,14 @@ function wellLinked(g: Graph): boolean {
   return false;
 }
 
-function evalCtx(s: GameState): EvalCtx {
+function evaluationContext(s: GameState): EvaluationContext {
   return { laws: lawMap(s), xfactor: xfactor(s), progress: mindex, readLimit: readLimit(s) };
 }
 
 export function derive(s: GameState): Derived {
   const topo = buildTopology(s);
-  const ctx = evalCtx(s);
-  const values = evalGraph(topo.graph, num(s.wellCount), ctx);
+  const context = evaluationContext(s);
+  const values = evalGraph(topo.graph, num(s.wellCount), context);
   const gate = values.gate;
   const matter = s.ebb ? ebbMatter(ebbGrow(s.ebb, s.ebb.peak, gate)) : max(s.matter, gate);
   const linked = wellLinked(topo.graph);
@@ -1342,21 +1329,21 @@ export function derive(s: GameState): Derived {
   const genPower = new Map<number, number>();
   const docked = liveBottles(topo.docks);
   const labor = topo.labor;
-  topo.graph.nodes.forEach((nd, i) => {
+  topo.graph.nodes.forEach((node, i) => {
     const b = requireValue(byId.get(topo.nodeIds[i]));
     const l = labor.get(b.id);
-    if (nd.type === 'generator' && b.built && !b.manualStop) {
-      const u = genUtilization(s.gen, values.ins[i][0]);
+    if (node.type === 'generator' && b.built && !b.manualStop) {
+      const u = genUtilization(s.gen, values.inputs[i][0]);
       const p = Math.max(0, evalTerms(generatorTerms(s, u)) + laborPower(s, 'generator', l, u));
       genPower.set(b.id, p);
       genP += p;
     }
     if (
-      nd.type === 'bottle' &&
+      node.type === 'bottle' &&
       b.built &&
       !b.manualStop &&
       !docked.has(b.id) &&
-      cmp(values.ins[i][0], ZERO) > 0
+      cmp(values.inputs[i][0], ZERO) > 0
     ) {
       const bt = s.bottles.find((x) => x.id === b.bottleId);
       if (bt) {
@@ -1365,8 +1352,8 @@ export function derive(s: GameState): Derived {
         bottleP += p;
       }
     }
-    if (nd.type === 'accel' && nd.active) {
-      const r = values.ins[i][0];
+    if (node.type === 'accel' && node.active) {
+      const r = values.inputs[i][0];
       const add = isPlain(r) ? Math.log10(1 + Math.max(0, r.h)) : 1e9;
       accelAdd.set(b.id, add * laborFactor('accel', l));
     }
@@ -1453,21 +1440,19 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   s.genTime += dt;
   if (d.linked) s.wellCount += wellRate(s) * dt;
   if (BALANCE.countMode !== 'buy')
-    d.graph.nodes.forEach((nd, i) => {
-      if (isTurning(nd)) {
+    d.graph.nodes.forEach((node, i) => {
+      if (isTurning(node)) {
         const b = requireValue(s.buildings.find((x) => x.id === d.nodeIds[i]));
         b.count += iterRateOf(s, d, b.id) * dt;
       }
     });
-  // 流量が世界にある量より小さくても、時間で伸びた分は物質に加わる。
-  // 配線や停止の切り替えで跳ねた分を数えないよう、回路を固定したまま測る
   if (d.linked && cmp(d.gate, s.ebb?.peak ?? s.matter) < 0) {
     const counts = new Map(s.buildings.map((b) => [b.id, b.count]));
-    const nodes = d.graph.nodes.map((nd, i) => ({
-      ...nd,
-      count: counts.get(d.nodeIds[i]) ?? nd.count,
+    const nodes = d.graph.nodes.map((node, i) => ({
+      ...node,
+      count: counts.get(d.nodeIds[i]) ?? node.count,
     }));
-    const grown = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evalCtx(s)).gate;
+    const grown = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evaluationContext(s)).gate;
     if (!s.ebb) s.matter = accrue(s.matter, d.gate, grown);
     else s.ebb = ebbGrow(s.ebb, d.gate, cmp(grown, s.ebb.peak) > 0 ? s.ebb.peak : grown);
   }
@@ -1512,9 +1497,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     s.techPaid ??= {};
     s.techPaid[n.id] = (s.techPaid[n.id] ?? 0) + dt;
   }
-  // 自動停止で浮いた分は余剰ではない。不足している間は建設も研究も進まない
   let budget = Math.max(0, d.supply - demand - stoppedUpkeep(s, d.docks)) * dt;
-  // Pop の消費と食糧プール。足りなければ先に飢えるのは Pop で、設備は止まらない
   const ps = popStep(s, budget, dt, d.linked, liveBottles(d.docks));
   budget = ps.budget;
   if (ps.born)
@@ -1532,12 +1515,10 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   const buying = BALANCE.countMode !== 'time';
   let spend = buying ? budget * BALANCE.countShare : 0;
   budget -= spend;
-  // 研究：割り当て分を先に使う。建設がなければ、余りも後で研究に回す
   let forResearch = s.research?.length ? budget * (s.researchShare ?? 0.5) : 0;
   budget -= forResearch;
   forResearch = advanceResearch(s, forResearch, events);
   budget += forResearch;
-  // 建設：余剰反物質と返却分を、キューの順に流し込む
   for (const item of buildQueue(s)) {
     const need = item.cost - item.progress;
     const fromRefund = Math.min(need, s.refundPool);
@@ -1556,26 +1537,26 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   }
   if (budget > 0) budget = advanceResearch(s, budget, events);
   if (buying) {
-    // 回数を買う：瓶を使う設備（時間で回るリアクターと、カウント口をつないだもの）に等分する
     spend += budget;
     const users = d.graph.nodes
-      .map((nd, i) => [nd, i] as const)
+      .map((node, i) => [node, i] as const)
       .filter(
-        ([nd]) => nd.active && nd.bottleId != null && (nd.rotWired || nd.type === 'iterator'),
+        ([node]) =>
+          node.active && node.bottleId != null && (node.hasCountInput || node.type === 'iterator'),
       );
-    for (const [nd, i] of users) {
+    for (const [node, i] of users) {
       const b = requireValue(s.buildings.find((x) => x.id === d.nodeIds[i]));
       const share = spend / users.length;
       const k = 1.6 ** (s.gen - 1);
-      if (nd.rotWired) b.charge = (b.charge ?? 0) + share / (BALANCE.rangePrice * k);
+      if (node.hasCountInput) b.charge = (b.charge ?? 0) + share / (BALANCE.rangePrice * k);
       else b.count += (share / (BALANCE.countPrice * k)) * d.speed;
     }
   }
   const closedBefore = d.closed;
   d = derive(s);
   const cut = s.buildings.find((b) =>
-    absPorts(b).some(
-      (p) => d.closed.get(`${b.id}:${p.pi}`) && !closedBefore.has(`${b.id}:${p.pi}`),
+    absolutePorts(b).some(
+      (p) => d.closed.get(`${b.id}:${p.portIndex}`) && !closedBefore.has(`${b.id}:${p.portIndex}`),
     ),
   );
   if (cut)
@@ -1630,8 +1611,8 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
   const t = buildTopology(s);
   const graph = t.graph;
   graph.nodes = graph.nodes.map((n) => ({ ...n, cap: undefined }));
-  const ctx = { laws: lawMap(s), xfactor: xfactor(s), progress: mindex };
-  const law = measureLaw((x) => evalGraph(graph, x, ctx).gate);
+  const context = { laws: lawMap(s), xfactor: xfactor(s), progress: mindex };
+  const law = measureLaw((x) => evalGraph(graph, x, context).gate);
   let build = 0;
   let upkeep = 0;
   for (const b of s.buildings) {

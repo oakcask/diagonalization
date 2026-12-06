@@ -4,7 +4,7 @@ import { esc } from './html';
 
 const KEY = 'diagonalization-guide';
 
-function load(): boolean {
+function loadGuidePreferenceOrDefault(): boolean {
   try {
     return localStorage.getItem(KEY) !== 'off';
   } catch {
@@ -12,7 +12,7 @@ function load(): boolean {
   }
 }
 
-let on = load();
+let on = loadGuidePreferenceOrDefault();
 
 export function guideOn(): boolean {
   return on;
@@ -23,7 +23,7 @@ export function setGuide(v: boolean) {
   try {
     localStorage.setItem(KEY, v ? 'on' : 'off');
   } catch {
-    /* 保存できなくても今回は効く */
+    return;
   }
 }
 
@@ -33,7 +33,7 @@ export function guideNote(text: string): string {
 
 export interface GuideStep {
   title: string;
-  body: string; // HTML
+  body: string;
   warn?: boolean;
 }
 

@@ -33,13 +33,13 @@ it('Pop が生まれて設備で働く既定ツリーでグラハム数まで到
           ? STD_PLANS[0]
           : g === 2
             ? [
-                { t: 'dev', type: 'iterator', bottle: 1 },
-                { t: 'dev', type: 'iterator', bottle: 1 },
+                { t: 'building', type: 'iterator', bottle: 1 },
+                { t: 'building', type: 'iterator', bottle: 1 },
               ]
             : g === 7
               ? STD_PLANS[6]
               : [
-                  { t: 'dev', type: 'iterator', bottle: g - 1 },
+                  { t: 'building', type: 'iterator', bottle: g - 1 },
                   { t: 'gen' },
                   { t: 'diagblk', type: g === 6 ? 'diag' : 'iterator', bottle: g - 1 },
                 ];
@@ -55,10 +55,10 @@ it('Pop が生まれて設備で働く既定ツリーでグラハム数まで到
       const result = runGen(s, {
         chain,
         buy: { list, share: g === 2 ? 0.3 : 0.8 },
-        pay: 0,
-        clear: false,
-        first: false,
-        sub: 0,
+        maxPowerPaybackSeconds: 0,
+        removePowerBeforeMainBottle: false,
+        prioritizePowerConstruction: false,
+        initialRebottleCount: 0,
       });
       expect(result.ok, `第${g}世代: ${result.why}`).toBe(true);
       expect(populations.get(g)?.count).toBeGreaterThan(0);

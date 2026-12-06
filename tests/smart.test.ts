@@ -1,6 +1,3 @@
-// 賢い bot の探索。時間がかかるので EVAL_SMART=1 のときだけ動かす。
-//   EVAL_SMART=1 pnpm test smart --disable-console-intercept
-// EVAL_SAVE=dir で世代ごとのビームを保存し、EVAL_FROM=file でそこから続ける
 import { readFileSync, writeFileSync } from 'node:fs';
 import { it } from 'vitest';
 import { TREES } from '../src/core/trees';
@@ -33,8 +30,6 @@ it.skipIf(!process.env.EVAL_SMART)(
   4 * 3600 * 1000,
 );
 
-// 見つけた計画を、地形のシードを変えてなぞる。
-//   EVAL_TERRAIN=path/g7.json EVAL_SEEDS=1-10 pnpm test smart --disable-console-intercept
 it.skipIf(!process.env.EVAL_TERRAIN)(
   'terrain spread',
   () => {

@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { makeWeb, voidCenters, type WebShape } from '../src/render/web';
 
-const SHAPE: WebShape = { n: 1500, radius: 80, half: 16, cell: 28 };
+const SHAPE: WebShape = { galaxyCount: 1500, radius: 80, halfThickness: 16, voidSpacing: 28 };
 
 function lcg(seed: number) {
   let s = seed;
@@ -33,18 +33,18 @@ describe('宇宙の網目', () => {
     let before = 0;
     let after = 0;
     let n = 0;
-    for (let i = 0; i < SHAPE.n; i++) {
+    for (let i = 0; i < SHAPE.galaxyCount; i++) {
       if (web.field[i]) continue;
       before += offEdge(at(web.from, i), centers);
       after += offEdge(at(web.to, i), centers);
       n++;
     }
-    expect(n).toBeGreaterThan(SHAPE.n * 0.8);
+    expect(n).toBeGreaterThan(SHAPE.galaxyCount * 0.8);
     expect(after).toBeLessThan(before * 0.5);
   });
 
   it('値が壊れず、遠くへ飛ばない', () => {
-    for (let i = 0; i < SHAPE.n; i++)
-      expect(at(web.to, i).distanceTo(at(web.from, i))).toBeLessThan(SHAPE.cell * 2);
+    for (let i = 0; i < SHAPE.galaxyCount; i++)
+      expect(at(web.to, i).distanceTo(at(web.from, i))).toBeLessThan(SHAPE.voidSpacing * 2);
   });
 });

@@ -1,19 +1,17 @@
-// 宇宙の網目：空洞（ボイド）どうしの境の稜に銀河が集まり、フィラメントになる。
-// 一様に散らばった銀河を、空洞の中心のボロノイ分割の稜へ寄せて作る
 import * as THREE from 'three';
 
 export interface Web {
   from: Float32Array;
   to: Float32Array;
-  node: Float32Array; // 網の結び目への近さ（0〜1）
-  field: Float32Array; // フィラメントに集まらない銀河は 1
+  node: Float32Array;
+  field: Float32Array;
 }
 
 export interface WebShape {
-  n: number; // 銀河の数
+  galaxyCount: number;
   radius: number;
-  half: number; // 厚みの半分
-  cell: number; // 空洞の間隔
+  halfThickness: number;
+  voidSpacing: number;
 }
 
 const FIELD_GALAXY_FRACTION = 0.06;
@@ -23,21 +21,20 @@ const FILAMENT_BEND_RATIO = 0.045;
 
 type Near = [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 
-export function voidCenters(s: WebShape, rnd: () => number): THREE.Vector3[] {
-  const r0 = s.cell * 0.62;
+export function voidCenters(s: WebShape, random: () => number): THREE.Vector3[] {
+  const r0 = s.voidSpacing * 0.62;
   const out = [
     [1, 1, 1],
     [1, -1, -1],
     [-1, 1, -1],
     [-1, -1, 1],
   ].map(([x, y, z]) => new THREE.Vector3(x, y, z).setLength(r0));
-  // 端の銀河にも外側の空洞があるように、ひとまわり広く置く
-  const R = s.radius + s.cell;
-  const H = s.half + s.cell;
+  const R = s.radius + s.voidSpacing;
+  const H = s.halfThickness + s.voidSpacing;
   for (let miss = 0; miss < 400; ) {
-    const v = new THREE.Vector3(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1);
+    const v = new THREE.Vector3(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1);
     v.multiply(new THREE.Vector3(R, H, R));
-    if (v.length() < r0 * 1.15 || out.some((c) => c.distanceTo(v) < s.cell * 0.75)) miss++;
+    if (v.length() < r0 * 1.15 || out.some((c) => c.distanceTo(v) < s.voidSpacing * 0.75)) miss++;
     else {
       out.push(v);
       miss = 0;
@@ -63,8 +60,10 @@ function nearest(p: THREE.Vector3, centers: THREE.Vector3[]): Near {
   return best;
 }
 
-// 近くの空洞だけを調べられるように、縦の柱に分けて引く。空洞はすきまなく並ぶので、近い4つは必ず候補に入る
-function nearby(centers: THREE.Vector3[], cell: number): (p: THREE.Vector3) => THREE.Vector3[] {
+function indexVoidCentersByColumn(
+  centers: THREE.Vector3[],
+  cell: number,
+): (p: THREE.Vector3) => THREE.Vector3[] {
   const columns = new Map<string, THREE.Vector3[]>();
   return (p) => {
     const i = Math.round(p.x / cell);
@@ -87,21 +86,25 @@ function bend(p: THREE.Vector3, cell: number) {
   p.set(p.x + w(p.z, p.y), p.y + w(p.x, p.z), p.z + w(p.y, p.x));
 }
 
-// a と b から等距離の面を n・x = h で表したときの、p から面までの n 方向のずれ
-function gap(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, n: THREE.Vector3): number {
+function bisectorPlaneOffset(
+  p: THREE.Vector3,
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+  n: THREE.Vector3,
+): number {
   return (b.lengthSq() - a.lengthSq()) / 2 - n.dot(p);
 }
 
-export function makeWeb(s: WebShape, rnd: () => number): Web {
-  const centers = voidCenters(s, rnd);
+export function makeWeb(s: WebShape, random: () => number): Web {
+  const centers = voidCenters(s, random);
   const galaxiesPerFilament = new Map<string, number>();
   const web: Web = {
-    from: new Float32Array(s.n * 3),
-    to: new Float32Array(s.n * 3),
-    node: new Float32Array(s.n),
-    field: new Float32Array(s.n),
+    from: new Float32Array(s.galaxyCount * 3),
+    to: new Float32Array(s.galaxyCount * 3),
+    node: new Float32Array(s.galaxyCount),
+    field: new Float32Array(s.galaxyCount),
   };
-  const gauss = () => rnd() + rnd() + rnd() - 1.5;
+  const gaussianOffset = () => random() + random() + random() - 1.5;
   const p = new THREE.Vector3();
   const x = new THREE.Vector3();
   const a = new THREE.Vector3();
@@ -109,15 +112,15 @@ export function makeWeb(s: WebShape, rnd: () => number): Web {
   const c = new THREE.Vector3();
   const d = new THREE.Vector3();
 
-  const around = nearby(centers, s.cell);
+  const around = indexVoidCentersByColumn(centers, s.voidSpacing);
 
   const toEdge = (): Near | null => {
     let v = nearest(x, around(x));
     for (let k = 0; k < 5; k++) {
       a.subVectors(v[1], v[0]);
       b.subVectors(v[2], v[0]);
-      const ga = gap(x, v[0], v[1], a);
-      const gb = gap(x, v[0], v[2], b);
+      const ga = bisectorPlaneOffset(x, v[0], v[1], a);
+      const gb = bisectorPlaneOffset(x, v[0], v[2], b);
       const aa = a.lengthSq();
       const bb = b.lengthSq();
       const ab = a.dot(b);
@@ -131,12 +134,12 @@ export function makeWeb(s: WebShape, rnd: () => number): Web {
     return null;
   };
 
-  for (let i = 0; i < s.n; ) {
-    const r = Math.sqrt(rnd()) * s.radius;
-    const t = rnd() * Math.PI * 2;
-    p.set(Math.cos(t) * r, (rnd() * 2 - 1) * s.half, Math.sin(t) * r);
+  for (let i = 0; i < s.galaxyCount; ) {
+    const r = Math.sqrt(random()) * s.radius;
+    const t = random() * Math.PI * 2;
+    p.set(Math.cos(t) * r, (random() * 2 - 1) * s.halfThickness, Math.sin(t) * r);
     x.copy(p);
-    const field = i > 0 && rnd() < FIELD_GALAXY_FRACTION;
+    const field = i > 0 && random() < FIELD_GALAXY_FRACTION;
     let node = 0;
     if (i === 0) {
       p.set(0, 0, 0);
@@ -144,32 +147,32 @@ export function makeWeb(s: WebShape, rnd: () => number): Web {
       node = 1;
     } else if (!field) {
       const v = toEdge();
-      if (!v || x.distanceTo(p) > s.cell) continue;
+      if (!v || x.distanceTo(p) > s.voidSpacing) continue;
       const key = [v[0], v[1], v[2]]
         .map((e) => centers.indexOf(e))
         .sort((m, n) => m - n)
         .join();
       let keep = galaxiesPerFilament.get(key);
       if (keep === undefined) {
-        keep = 0.12 + 0.88 * rnd();
+        keep = 0.12 + 0.88 * random();
         galaxiesPerFilament.set(key, keep);
       }
-      if (rnd() > keep) continue;
+      if (random() > keep) continue;
       a.subVectors(v[1], v[0]);
       b.subVectors(v[2], v[0]);
       c.subVectors(v[3], v[0]);
       d.crossVectors(a, b).normalize();
-      const along = gap(x, v[0], v[3], c) / (c.dot(d) || 1e-9);
-      if (Math.abs(along) < s.cell * 0.5) {
-        const pull = rnd() ** 3 * 0.95;
+      const along = bisectorPlaneOffset(x, v[0], v[3], c) / (c.dot(d) || 1e-9);
+      if (Math.abs(along) < s.voidSpacing * 0.5) {
+        const pull = random() ** 3 * 0.95;
         x.addScaledVector(d, along * pull);
-        node = Math.max(0, 1 - (Math.abs(along) * (1 - pull)) / (s.cell * 0.12));
+        node = Math.max(0, 1 - (Math.abs(along) * (1 - pull)) / (s.voidSpacing * 0.12));
       }
-      bend(x, s.cell);
-      const thick = s.cell * FILAMENT_THICKNESS_RATIO * (1 + node * 0.8);
-      x.x += gauss() * thick;
-      x.y += gauss() * thick;
-      x.z += gauss() * thick;
+      bend(x, s.voidSpacing);
+      const thick = s.voidSpacing * FILAMENT_THICKNESS_RATIO * (1 + node * 0.8);
+      x.x += gaussianOffset() * thick;
+      x.y += gaussianOffset() * thick;
+      x.z += gaussianOffset() * thick;
     }
     p.toArray(web.from, i * 3);
     x.toArray(web.to, i * 3);

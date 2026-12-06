@@ -35,7 +35,7 @@ await page.evaluate(() => {
   });
   g.place('bigx', 1, 0);
   g.place('iterator', 3, 0);
-  g.place('bottle', 4, -1, 0, 1); // ドックの向かい
+  g.place('bottle', 4, -1, 0, 1);
   g.path(Array.from({ length: 12 }, (_, i) => [4 + i, 0]));
   g.place('accel', 6, 2);
   g.place('generator', 9, 2);
@@ -98,7 +98,7 @@ await page.evaluate(() => {
   const g = window.game;
   const at = g.s.buildings.find((b) => b.type === 'generator');
   g.s.buildings = g.s.buildings.filter((b) => b !== at);
-  g.place('generator', 1, -1, 5); // 特異点の北東に直結
+  g.place('generator', 1, -1, 5);
   g.s.wellCount = 400;
 });
 await page.evaluate(finish);

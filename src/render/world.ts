@@ -36,14 +36,14 @@ const RAIN_N = 1600;
 const RAIN_START_HEIGHT = 34;
 
 const AU = PLANET_RADIUS * 12;
-const START_TURN = 1.83 + 8 * Math.PI * 2; // 公転を始める時期（J2000.0 から約8年後）。地球が画面の中を通って軌道に乗る
+const START_TURN = 1.83 + 8 * Math.PI * 2;
 const SOLAR_SYSTEM_LIFT_HEIGHT = 9;
 const EARTH_RADIANS_PER_SECOND = 0.16;
 const OUTER_PLANET_TIME_MULTIPLIER = 8;
 
 const GALAXY_R = 40;
 const SUN_RADIUS_FRACTION = 0.55;
-const SUN_ANGLE = -1.05; // 銀河の中での太陽系の向き。黄道面の向きもこれで決まる
+const SUN_ANGLE = -1.05;
 const GALAXY_SPEED = 0.08;
 const GALAXY_COLLAPSE_ZOOM = 3.2;
 
@@ -67,25 +67,25 @@ function galaxyArms(): ArmSpec[] {
     { phase: 0, wind: 1, from: 0.2, to: 0.85, n: 1800, width: 0.042, bright: 1 },
   ];
   for (let i = 0; i < 16; i++) {
-    const from = 0.12 + rnd() * 0.65;
+    const from = 0.12 + random() * 0.65;
     arms.push({
-      phase: rnd() * Math.PI * 2,
-      wind: 0.75 + rnd() * 0.5,
+      phase: random() * Math.PI * 2,
+      wind: 0.75 + random() * 0.5,
       from,
-      to: from + 0.12 + rnd() * 0.22,
-      n: 260 + Math.floor(rnd() * 260),
-      width: 0.027 + rnd() * 0.015,
-      bright: 0.6 + rnd() * 0.4,
+      to: from + 0.12 + random() * 0.22,
+      n: 260 + Math.floor(random() * 260),
+      width: 0.027 + random() * 0.015,
+      bright: 0.6 + random() * 0.4,
     });
   }
   return arms;
 }
 
-const WEB = { n: 80000, radius: 108, half: 12, cell: 25 };
+const WEB = { galaxyCount: 80000, radius: 108, halfThickness: 12, voidSpacing: 25 };
 const WEB_SIZE = 0.9;
 
 let seedA = 1;
-function rnd() {
+function random() {
   seedA = (seedA * 16807) % 2147483647;
   return seedA / 2147483647;
 }
@@ -123,12 +123,12 @@ function makeRain(
   amount: THREE.IUniform<number>,
 ): THREE.LineSegments {
   seedA = 31;
-  const pos = new Float32Array(RAIN_N * 6); // (x, 落ち始めの位相, z) を線の両端に
+  const pos = new Float32Array(RAIN_N * 6);
   const tip = new Float32Array(RAIN_N * 2);
   for (let i = 0; i < RAIN_N; i++) {
-    const r = Math.sqrt(rnd()) * 56;
-    const a = rnd() * Math.PI * 2;
-    const ph = rnd() * RAIN_START_HEIGHT;
+    const r = Math.sqrt(random()) * 56;
+    const a = random() * Math.PI * 2;
+    const ph = random() * RAIN_START_HEIGHT;
     pos.set([Math.cos(a) * r, ph, Math.sin(a) * r, Math.cos(a) * r, ph, Math.sin(a) * r], i * 6);
     tip.set([0, 1], i * 2);
   }
@@ -280,7 +280,6 @@ function coastAt(phi: number): number {
 }
 function onLand(x: number, z: number, pad = 0): boolean {
   const theta = Math.atan(Math.hypot(x, z) / PLANET_RADIUS);
-  // SphereGeometry の経度は (x, z) = (-cos, sin) の向きに進む
   return theta < coastAt(Math.atan2(z, -x)) - pad / PLANET_RADIUS;
 }
 
@@ -293,9 +292,9 @@ function planetTexture(): THREE.CanvasTexture {
   g.fillRect(0, 0, 1024, 512);
   seedA = 4242;
   const land = (a = 1) => {
-    const green = 90 + rnd() * 50;
+    const green = 90 + random() * 50;
     return [
-      `rgba(${60 + rnd() * 40},${green},${40 + rnd() * 20},${a})`,
+      `rgba(${60 + random() * 40},${green},${40 + random() * 20},${a})`,
       `rgba(70,${green - 20},40,0)`,
     ];
   };
@@ -308,35 +307,35 @@ function planetTexture(): THREE.CanvasTexture {
   g.fill();
   for (let i = 0; i < 60; i++) {
     const [a, b] = land(0.7);
-    const x = rnd() * 1024;
-    blob(g, x, rnd() * (row((x / 1024) * Math.PI * 2) - 12), 8 + rnd() * 14, a, b);
+    const x = random() * 1024;
+    blob(g, x, random() * (row((x / 1024) * Math.PI * 2) - 12), 8 + random() * 14, a, b);
   }
   for (let i = 0; i < 14; i++) {
     const [a, b] = land();
-    const x = rnd() * 1024;
-    blob(g, x, row((x / 1024) * Math.PI * 2) + 14 + rnd() * 30, 3 + rnd() * 6, a, b);
+    const x = random() * 1024;
+    blob(g, x, row((x / 1024) * Math.PI * 2) + 14 + random() * 30, 3 + random() * 6, a, b);
   }
   for (let k = 0; k < 8; k++) {
-    const cx = rnd() * 1024;
-    const cy = 170 + rnd() * 250;
-    const blobs = 30 + Math.floor(rnd() * 40);
+    const cx = random() * 1024;
+    const cy = 170 + random() * 250;
+    const blobs = 30 + Math.floor(random() * 40);
     for (let i = 0; i < blobs; i++) {
       const [a, b] = land();
-      blob(g, cx + (rnd() - 0.5) * 260, cy + (rnd() - 0.5) * 120, 12 + rnd() * 34, a, b);
+      blob(g, cx + (random() - 0.5) * 260, cy + (random() - 0.5) * 120, 12 + random() * 34, a, b);
     }
     const desert = 1 - Math.abs(cy - 256) / 90;
     for (let i = 0; i < 26; i++) {
-      const x = cx + (rnd() - 0.5) * 180;
-      const y = cy + (rnd() - 0.5) * 80;
-      if (rnd() < desert) blob(g, x, y, 8 + rnd() * 16, '#b49a6acc', '#b49a6a00');
-      else blob(g, x, y, 5 + rnd() * 12, '#2f5a2acc', '#2f5a2a00');
+      const x = cx + (random() - 0.5) * 180;
+      const y = cy + (random() - 0.5) * 80;
+      if (random() < desert) blob(g, x, y, 8 + random() * 16, '#b49a6acc', '#b49a6a00');
+      else blob(g, x, y, 5 + random() * 12, '#2f5a2acc', '#2f5a2a00');
     }
-    let mx = cx + (rnd() - 0.5) * 120;
-    let my = cy + (rnd() - 0.5) * 50;
-    let dir = rnd() * Math.PI * 2;
+    let mx = cx + (random() - 0.5) * 120;
+    let my = cy + (random() - 0.5) * 50;
+    let dir = random() * Math.PI * 2;
     for (let i = 0; i < 14; i++) {
-      blob(g, mx, my, 4 + rnd() * 5, '#6a6a70dd', '#6a6a7000');
-      dir += (rnd() - 0.5) * 0.6;
+      blob(g, mx, my, 4 + random() * 5, '#6a6a70dd', '#6a6a7000');
+      dir += (random() - 0.5) * 0.6;
       mx += Math.cos(dir) * 7;
       my += Math.sin(dir) * 4;
     }
@@ -358,14 +357,14 @@ function veilTexture(): THREE.CanvasTexture {
   const g = requireValue(c.getContext('2d'));
   seedA = 515;
   for (let i = 0; i < 900; i++) {
-    const deg = 29 + (rnd() + rnd() + rnd() - 1.5) * 9;
+    const deg = 29 + (random() + random() + random() - 1.5) * 9;
     const y = (deg / 180) * 512;
     blob(
       g,
-      rnd() * 1024,
+      random() * 1024,
       y,
-      5 + rnd() * 9,
-      `rgba(255,255,255,${0.2 + rnd() * 0.25})`,
+      5 + random() * 9,
+      `rgba(255,255,255,${0.2 + random() * 0.25})`,
       'rgba(255,255,255,0)',
     );
   }
@@ -382,18 +381,22 @@ function cloudTexture(): THREE.CanvasTexture {
   seedA = 777;
   for (let i = 0; i < 420; i++) {
     const band =
-      rnd() < 0.5 ? 256 + (rnd() - 0.5) * 120 : rnd() < 0.5 ? 150 + rnd() * 60 : 300 + rnd() * 60;
-    const y = rnd() < 0.25 ? 30 + rnd() * 450 : band;
-    const x = rnd() * 1024;
-    const n = 2 + Math.floor(rnd() * 5);
-    const r = 6 + rnd() * 16;
+      random() < 0.5
+        ? 256 + (random() - 0.5) * 120
+        : random() < 0.5
+          ? 150 + random() * 60
+          : 300 + random() * 60;
+    const y = random() < 0.25 ? 30 + random() * 450 : band;
+    const x = random() * 1024;
+    const n = 2 + Math.floor(random() * 5);
+    const r = 6 + random() * 16;
     for (let j = 0; j < n; j++)
       blob(
         g,
         x + j * r * 0.9,
-        y + (rnd() - 0.5) * r * 0.6,
-        r * (0.6 + rnd() * 0.6),
-        `rgba(255,255,255,${0.25 + rnd() * 0.3})`,
+        y + (random() - 0.5) * r * 0.6,
+        r * (0.6 + random() * 0.6),
+        `rgba(255,255,255,${0.25 + random() * 0.3})`,
         'rgba(255,255,255,0)',
       );
   }
@@ -408,9 +411,9 @@ interface Grower {
   a: number;
   b: number;
   mode: 'scale' | 'rise';
-  half: number; // 'rise' で地面から持ち上げる、形の下半分の高さ
-  gone?: [number, number]; // この間で消えていく（森は村と都市に切り開かれる）
-  last: number; // 前のフレームの育ち具合。変わらなければ並べ直さない
+  half: number;
+  gone?: [number, number];
+  last: number;
 }
 
 type Placed = { x: number; z: number; s: THREE.Vector3; lift: number; yaw?: number };
@@ -440,8 +443,8 @@ export class WorldView {
   private system = new THREE.Group();
   private sunMat: THREE.SpriteMaterial;
   private sun: THREE.Sprite;
-  private earthTilt: THREE.Quaternion; // 画面の縦から実際の自転軸への回転
-  private orbitMats: THREE.LineBasicMaterial[] = []; // PLANETS の順
+  private earthTilt: THREE.Quaternion;
+  private orbitMats: THREE.LineBasicMaterial[] = [];
   private planets: {
     mesh: THREE.Mesh;
     mats: THREE.Material[];
@@ -467,13 +470,17 @@ export class WorldView {
   constructor() {
     seedA = 11;
     const pos = new Float32Array(DUST_N * 3);
-    const fall = new Float32Array(DUST_N * 3); // 現れる進み具合、落ち始める高さ、揺れの位相
+    const fall = new Float32Array(DUST_N * 3);
     for (let i = 0; i < DUST_N; i++) {
-      const r = Math.sqrt(rnd()) * 58;
-      const a = rnd() * Math.PI * 2;
+      const r = Math.sqrt(random()) * 58;
+      const a = random() * Math.PI * 2;
       onSurface(Math.cos(a) * r, Math.sin(a) * r, 0.1).p.toArray(pos, i * 3);
       fall.set(
-        [0.04 + rnd() ** (1 / 1.6) * (DUST_FULL_PHASE - 0.04), 5 + rnd() * 16, rnd() * 6.28],
+        [
+          0.04 + random() ** (1 / 1.6) * (DUST_FULL_PHASE - 0.04),
+          5 + random() * 16,
+          random() * 6.28,
+        ],
         i * 3,
       );
     }
@@ -510,7 +517,7 @@ export class WorldView {
     growLand(this.planetMat, this.land, this.heat);
     this.planet = new THREE.Mesh(new THREE.SphereGeometry(PLANET_RADIUS, 96, 64), this.planetMat);
     this.planet.position.y = -PLANET_RADIUS;
-    this.planet.renderOrder = -2; // 大地 → 海 → 塵の順に重ねる
+    this.planet.renderOrder = -2;
     const seaTex = planetTexture();
     this.seaMat = new THREE.MeshStandardMaterial({
       map: seaTex,
@@ -578,13 +585,13 @@ export class WorldView {
     const lakes: { x: number; z: number; r: number; w: number }[] = [];
     const river: { x: number; z: number; w: number; yaw: number }[] = [];
     for (let k = 0; k < 5; k++) {
-      let a = (k / 5) * Math.PI * 2 + rnd() * 0.8;
-      let r = 16 + rnd() * 5;
+      let a = (k / 5) * Math.PI * 2 + random() * 0.8;
+      let r = 16 + random() * 5;
       let x = Math.cos(a) * r;
       let z = Math.sin(a) * r;
-      lakes.push({ x, z, r: 2 + rnd() * 1.6, w: 0.6 + rnd() * 0.4 });
+      lakes.push({ x, z, r: 2 + random() * 1.6, w: 0.6 + random() * 0.4 });
       while (onLand(x, z) && r < 60) {
-        a += (rnd() - 0.5) * 0.55;
+        a += (random() - 0.5) * 0.55;
         const dx = Math.cos(a) * RIVER_SEGMENT_LENGTH;
         const dz = Math.sin(a) * RIVER_SEGMENT_LENGTH;
         river.push({
@@ -600,13 +607,13 @@ export class WorldView {
       }
     }
     for (let k = 0; k < 6; k++) {
-      const a = rnd() * Math.PI * 2;
-      const r = 20 + rnd() * 14;
+      const a = random() * Math.PI * 2;
+      const r = 20 + random() * 14;
       const l = {
         x: Math.cos(a) * r,
         z: Math.sin(a) * r,
-        r: 1.4 + rnd() * 2.6,
-        w: 0.5 + rnd() * 0.5,
+        r: 1.4 + random() * 2.6,
+        w: 0.5 + random() * 0.5,
       };
       if (onLand(l.x, l.z, l.r + 1)) lakes.push(l);
     }
@@ -615,8 +622,8 @@ export class WorldView {
       river.some((s) => Math.hypot(x - s.x, z - s.z) < s.w + pad);
     const dry = (r0: number, r1: number, pad: number) => {
       for (;;) {
-        const r = r0 + Math.sqrt(rnd()) * (r1 - r0);
-        const a = rnd() * Math.PI * 2;
+        const r = r0 + Math.sqrt(random()) * (r1 - r0);
+        const a = random() * Math.PI * 2;
         const x = Math.cos(a) * r;
         const z = Math.sin(a) * r;
         if (onLand(x, z, pad) && !wet(x, z, pad)) return { x, z };
@@ -629,10 +636,10 @@ export class WorldView {
       flatShading: true,
     });
     this.addGrower(new THREE.DodecahedronGeometry(0.6, 0), rockMat, 320, 3.4, 5, 'scale', () => {
-      const big = 0.4 + rnd() ** 2 * 3;
+      const big = 0.4 + random() ** 2 * 3;
       return {
         ...dry(3, 39, 0.8),
-        s: new THREE.Vector3(big, big * (0.5 + rnd() * 0.6), big),
+        s: new THREE.Vector3(big, big * (0.5 + random() * 0.6), big),
         lift: 0,
       };
     });
@@ -671,8 +678,8 @@ export class WorldView {
       flatShading: true,
     });
     const tree = () => {
-      const h = 0.7 + rnd() * 0.7;
-      return new THREE.Vector3(0.8 + rnd() * 0.4, h, 0.8 + rnd() * 0.4);
+      const h = 0.7 + random() * 0.7;
+      return new THREE.Vector3(0.8 + random() * 0.4, h, 0.8 + random() * 0.4);
     };
     const treeGeo = new THREE.ConeGeometry(0.8, 2.6, 6);
     this.addGrower(
@@ -693,7 +700,7 @@ export class WorldView {
     const mount = new THREE.MeshStandardMaterial({ color: 0x6a6a70, flatShading: true });
     this.addGrower(new THREE.ConeGeometry(3, 6, 5), mount, 70, 6.9, 8, 'rise', () => ({
       ...dry(18, 44, 3),
-      s: new THREE.Vector3(0.6 + rnd() * 0.8, 0.4 + rnd() * 0.9, 0.6 + rnd() * 0.8),
+      s: new THREE.Vector3(0.6 + random() * 0.8, 0.4 + random() * 0.9, 0.6 + random() * 0.8),
       lift: 0,
     }));
     const wall = new THREE.MeshStandardMaterial({
@@ -716,7 +723,7 @@ export class WorldView {
       const gx = (i % 15) - 7;
       const gz = Math.floor(i / 15) - 7;
       const d = Math.hypot(gx, gz);
-      const h = Math.max(0.6, 9 - d) * (0.4 + rnd());
+      const h = Math.max(0.6, 9 - d) * (0.4 + random());
       return { x: gx * 1.5 + 0.3, z: gz * 1.5 + 0.3, s: new THREE.Vector3(1.05, h, 1.05), lift: 0 };
     });
     this.paintGrowers(seaTex);
@@ -749,7 +756,7 @@ export class WorldView {
       );
       this.system.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(path), lm));
       if (k === EARTH) return;
-      const r = PLANET_RADIUS * pl.size ** 0.8;
+      const r = PLANET_RADIUS * pl.radiusEarths ** 0.8;
       const mesh = new THREE.Mesh<THREE.SphereGeometry, THREE.Material>(
         new THREE.SphereGeometry(r, 32, 20),
       );
@@ -796,9 +803,9 @@ export class WorldView {
       const it = f(i);
       const { p, n: nn } = onSurface(it.x, it.z, it.lift);
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), nn);
-      const yaw = it.yaw ?? rnd() * 6.28;
+      const yaw = it.yaw ?? random() * 6.28;
       q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw));
-      items.push({ p, q, s: it.s, t: rnd() });
+      items.push({ p, q, s: it.s, t: random() });
     }
     const order = items
       .map((it, i) => [it.p.x * it.p.x + it.p.z * it.p.z + Math.random() * 40, i])
@@ -814,7 +821,7 @@ export class WorldView {
 
   private paintGrowers(tex: THREE.CanvasTexture) {
     const g = requireValue((tex.image as HTMLCanvasElement).getContext('2d'));
-    const px = 512 / (Math.PI * PLANET_RADIUS); // 地表の長さ 1 がテクスチャの縦の何ピクセルか
+    const px = 512 / (Math.PI * PLANET_RADIUS);
     for (const gr of this.growers) {
       if (gr.gone) continue;
       const hex = (gr.mesh.material as THREE.MeshStandardMaterial).color.getHexString();
@@ -864,7 +871,8 @@ export class WorldView {
       group.add(p);
       return { g, m };
     };
-    const gauss = () => (rnd() + rnd() + rnd() + rnd() - 2) * 1.732; // 標準偏差 1
+    const standardNormalApproximation = () =>
+      (random() + random() + random() + random() - 2) * 1.732;
 
     type Star = { t: number; y: number; off: number; own: number; arm: ArmSpec | null; sz: number };
     const stars: Star[] = [];
@@ -873,65 +881,65 @@ export class WorldView {
     galaxy.forEach((a, k) => {
       const own = k === 0 ? 1 : 0;
       const clumps = Array.from({ length: Math.max(3, Math.round(a.n / 200)) }, () => ({
-        t: a.from + (a.to - a.from) * rnd(),
-        off: gauss() * 0.6,
+        t: a.from + (a.to - a.from) * random(),
+        off: standardNormalApproximation() * 0.6,
       }));
       for (let i = 0; i < a.n; i++) {
-        const inClump = rnd() < GALAXY_CLUMP_FRACTION;
+        const inClump = random() < GALAXY_CLUMP_FRACTION;
         let t: number;
         let off: number;
         if (inClump) {
-          const cl = clumps[Math.floor(rnd() * clumps.length)];
-          t = cl.t + gauss() * 0.01;
-          off = cl.off + gauss() * 0.3;
+          const cl = clumps[Math.floor(random() * clumps.length)];
+          t = cl.t + standardNormalApproximation() * 0.01;
+          off = cl.off + standardNormalApproximation() * 0.3;
         } else {
-          t = a.from + (a.to - a.from) * rnd() ** 0.9;
-          off = gauss();
-          if (off < 0) off *= 0.6; // 腕の内側の縁はくっきり、外側はぼんやり
+          t = a.from + (a.to - a.from) * random() ** 0.9;
+          off = standardNormalApproximation();
+          if (off < 0) off *= 0.6;
         }
         t = Math.max(0.04, t);
         off *= (a.width / Math.max(t, 0.1)) * (1 + 0.35 * Math.sin(t * 23 + k * 2));
         const taper = Math.max(0, Math.min(1, (t - a.from) / 0.08, (a.to - t) / 0.15)) * a.bright;
         if (inClump) {
-          if (rnd() < 0.5) c0.setHSL(0.93 + rnd() * 0.04, 0.7, 0.45 + rnd() * 0.1);
-          else c0.setHSL(0.58 + rnd() * 0.04, 0.75, 0.55 + rnd() * 0.15);
-        } else if (rnd() > (t - 0.08) / 0.3) {
-          c0.setHSL(0.08 + rnd() * 0.05, 0.6, 0.5 + rnd() * 0.25); // 内側は年老いた星で黄色い
+          if (random() < 0.5) c0.setHSL(0.93 + random() * 0.04, 0.7, 0.45 + random() * 0.1);
+          else c0.setHSL(0.58 + random() * 0.04, 0.75, 0.55 + random() * 0.15);
+        } else if (random() > (t - 0.08) / 0.3) {
+          c0.setHSL(0.08 + random() * 0.05, 0.6, 0.5 + random() * 0.25);
         } else {
-          c0.setHSL(0.57 + rnd() * 0.08, 0.5, 0.5 + rnd() * 0.35);
+          c0.setHSL(0.57 + random() * 0.08, 0.5, 0.5 + random() * 0.35);
         }
         c0.multiplyScalar(0.25 + 0.75 * taper);
         colors.push(c0.r, c0.g, c0.b);
         stars.push({
           t,
-          y: gauss() * (inClump ? 0.3 : 0.55 - 0.3 * t),
+          y: standardNormalApproximation() * (inClump ? 0.3 : 0.55 - 0.3 * t),
           off,
           own,
           arm: a,
-          sz: inClump ? 0.7 + rnd() * 0.5 : 0.5 + rnd() ** 6 * 1.6,
+          sz: inClump ? 0.7 + random() * 0.5 : 0.5 + random() ** 6 * 1.6,
         });
       }
     });
     for (let i = 0; i < GALAXY_DISK_STAR_COUNT; i++) {
       let t = 2;
-      while (t > 1.15) t = 0.05 - Math.log(1 - rnd()) * 0.3;
-      c0.setHSL(0.08 + rnd() * 0.06, 0.35, 0.22 + rnd() * 0.22);
+      while (t > 1.15) t = 0.05 - Math.log(1 - random()) * 0.3;
+      c0.setHSL(0.08 + random() * 0.06, 0.35, 0.22 + random() * 0.22);
       colors.push(c0.r, c0.g, c0.b);
       stars.push({
         t,
-        y: gauss() * 0.5,
-        off: (rnd() * 2 - 1) * Math.PI,
+        y: standardNormalApproximation() * 0.5,
+        off: (random() * 2 - 1) * Math.PI,
         own: 0,
         arm: null,
-        sz: 0.45 + rnd() * 0.3,
+        sz: 0.45 + random() * 0.3,
       });
     }
     const n = stars.length;
-    const arm = new Float32Array(n * 4); // 太陽系の腕か、現れる順の乱れ、腕の向き、巻きの強さ
+    const arm = new Float32Array(n * 4);
     const sz = new Float32Array(n);
     const arms = points(n, 0.9, (i, c) => {
       const s = stars[i];
-      arm.set([s.own, rnd(), s.arm?.phase ?? 0, s.arm?.wind ?? 1], i * 4);
+      arm.set([s.own, random(), s.arm?.phase ?? 0, s.arm?.wind ?? 1], i * 4);
       sz[i] = s.sz;
       c.setRGB(colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]);
       return new THREE.Vector3(s.t, s.y, s.off);
@@ -958,8 +966,12 @@ export class WorldView {
     );
 
     this.bulgeMat = points(BULGE_N, 0.9, (_, c) => {
-      c.setHSL(0.08 + rnd() * 0.06, 0.8, 0.5 + rnd() * 0.25);
-      return new THREE.Vector3(gauss() * BULGE_R, gauss() * BULGE_R * 0.65, gauss() * BULGE_R);
+      c.setHSL(0.08 + random() * 0.06, 0.8, 0.5 + random() * 0.25);
+      return new THREE.Vector3(
+        standardNormalApproximation() * BULGE_R,
+        standardNormalApproximation() * BULGE_R * 0.65,
+        standardNormalApproximation() * BULGE_R,
+      );
     }).m;
     const light = (color: number, w: number, h: number) => {
       const m = new THREE.SpriteMaterial({
@@ -982,18 +994,18 @@ export class WorldView {
 
   private makeUniverse(): THREE.Points {
     seedA = 123;
-    const web = makeWeb(WEB, rnd);
-    const col = new Float32Array(WEB.n * 3);
-    const look = new Float32Array(WEB.n * 2); // 明るさ、現れる順の乱れ
+    const web = makeWeb(WEB, random);
+    const col = new Float32Array(WEB.galaxyCount * 3);
+    const look = new Float32Array(WEB.galaxyCount * 2);
     const c = new THREE.Color();
     const warm = new THREE.Color();
-    for (let i = 0; i < WEB.n; i++) {
+    for (let i = 0; i < WEB.galaxyCount; i++) {
       const k = web.node[i];
-      c.setHSL(0.64 + rnd() * 0.12, 0.55, 0.6 + rnd() * 0.2);
-      c.lerp(warm.setHSL(0.07 + rnd() * 0.05, 0.85, 0.68), k * 0.85);
+      c.setHSL(0.64 + random() * 0.12, 0.55, 0.6 + random() * 0.2);
+      c.lerp(warm.setHSL(0.07 + random() * 0.05, 0.85, 0.68), k * 0.85);
       c.toArray(col, i * 3);
-      const bright = (0.6 + 0.3 * rnd() + 0.2 * k) * (1 - 0.6 * web.field[i]);
-      look.set([i === 0 ? 1 : bright, rnd()], i * 2);
+      const bright = (0.6 + 0.3 * random() + 0.2 * k) * (1 - 0.6 * web.field[i]);
+      look.set([i === 0 ? 1 : bright, random()], i * 2);
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(web.to, 3));
@@ -1018,7 +1030,7 @@ export class WorldView {
       float pulled = smoothstep(wait, wait + 0.4, uGather);
       transformed = mix(from, position, pulled) * uZoom;
       vGrow = look.x * (0.45 + 0.55 * pulled)
-        * (1.0 - smoothstep(${(WEB.half - 4).toFixed(1)}, ${(WEB.half + 1).toFixed(1)}, abs(transformed.y)))
+        * (1.0 - smoothstep(${(WEB.halfThickness - 4).toFixed(1)}, ${(WEB.halfThickness + 1).toFixed(1)}, abs(transformed.y)))
         * (1.0 - smoothstep(${(WEB.radius * 0.65).toFixed(1)}, ${WEB.radius.toFixed(1)}, length(transformed.xz)));`,
     );
     const p = new THREE.Points(g, m);
@@ -1109,7 +1121,7 @@ export class WorldView {
     const q = p - CLOUD;
     const z =
       sm(q, 0, 1.6) * 1.6 + sm(q, 1.6, 2.3) * 1.5 + sm(q, 2.4, 2.85) * 2.04 + sm(q, 2.9, 3.4) * 1.3;
-    const out = sm(q, 3.9, 4.45); // 銀河が1つの粒になるまで引く
+    const out = sm(q, 3.9, 4.45);
     const scale = 0.25 ** z;
     const centerUp = sm(q, 0, 1.6);
     this.surface.scale.setScalar(scale);
@@ -1171,7 +1183,7 @@ export class WorldView {
     this.sunMat.opacity = sys * away;
     this.sun.scale.setScalar(Math.max(PLANET_RADIUS * 5, (1.6 + 0.8 * sm(q, 2.9, 3.3)) / scale));
     this.orbitMats.forEach((m, k) => {
-      m.opacity = sys * 0.5 * shown * (1 - sm(PLANETS[k].a * AU * scale, 50, 110));
+      m.opacity = sys * 0.5 * shown * (1 - sm(PLANETS[k].semiMajorAxisAu * AU * scale, 50, 110));
     });
     this.surface.visible = scale * PLANET_RADIUS > 0.06 || q < 2;
     const galFade = 1 - sm(out, 0.5, 0.95);

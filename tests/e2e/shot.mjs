@@ -1,4 +1,3 @@
-// 使い方: node tests/e2e/shot.mjs <url> <outdir>
 import { chromium } from 'playwright';
 
 const [url = 'http://localhost:5179/', out = '.'] = process.argv.slice(2);

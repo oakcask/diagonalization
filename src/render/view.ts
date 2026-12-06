@@ -17,7 +17,7 @@ import {
 import { portsOf } from '../core/graph';
 import { type Hex, hexAdd, hexKey, hexToXY, parseHex, turn, xyToHex } from '../core/hex';
 import {
-  absPorts,
+  absolutePorts,
   type Bottle,
   type Building,
   cellsOf,
@@ -29,13 +29,13 @@ import {
 } from '../core/sim';
 import { hasCell, type Terrain } from '../core/terrain';
 import { requireValue } from '../required';
-import { BANG_CHARGE, BigBang } from './bang';
+import { BANG_CHARGE_SECONDS, BigBang } from './bang';
 import {
   boundsOf,
   centroid,
   fillGeometry,
   gridGeometry,
-  HEX_R,
+  HEX_CORNER_RADIUS,
   outlineGeometry,
   rockGeometry,
   topGeometry,
@@ -43,8 +43,8 @@ import {
 import { Jet } from './jet';
 import {
   AMBER,
-  buildingVisual,
   CYAN,
+  createBuildingVisual,
   DOCKED,
   GLASS,
   glassBottle,
@@ -78,17 +78,17 @@ const centerOf = (b: Pick<Building, 'q' | 'r' | 'size' | 'rot' | 'mirror'>) => {
 };
 const DOCK_COLOR = { open: GLASS, hit: DOCKED, blocked: 0xff4455 };
 
-const dirVec = (d: number, len: number) =>
-  new THREE.Vector3(Math.cos((d * Math.PI) / 3) * len, 0, Math.sin((d * Math.PI) / 3) * len);
+const dirVec = (d: number, length: number) =>
+  new THREE.Vector3(Math.cos((d * Math.PI) / 3) * length, 0, Math.sin((d * Math.PI) / 3) * length);
 
-interface BVis {
+interface BuildingVisualState {
   key: string;
   group: THREE.Group;
   spin?: THREE.Object3D;
   spinAxis?: 'y' | 'z';
   flicker?: THREE.MeshStandardMaterial;
   pulse?: { base: number; amp: number; speed: number };
-  idleGlow?: number; // 動いていないときの発光（未指定なら最後の値のまま）
+  idleGlow?: number;
   ports: { mesh: THREE.Mesh; id: string }[];
   status: THREE.Mesh;
   bar: THREE.Mesh;
@@ -101,9 +101,9 @@ interface BVis {
 }
 
 interface FlowPath {
-  pts: THREE.Vector3[];
-  len: number;
-  cum: number[];
+  points: THREE.Vector3[];
+  length: number;
+  cumulativeDistances: number[];
   kind: 'm' | 'r';
   node: number;
   port: number;
@@ -116,15 +116,15 @@ interface Figure {
   padMat: THREE.MeshBasicMaterial;
   ring: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
-  at: THREE.Vector3; // マスの中心（ずらしたあと）
-  y: number; // 立っている面の高さ
-  vis: BVis | undefined; // 立っている設備
-  state: 0 | 1 | 2; // 就労・異端・飢え
-  hunger: number;
-  born: number; // 現れる演出の進み具合（0〜1）
-  jolt: number; // 状態が変わったときの揺れの進み具合（0〜1）
-  gone: number | null; // 去る演出の進み具合
-  fell: boolean; // 飢えて倒れたか
+  at: THREE.Vector3;
+  y: number;
+  buildingVisual: BuildingVisualState | undefined;
+  state: 0 | 1 | 2;
+  starvationProgress: number;
+  born: number;
+  jolt: number;
+  gone: number | null;
+  fell: boolean;
   seed: number;
 }
 
@@ -134,7 +134,7 @@ const FIG_BODY = new THREE.ConeGeometry(0.13, FIG_BODY_H, 14);
 const FIG_HEAD = new THREE.SphereGeometry(FIG_HEAD_R, 14, 10);
 const FIG_PAD = new THREE.CircleGeometry(0.2, 24);
 const FIG_RING = new THREE.RingGeometry(0.19, 0.24, 32);
-const FIG_COLOR = [0xffc35a, 0xff4050, 0xb070ff] as const; // 就労・異端・飢え
+const FIG_COLOR = [0xffc35a, 0xff4050, 0xb070ff] as const;
 const FIG_FINAL_STARVATION_COLOR = 0x5a5070;
 const STARVATION_DISPLAY_THRESHOLD = 0.5;
 const FIG_ARRIVAL_SECONDS = 0.7;
@@ -142,10 +142,10 @@ const FIG_DEPARTURE_SECONDS = 0.6;
 const FIG_DROP_HEIGHT = 1.2;
 const easeIn = (x: number) => x * x;
 
-interface Anim {
+interface Animation {
   t: number;
-  dur: number;
-  fn: (t: number, dt: number) => void;
+  durationSeconds: number;
+  advance: (t: number, dt: number) => void;
   done?: () => void;
 }
 
@@ -179,14 +179,14 @@ export class GameView {
   docksG = new THREE.Group();
   docksKey = '';
   dockMats: { m: THREE.MeshBasicMaterial; base: number }[] = [];
-  dockPreview: number | null = null; // 置くと台座に変わる瓶（-1 はゴースト自身）
-  linksG = new THREE.Group(); // つながっているリアクターと瓶の継ぎ手
+  dockPreview: number | null = null;
+  linksG = new THREE.Group();
   linksKey = '';
   selRing: THREE.Mesh;
   selKey = '';
   portRing: THREE.Mesh;
   hoverBox: THREE.Mesh;
-  vis = new Map<number, BVis>();
+  buildingVisualsById = new Map<number, BuildingVisualState>();
   pipeSig = '';
   flows: FlowPath[] = [];
   flowMesh: THREE.InstancedMesh;
@@ -197,9 +197,9 @@ export class GameView {
   holeType = -1;
   jet = new Jet();
   jetDots: THREE.InstancedMesh;
-  holeNear = 1; // 1 で定位置、0 で空の高みに退いている
-  jetPower = 1; // 0 でジェットが止まる
-  holeDrop = 0; // 1 で天体が原点（マップの特異点）まで降りている
+  holeNear = 1;
+  jetPower = 1;
+  holeDrop = 0;
   chimney: THREE.Points;
   chimneyState: { p: THREE.Vector3; v: THREE.Vector3; life: number; seed: number; hue: number }[] =
     [];
@@ -209,33 +209,33 @@ export class GameView {
   worldRoot = new THREE.Group();
   world = new WorldView();
   private bang = new BigBang();
-  private worldHeld = false; // 弾けて消えるまで、今の姿のまま待つ
-  worldTarget = 0; // 物質の量に見合う進み具合（層をまたいで続く値）
-  worldShown = 0; // 表示している進み具合。worldTarget をゆっくり追う
+  private worldHeld = false;
+  worldTarget = 0;
+  worldShown = 0;
   worldOverride: number | null = null;
-  stageKey = -1; // 表示している段階。-1 なら次の sync で物質の量にすぐ合わせる
+  stageKey = -1;
   layer = 0;
   stars: THREE.Points;
-  constellations: { g: THREE.Group; id: string; idx: number; mats: THREE.Material[] }[] = [];
+  constellations: { g: THREE.Group; id: string; index: number; mats: THREE.Material[] }[] = [];
   shelf = new THREE.Group();
   shelfCount = -1;
   shelfLock = false;
-  frozen = false; // 瓶の中を覗いている間は、下の世界と星座を動かさない
-  workersG = new THREE.Group(); // スロットを埋めている Pop の人型
-  figures = new Map<string, Figure>(); // "hexKey#何人目か" -> 人型
+  frozen = false;
+  workersG = new THREE.Group();
+  figures = new Map<string, Figure>();
   leaving: Figure[] = [];
-  workersMode = false; // 人型を並べたときに覗いていたか
+  workersMode = false;
   popCount = 0;
   rotIdx = 0;
   az = 0;
   zoom = 0;
   zoomTarget = 0;
-  anims: Anim[] = [];
+  animations: Animation[] = [];
   collapsed = false;
   cleared = false;
   orbit = 0;
   lights: { hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight };
-  collapseAnim: Anim | null = null;
+  collapseAnim: Animation | null = null;
   collapsedLook: {
     hemi: number;
     sun: number;
@@ -317,7 +317,7 @@ export class GameView {
       3000,
     );
     this.flowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.flowMesh.setColorAt(0, new THREE.Color()); // 粒が流れ始めたときにシェーダーが変わらないようにする
+    this.flowMesh.setColorAt(0, new THREE.Color());
     this.flowMesh.count = 0;
     this.flowMesh.frustumCulled = false;
     this.rockRoot.add(this.flowMesh);
@@ -395,7 +395,6 @@ export class GameView {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.75, 0.5, 0.82);
-    // E2E の SwiftShader では操作の検証に不要な発光処理を省く。
     this.bloom.enabled = !(import.meta.env.DEV && import.meta.env.VITE_E2E === '1');
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -403,8 +402,6 @@ export class GameView {
     window.addEventListener('resize', () => this.resize());
   }
 
-  // 使うシェーダーを先にコンパイルして、1フレーム描いておく。
-  // まだ画面にないもの（設備、瓶、先の段階の世界）の分も済ませ、遊んでいる途中で止まらないようにする
   async warmUp(s: GameState, d: Derived) {
     this.sync(s, d, null);
     const samples = this.samples();
@@ -419,7 +416,6 @@ export class GameView {
         bloom.blendMaterial,
       ])
         quads.add(new THREE.Mesh(plane, m));
-    // 出力先の色空間とトーンマッピングでもシェーダーが変わるので、本番と同じ描画先にしておく
     renderer.setRenderTarget(this.composer.readBuffer);
     const jobs = [
       renderer.compileAsync(quads, this.camera),
@@ -438,7 +434,7 @@ export class GameView {
     const g = new THREE.Group();
     const geo = new THREE.BoxGeometry();
     for (const type of Object.keys(DEFS) as BType[])
-      g.add(buildingVisual(type, DEFS[type].size, false).group);
+      g.add(createBuildingVisual(type, DEFS[type].size, false).group);
     g.add(
       glassBottle(1),
       portMarker('in', 'm'),
@@ -489,22 +485,22 @@ export class GameView {
 
   makeConstellations() {
     const glow = glowTexture();
-    NAMED.forEach((nm, idx) => {
-      if (idx < 2) return;
+    NAMED.forEach((namedNumber, index) => {
+      if (index < 2) return;
       const g = new THREE.Group();
-      const special = nm.id === 'graham' || nm.id === 'tree3';
-      const color = special ? (nm.id === 'graham' ? 0xffd27a : 0x9affc8) : 0xcfd8ff;
-      const pts: THREE.Vector3[] = [];
-      let a = idx * 7919;
+      const special = namedNumber.id === 'graham' || namedNumber.id === 'tree3';
+      const color = special ? (namedNumber.id === 'graham' ? 0xffd27a : 0x9affc8) : 0xcfd8ff;
+      const points: THREE.Vector3[] = [];
+      let a = index * 7919;
       const r = () => {
         a = (a * 16807) % 2147483647;
         return a / 2147483647;
       };
-      const n = 4 + (idx % 4) + (special ? 3 : 0);
+      const n = 4 + (index % 4) + (special ? 3 : 0);
       for (let i = 0; i < n; i++)
-        pts.push(new THREE.Vector3((r() - 0.5) * 40, (r() - 0.5) * 26, 0));
+        points.push(new THREE.Vector3((r() - 0.5) * 40, (r() - 0.5) * 26, 0));
       const mats: THREE.Material[] = [];
-      for (const p of pts) {
+      for (const p of points) {
         const m = new THREE.SpriteMaterial({
           map: glow,
           color,
@@ -519,20 +515,28 @@ export class GameView {
         g.add(s);
       }
       const lg = new THREE.BufferGeometry().setFromPoints(
-        pts.flatMap((p, i) => (i ? [pts[i - 1], p] : [])),
+        points.flatMap((p, i) => (i ? [points[i - 1], p] : [])),
       );
       const lm = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.35 });
       mats.push(lm);
       g.add(new THREE.LineSegments(lg, lm));
-      const { tex } = labelTexture(nm.name, nm.note, special ? '#ffd27a' : '#e8e0ff');
-      const lmat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
-      mats.push(lmat);
-      const label = new THREE.Sprite(lmat);
+      const { tex } = labelTexture(
+        namedNumber.name,
+        namedNumber.note,
+        special ? '#ffd27a' : '#e8e0ff',
+      );
+      const labelMaterial = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+      });
+      mats.push(labelMaterial);
+      const label = new THREE.Sprite(labelMaterial);
       label.scale.set(44, 11, 1);
       label.position.set(0, -20, 0);
       g.add(label);
-      const azi = idx * 2.399963 + 0.6;
-      const el = 0.12 + ((idx * 3) % 7) * 0.07;
+      const azi = index * 2.399963 + 0.6;
+      const el = 0.12 + ((index * 3) % 7) * 0.07;
       const dist = special ? 520 : 380;
       g.position.set(
         Math.sin(azi) * Math.cos(el) * dist,
@@ -541,7 +545,7 @@ export class GameView {
       );
       g.lookAt(0, -10, 0);
       g.userData.base = g.position.clone();
-      this.constellations.push({ g, id: nm.id, idx, mats });
+      this.constellations.push({ g, id: namedNumber.id, index, mats });
       this.scene.add(g);
     });
   }
@@ -571,7 +575,7 @@ export class GameView {
         depthWrite: false,
       }),
     );
-    disk.rotation.x = -Math.PI / 2; // ジェットは円盤に垂直
+    disk.rotation.x = -Math.PI / 2;
     disk.name = 'disk';
     const halo = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -637,11 +641,11 @@ export class GameView {
     for (const b of s.buildings) {
       alive.add(b.id);
       const k = `${b.type}:${hexKey(b)}:${b.rot}:${b.mirror}:${b.size}:${b.bottleId}`;
-      let v = this.vis.get(b.id);
+      let v = this.buildingVisualsById.get(b.id);
       if (!v || v.key !== k) {
-        if (v) this.disposeVis(v);
-        v = this.makeVis(s, b, k);
-        this.vis.set(b.id, v);
+        if (v) this.disposeBuildingVisual(v);
+        v = this.makeBuildingVisual(s, b, k);
+        this.buildingVisualsById.set(b.id, v);
       }
       if (v.built !== b.built) {
         v.built = b.built;
@@ -691,14 +695,14 @@ export class GameView {
       v.group.userData.rate =
         b.type === 'iterator' &&
         byNode.has(b.id) &&
-        !d.graph.nodes[requireValue(byNode.get(b.id))].rotWired
+        !d.graph.nodes[requireValue(byNode.get(b.id))].hasCountInput
           ? d.speed
           : 1;
     }
-    for (const [id, v] of this.vis) {
+    for (const [id, v] of this.buildingVisualsById) {
       if (!alive.has(id)) {
-        this.disposeVis(v);
-        this.vis.delete(id);
+        this.disposeBuildingVisual(v);
+        this.buildingVisualsById.delete(id);
       }
     }
     const sel = selected != null ? s.buildings.find((b) => b.id === selected) : null;
@@ -743,24 +747,24 @@ export class GameView {
           ]
         : 'graham';
     for (const c of this.constellations) {
-      const nm = NAMED[c.idx];
-      const diff = mindex(nm.value) - gi;
+      const namedNumber = NAMED[c.index];
+      const diff = mindex(namedNumber.value) - gi;
       let scale = 0.8;
       let op = 0.5;
       let dist = 1;
-      if (nm.id === 'tree3') {
+      if (namedNumber.id === 'tree3') {
         op = 0.45;
         scale = 1;
       } else if (diff <= 0) {
         op = 0.18;
         scale = 0.55;
         dist = 1.25;
-      } else if (nm.id === targetId) {
+      } else if (namedNumber.id === targetId) {
         const near = Math.max(0, 1 - diff / 6);
         scale = 1.1 + near * 1.4;
         op = 0.7 + near * 0.3;
         dist = 1 - near * 0.35;
-      } else if (nm.id === 'graham') {
+      } else if (namedNumber.id === 'graham') {
         op = 0.6;
         scale = 1.1;
       } else {
@@ -778,12 +782,12 @@ export class GameView {
     if (!this.shelfLock && s.bottles.length !== this.shelfCount) this.rebuildShelf(s.bottles);
   }
 
-  makeVis(s: GameState, b: Building, k: string): BVis {
+  makeBuildingVisual(s: GameState, b: Building, k: string): BuildingVisualState {
     let mini: THREE.Object3D | undefined;
     const bt = b.bottleId != null ? s.bottles.find((x) => x.id === b.bottleId) : undefined;
     if (bt) mini = miniDiorama(bt);
-    const bv = buildingVisual(b.type, b.size, b.mirror, mini);
-    const g = bv.group;
+    const buildingVisual = createBuildingVisual(b.type, b.size, b.mirror, mini);
+    const g = buildingVisual.group;
     g.position.copy(centerOf(b));
     g.rotation.y = -b.rot * (Math.PI / 3);
     const meshes: THREE.Mesh[] = [];
@@ -819,8 +823,8 @@ export class GameView {
     g.add(barG);
     barG.userData.billboard = true;
     this.buildingsG.add(g);
-    const ports: BVis['ports'] = [];
-    portsOf(b.type, b.size).forEach((p, pi) => {
+    const ports: BuildingVisualState['ports'] = [];
+    portsOf(b.type, b.size).forEach((p, portIndex) => {
       const r = orientPort(p, b);
       const m = portMarker(p.io, p.kind);
       (m.material as THREE.MeshStandardMaterial).transparent = true;
@@ -830,17 +834,17 @@ export class GameView {
         .setY(0.12);
       m.rotation.y = -r.dir * (Math.PI / 3) + (p.io === 'in' ? Math.PI : 0);
       this.portsG.add(m);
-      ports.push({ mesh: m, id: `${b.id}:${pi}` });
+      ports.push({ mesh: m, id: `${b.id}:${portIndex}` });
     });
     return {
       key: k,
       group: g,
-      spin: bv.spin,
-      spinAxis: bv.spinAxis,
-      flicker: bv.flicker,
-      pulse: bv.pulse,
-      idleGlow: bv.idleGlow,
-      setDocked: bv.setDocked,
+      spin: buildingVisual.spin,
+      spinAxis: buildingVisual.spinAxis,
+      flicker: buildingVisual.flicker,
+      pulse: buildingVisual.pulse,
+      idleGlow: buildingVisual.idleGlow,
+      setDocked: buildingVisual.setDocked,
       ports,
       status,
       bar,
@@ -850,7 +854,7 @@ export class GameView {
     };
   }
 
-  disposeVis(v: BVis) {
+  disposeBuildingVisual(v: BuildingVisualState) {
     this.buildingsG.remove(v.group);
     for (const p of v.ports) {
       this.portsG.remove(p.mesh);
@@ -863,8 +867,8 @@ export class GameView {
     const geoArm = new THREE.BoxGeometry(0.5, 0.14, 0.16);
     const shut = new Map<string, boolean>();
     for (const b of s.buildings)
-      for (const p of absPorts(b)) {
-        const cut = d.closed.get(`${b.id}:${p.pi}`);
+      for (const p of absolutePorts(b)) {
+        const cut = d.closed.get(`${b.id}:${p.portIndex}`);
         if (cut != null) shut.set(`${hexKey(portFront(p))}:${turn(p.dir, 3)}:${p.kind}`, cut);
       }
     for (const p of Object.values(s.pipes)) {
@@ -896,25 +900,33 @@ export class GameView {
       const a = byId.get(d.nodeIds[e.from]);
       const b = byId.get(d.nodeIds[e.to]);
       if (!a || !b) continue;
-      const pa = absPorts(a)[e.fromPort];
-      const pb = absPorts(b)[e.toPort];
-      const pts = [
+      const pa = absolutePorts(a)[e.fromPort];
+      const pb = absolutePorts(b)[e.toPort];
+      const points = [
         cellCenter(pa.at).add(dirVec(pa.dir, 0.42)),
         ...(d.routes.get(`${e.to}:${e.toPort}`) ?? []).map(cellCenter),
         cellCenter(pb.at).add(dirVec(pb.dir, 0.42)),
       ];
-      for (const p of pts) p.y = 0.14;
-      const cum = [0];
-      for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
-      const kind = portsOf(a.type, a.size)[e.fromPort].kind as PipeKind; // ドックは辺にならない
-      this.flows.push({ pts, cum, len: cum[cum.length - 1], kind, node: e.from, port: e.fromPort });
+      for (const p of points) p.y = 0.14;
+      const cumulativeDistances = [0];
+      for (let i = 1; i < points.length; i++)
+        cumulativeDistances.push(cumulativeDistances[i - 1] + points[i].distanceTo(points[i - 1]));
+      const kind = portsOf(a.type, a.size)[e.fromPort].kind as PipeKind;
+      this.flows.push({
+        points,
+        cumulativeDistances,
+        length: cumulativeDistances[cumulativeDistances.length - 1],
+        kind,
+        node: e.from,
+        port: e.fromPort,
+      });
     }
   }
 
-  flowVals: number[] = [];
+  flowValues: number[] = [];
   updateFlowValues(d: Derived) {
-    this.flowVals = this.flows.map((f) => {
-      const v = d.values.outs[f.node]?.[f.port];
+    this.flowValues = this.flows.map((f) => {
+      const v = d.values.outputs[f.node]?.[f.port];
       if (!v) return -2;
       if (v.n === 0 && v.k === 0 && v.h <= 0) return -2;
       return mindex(v);
@@ -935,24 +947,28 @@ export class GameView {
     this.popCount = count;
     const seen = new Set<string>();
     for (const w of d.workers) {
-      const id = `${w.key}#${w.i}`;
+      const id = `${w.cellKey}#${w.slotIndex}`;
       seen.add(id);
-      const state = w.dev ? (w.hunger >= STARVATION_DISPLAY_THRESHOLD ? 2 : 1) : 0;
+      const state = w.isDeviant
+        ? w.starvationProgress >= STARVATION_DISPLAY_THRESHOLD
+          ? 2
+          : 1
+        : 0;
       let f = this.figures.get(id);
-      const v = this.vis.get(w.id);
+      const v = this.buildingVisualsById.get(w.buildingId);
       if (!f) {
-        f = this.makeFigure(w.key, w.i, quiet);
-        f.vis = v;
+        f = this.makeFigure(w.cellKey, w.slotIndex, quiet);
+        f.buildingVisual = v;
         f.y = f.g.position.y = this.surfaceY(f.at, v);
         f.state = state;
         this.figures.set(id, f);
-      } else if (v !== f.vis) {
-        f.vis = v;
+      } else if (v !== f.buildingVisual) {
+        f.buildingVisual = v;
         f.y = this.surfaceY(f.at, v);
       }
       if (f.state !== state) f.jolt = 0;
       f.state = state;
-      f.hunger = w.hunger;
+      f.starvationProgress = w.starvationProgress;
     }
     for (const [id, f] of this.figures) {
       if (seen.has(id)) continue;
@@ -1014,9 +1030,9 @@ export class GameView {
       ringMat,
       at,
       y: 0,
-      vis: undefined,
+      buildingVisual: undefined,
       state: 0,
-      hunger: 0,
+      starvationProgress: 0,
       born: quiet ? 1 : 0,
       jolt: 1,
       gone: null,
@@ -1032,7 +1048,7 @@ export class GameView {
     f.ringMat.dispose();
   }
 
-  surfaceY(at: THREE.Vector3, v: BVis | undefined): number {
+  surfaceY(at: THREE.Vector3, v: BuildingVisualState | undefined): number {
     if (!v) return 0;
     this.rockRoot.updateMatrixWorld(true);
     const from = this.workersG.localToWorld(at.clone().setY(30));
@@ -1055,7 +1071,7 @@ export class GameView {
       const ripple = b < 0.55 ? 0 : (b - 0.55) / 0.45;
       if (f.jolt < 1) f.jolt = Math.min(1, f.jolt + dt / 0.5);
       const jolt = f.jolt < 1 ? Math.sin(f.jolt * Math.PI * 6) * (1 - f.jolt) : 0;
-      const h = f.hunger;
+      const h = f.starvationProgress;
       const target = FIG_COLOR[f.state];
       col.setHex(target);
       if (f.state === 2) col.lerp(new THREE.Color(FIG_FINAL_STARVATION_COLOR), h);
@@ -1157,7 +1173,7 @@ export class GameView {
   syncLinks(s: GameState, d: Derived) {
     const links = s.buildings.flatMap((b) => {
       const k = d.docks.get(b.id);
-      const p = k && absPorts(b).find((x) => x.kind === 'b');
+      const p = k && absolutePorts(b).find((x) => x.kind === 'b');
       return k && p ? [{ p, live: k.live }] : [];
     });
     const key = links.map(({ p, live }) => `${hexKey(p.at)}:${p.dir}:${live}`).join(';');
@@ -1253,7 +1269,7 @@ export class GameView {
       });
       if (type === 'remove') {
         const m = new THREE.Mesh(
-          new THREE.CylinderGeometry(HEX_R, HEX_R, 0.6, 6),
+          new THREE.CylinderGeometry(HEX_CORNER_RADIUS, HEX_CORNER_RADIUS, 0.6, 6),
           new THREE.MeshBasicMaterial({
             color: 0xff3040,
             transparent: true,
@@ -1275,18 +1291,18 @@ export class GameView {
         m.position.y = 0.12;
         this.ghost.add(m);
       } else {
-        const bv = buildingVisual(type as BType, size, pose.mirror);
-        bv.setDocked?.(docked ? 1 : 0);
-        bv.group.traverse((o) => {
+        const buildingVisual = createBuildingVisual(type as BType, size, pose.mirror);
+        buildingVisual.setDocked?.(docked ? 1 : 0);
+        buildingVisual.group.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = gm;
         });
-        bv.group.rotation.y = -pose.rot * (Math.PI / 3);
+        buildingVisual.group.rotation.y = -pose.rot * (Math.PI / 3);
         const [cx, cz] = centroid(footprint(size, pose));
-        bv.group.position.set(cx, 0, cz);
+        buildingVisual.group.position.set(cx, 0, cz);
         const area = new THREE.Mesh(fillGeometry(footprint(size, pose)), gm);
         area.position.y = 0.02;
         this.ghost.add(area);
-        this.ghost.add(bv.group);
+        this.ghost.add(buildingVisual.group);
         (docked ? [] : portsOf(type as BType, size)).forEach((p) => {
           const r = orientPort(p, pose);
           const m = portMarker(p.io, p.kind);
@@ -1319,7 +1335,7 @@ export class GameView {
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     const t = Math.tan(fov / 2);
     const r = this.bounds.r;
-    const halfW = r + 3.2; // 左のパレット分の余白
+    const halfW = r + 3.2;
     const halfH = r * Math.sin(THREE.MathUtils.degToRad(58)) + 2;
     return Math.max(halfW / (t * this.camera.aspect), halfH / t);
   }
@@ -1391,18 +1407,18 @@ export class GameView {
   frame(dt: number, paused: boolean) {
     this.time += dt;
     const simDt = paused ? 0 : dt;
-    for (const a of [...this.anims]) {
+    for (const a of [...this.animations]) {
       a.t += dt;
-      a.fn(Math.min(1, a.t / a.dur), dt);
-      if (a.t >= a.dur) {
-        this.anims.splice(this.anims.indexOf(a), 1);
+      a.advance(Math.min(1, a.t / a.durationSeconds), dt);
+      if (a.t >= a.durationSeconds) {
+        this.animations.splice(this.animations.indexOf(a), 1);
         a.done?.();
       }
     }
     if (this.cleared && !this.frozen) this.orbit += dt * 0.05;
     this.updateCamera(dt);
     this.updateFigures(dt);
-    for (const [id, v] of this.vis) {
+    for (const [id, v] of this.buildingVisualsById) {
       if (v.setDocked) {
         const to = v.docked || id === this.dockPreview ? 1 : 0;
         v.dockT = v.dockT == null ? to : v.dockT + (to - v.dockT) * Math.min(1, dt * 6);
@@ -1415,9 +1431,9 @@ export class GameView {
         else v.spin.rotation.z += r;
       }
       if (v.flicker && act && !paused) {
-        const pl = v.pulse ?? { base: 1.6, amp: 0.5, speed: 13 };
+        const pulse = v.pulse ?? { base: 1.6, amp: 0.5, speed: 13 };
         v.flicker.emissiveIntensity =
-          pl.base + Math.sin(this.time * pl.speed + v.group.position.x) * pl.amp;
+          pulse.base + Math.sin(this.time * pulse.speed + v.group.position.x) * pulse.amp;
       } else if (v.flicker && v.idleGlow != null && !act) v.flicker.emissiveIntensity = v.idleGlow;
       v.group.children.forEach((c) => {
         if (c.userData.billboard) c.rotation.y = this.az + this.orbit + v.group.rotation.y * -1;
@@ -1428,9 +1444,9 @@ export class GameView {
     let n = 0;
     const col = new THREE.Color();
     this.flows.forEach((f, fi) => {
-      const mi = this.flowVals[fi] ?? -2;
-      if (mi < -1.5 || f.len <= 0) return;
-      const count = Math.max(2, Math.ceil(f.len * 2.2));
+      const mi = this.flowValues[fi] ?? -2;
+      if (mi < -1.5 || f.length <= 0) return;
+      const count = Math.max(2, Math.ceil(f.length * 2.2));
       const size = 0.06 + Math.min(0.08, Math.max(0, mi) * 0.004);
       if (f.kind === 'm')
         col.setHSL(
@@ -1440,12 +1456,12 @@ export class GameView {
         );
       else col.setHex(CYAN);
       for (let i = 0; i < count && n < 3000; i++) {
-        const u = (((this.flowPhase / Math.max(1, f.len)) * 2 + i / count) % 1) * f.len;
+        const u = (((this.flowPhase / Math.max(1, f.length)) * 2 + i / count) % 1) * f.length;
         let j = 1;
-        while (j < f.cum.length - 1 && f.cum[j] < u) j++;
-        const seg = f.cum[j] - f.cum[j - 1];
-        const t = seg > 0 ? (u - f.cum[j - 1]) / seg : 0;
-        o.position.lerpVectors(f.pts[j - 1], f.pts[j], t);
+        while (j < f.cumulativeDistances.length - 1 && f.cumulativeDistances[j] < u) j++;
+        const seg = f.cumulativeDistances[j] - f.cumulativeDistances[j - 1];
+        const t = seg > 0 ? (u - f.cumulativeDistances[j - 1]) / seg : 0;
+        o.position.lerpVectors(f.points[j - 1], f.points[j], t);
         o.position.y += 0.06;
         o.scale.setScalar(size);
         o.updateMatrix();
@@ -1579,7 +1595,7 @@ export class GameView {
     this.pipesG = new THREE.Group();
     this.portsG = new THREE.Group();
     this.islandG = new THREE.Group();
-    this.linksG = new THREE.Group(); // 継ぎ手は古い岩に残す
+    this.linksG = new THREE.Group();
     this.linksKey = '';
     old.remove(
       this.ghost,
@@ -1604,7 +1620,7 @@ export class GameView {
       this.hoverBox,
       this.flowMesh,
     );
-    this.vis.clear();
+    this.buildingVisualsById.clear();
     this.pipeSig = '';
     this.terrain = null;
     this.flows = [];
@@ -1628,13 +1644,13 @@ export class GameView {
     const cork = requireValue(glass.getObjectByName('cork'));
     const corkY = cork.position.y;
     this.zoomTarget = 1;
-    this.bang.cancel(); // 層の変わり目の演出が始まっていても、昇格のほうを優先する
+    this.bang.cancel();
     this.worldHeld = true;
     let banged = false;
-    this.anims.push({
+    this.animations.push({
       t: 0,
-      dur: 6.5,
-      fn: (t) => {
+      durationSeconds: 6.5,
+      advance: (t) => {
         const T = t * 6.5;
         this.holeNear = T < 5.4 ? Math.max(0, 1 - T) : Math.min(1, T - 5.4);
         if (T > 1 && T < 2.4) glass.scale.setScalar(Math.max(0.001, (T - 1) / 1.4));
@@ -1653,7 +1669,7 @@ export class GameView {
           newRoot.position.y = -70 * (1 - e);
         }
         if (T > 5.6) this.zoomTarget = 0;
-        if (T >= ASCENSION_BANG_SECONDS - BANG_CHARGE && !banged) {
+        if (T >= ASCENSION_BANG_SECONDS - BANG_CHARGE_SECONDS && !banged) {
           banged = true;
           this.bang.start(true, () => {
             this.worldHeld = false;
@@ -1697,8 +1713,8 @@ export class GameView {
     for (const g of [buildingsG, pipesG, portsG, linksG]) vortex.carry([...g.children]);
     for (const o of [this.ghost, this.docksG, this.selRing, this.portRing, this.hoverBox])
       o.visible = false;
-    for (const v of this.vis.values()) v.status.visible = false;
-    this.vis.clear();
+    for (const v of this.buildingVisualsById.values()) v.status.visible = false;
+    this.buildingVisualsById.clear();
     this.flows = [];
     this.terrain = null;
     const gate = s.buildings.find((b) => b.type === 'gate');
@@ -1710,8 +1726,8 @@ export class GameView {
     const exposure0 = this.renderer.toneMappingExposure;
     this.collapseAnim = {
       t: 0,
-      dur: 7,
-      fn: (t, dt) => {
+      durationSeconds: 7,
+      advance: (t, dt) => {
         const T = t * 7;
         this.jetPower = 1 - THREE.MathUtils.smoothstep(T, 0.3, 1.2);
         this.holeDrop = THREE.MathUtils.smoothstep(T, 1, end - 0.4);
@@ -1744,15 +1760,15 @@ export class GameView {
           .lerp(new THREE.Color(0x000000), dt);
       },
     };
-    this.anims.push(this.collapseAnim);
+    this.animations.push(this.collapseAnim);
   }
 
   thawCollapse() {
     if (!this.collapsed || this.collapsedLook) return;
     const a = this.collapseAnim;
-    if (a && this.anims.includes(a)) {
-      a.fn(1, 0);
-      this.anims.splice(this.anims.indexOf(a), 1);
+    if (a && this.animations.includes(a)) {
+      a.advance(1, 0);
+      this.animations.splice(this.animations.indexOf(a), 1);
     }
     this.collapseAnim = null;
     const { hemi, sun } = this.lights;
@@ -1801,8 +1817,8 @@ export class GameView {
   clearRock() {
     this.islandG.clear();
     this.terrain = null;
-    for (const v of this.vis.values()) this.disposeVis(v);
-    this.vis.clear();
+    for (const v of this.buildingVisualsById.values()) this.disposeBuildingVisual(v);
+    this.buildingVisualsById.clear();
     this.pipesG.clear();
     this.pipeSig = '';
     this.flows = [];

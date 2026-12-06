@@ -1,11 +1,3 @@
-// 巨大数の表現。
-// n = 0 のとき値は V(k, h) = 10 ↑^k h（h は実数の高さ。線形補間で拡張）。
-//   k = 0: そのままの数 h（< 1e10）
-//   k = 1: 10^h
-//   k ≥ 2: 10 ↑^k h
-// n ≥ 1 のとき値は A^n(V(k, h))。A(x) = 10 ↑^x 10（矢印の本数そのものが数になる段）。
-// 正規化：h が 1e10 以上なら一段上の k に、k が KLIM 以上なら n を一つ上げる。
-
 export interface Big {
   n: number;
   k: number;
@@ -182,8 +174,6 @@ export function nestInv(s: Big): Big {
   const h = 10 ** (11 ** u - 1) - 1;
   const inner = norm(0, k, h);
   if (n === 0 && k === 0) return inner;
-  // 正規化で k が下がり、対応する値のない座標の区間がある。その上の端の値にする
-  // （丸め誤差で norm が下の段に戻さないよう、わずかに内側にする）
   const low = k === 1 ? Math.log10(HL) : 1 + slogPlain(k, HL);
   const floor: Big = k >= 1 ? { n, k, h: low * (1 + 1e-6) } : { n, k: 0, h: KLIM };
   return max(floor, n === 0 ? inner : norm(n + inner.n, inner.k, inner.h));
@@ -223,7 +213,7 @@ export function fmt(a: Big): string {
   if (a.k === 0) return fmtPlain(a.h);
   if (a.k === 1) {
     if (a.h < 1e6) {
-      const e = Math.floor(a.h + 1e-9); // 端数で 10.00e2 のようにしない
+      const e = Math.floor(a.h + 1e-9);
       const m = 10 ** (a.h - e);
       return `${m.toFixed(2)}e${e}`;
     }

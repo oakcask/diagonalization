@@ -8,7 +8,7 @@ const center = async (loc) => {
 test.beforeEach(async ({ page }) => {
   await page.goto('/?seed=3&autostart=1&tree=legacy');
   await page.waitForFunction(() => window.game?.s);
-  await page.keyboard.press('t'); // 研究パネルを閉じる
+  await page.keyboard.press('t');
 });
 
 test('巨大数の用語は説明が出て、説明の中の用語をたどれる', async ({ page }) => {
@@ -30,7 +30,6 @@ test('巨大数の用語は説明が出て、説明の中の用語をたどれ�
   await expect(tip).toContainText('10^10^100');
   await page.screenshot({ path: test.info().outputPath('nested.png') });
 
-  // CI の遅い描画と同じく、保持時間より長くかけて親の本文と隙間を渡る
   const parentBox = await tip.boundingBox();
   const childBox = await sub.boundingBox();
   p = await center(inner);
@@ -48,7 +47,7 @@ test('巨大数の用語は説明が出て、説明の中の用語をたどれ�
   await page.waitForTimeout(600);
   await expect(sub).toBeVisible();
   await expect(tip).toBeVisible();
-  await page.mouse.move(1300, 300); // どのツールチップにもかからないマップの上
+  await page.mouse.move(1300, 300);
   await page.waitForTimeout(600);
   await expect(sub).toHaveCount(0);
 });

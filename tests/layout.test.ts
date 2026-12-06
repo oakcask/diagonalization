@@ -1,5 +1,3 @@
-// 反転の評価は時間がかかるので EVAL_MIRROR（地形のシードをコンマ区切り）のときだけ動かす。
-//   EVAL_MIRROR=1,2 pnpm test layout --disable-console-intercept
 import { describe, expect, it } from 'vitest';
 import type { GameState } from '../src/core/sim';
 import { playthrough, STD_PLANS, strip } from './bot';

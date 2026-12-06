@@ -16,6 +16,19 @@ import {
 const ORIGIN = { q: 0, r: 0 };
 
 describe('hex', () => {
+  it('uses pointy-top axial coordinates with east on +x and south on +y', () => {
+    expect(hexToXY({ q: 1, r: 0 })).toEqual([1, 0]);
+    expect(hexToXY({ q: 0, r: 1 })).toEqual([0.5, Math.sqrt(3) / 2]);
+  });
+
+  it('chooses the same side of exact cell boundaries in either traversal direction', () => {
+    for (const end of hexDisc(5)) {
+      const forward = hexLine(ORIGIN, end);
+      const backward = hexLine(end, ORIGIN).reverse();
+      expect(forward).toEqual(backward);
+    }
+  });
+
   it('東西の軸で裏返すと方向dが-dになり、2回で元に戻る', () => {
     for (let d = 0; d < 6; d++) expect(mirrorHex(HEX_DIRS[d])).toEqual(HEX_DIRS[turn(-d, 0)]);
     for (const h of hexDisc(4)) expect(mirrorHex(mirrorHex(h))).toEqual(h);

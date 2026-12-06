@@ -2,8 +2,8 @@ export interface Term {
   label: string;
   op: 'base' | 'add' | 'mul' | 'cap';
   value: number;
-  pct?: boolean; // 割合で見せる
-  diff?: boolean; // 倍率を、増減した量と割合で見せる
+  pct?: boolean;
+  diff?: boolean;
 }
 
 export function evalTerms(terms: Term[]): number {

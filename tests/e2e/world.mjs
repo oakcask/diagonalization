@@ -1,4 +1,3 @@
-// 下の世界の各段階を全景で撮る: node tests/e2e/world.mjs <outdir>
 import { chromium } from 'playwright';
 
 const out = process.argv[2] ?? '.';

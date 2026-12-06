@@ -2,7 +2,7 @@ import { esc } from './html';
 
 interface Entry {
   name: string;
-  body: string; // 平文。表示するときにエスケープし、用語を囲む
+  body: string;
 }
 
 const ILLION = '英語の短い尺度（n 番目の -illion を 10^(3n+3) とする）で';
@@ -104,8 +104,6 @@ export const GLOSSARY: Record<string, Entry> = {
   },
 };
 
-// 見つける文字列と、その用語（null は囲まない。設備名などを用語として切り出さないため）。
-// 同じ位置では先に書いたものを使うので、長いものから並べる
 const PATTERNS: [string, string | null][] = [
   ['対角化超越炉', null],
   ['矢印の入れ子', 'nest'],
@@ -152,24 +150,21 @@ const RE = new RegExp(PATTERNS.map(([p]) => `(${p})`).join('|'), 'g');
 
 export function termify(html: string, except?: string): string {
   let inTerm = false;
-  return (
-    html
-      // 属性の値（data-tip の HTML など）には < や > がそのまま入るので、引用符の中は飛ばす
-      .split(/(<(?:[^>"']|"[^"]*"|'[^']*')*>)/)
-      .map((part, i) => {
-        if (i % 2 === 1) {
-          if (part.startsWith('<span class="term"')) inTerm = true;
-          else if (inTerm && part === '</span>') inTerm = false;
-          return part;
-        }
-        if (inTerm || !part) return part;
-        return part.replace(RE, (m, ...groups) => {
-          const id = PATTERNS[groups.findIndex((g) => g !== undefined)]?.[1];
-          return id && id !== except ? `<span class="term" data-term="${id}">${m}</span>` : m;
-        });
-      })
-      .join('')
-  );
+  return html
+    .split(/(<(?:[^>"']|"[^"]*"|'[^']*')*>)/)
+    .map((part, i) => {
+      if (i % 2 === 1) {
+        if (part.startsWith('<span class="term"')) inTerm = true;
+        else if (inTerm && part === '</span>') inTerm = false;
+        return part;
+      }
+      if (inTerm || !part) return part;
+      return part.replace(RE, (m, ...groups) => {
+        const id = PATTERNS[groups.findIndex((g) => g !== undefined)]?.[1];
+        return id && id !== except ? `<span class="term" data-term="${id}">${m}</span>` : m;
+      });
+    })
+    .join('');
 }
 
 export function glossaryHtml(id: string): string {

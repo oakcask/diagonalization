@@ -50,7 +50,7 @@ for (const [name, c] of [
       ([x, y, _i]) => {
         const s = window.game.s;
         const b = s.buildings.find((q) => q.q === x && q.r === y);
-        const v = window.game.view.vis.get(b.id);
+        const v = window.game.view.buildingVisualsById.get(b.id);
         return {
           hotRow: document.querySelector('#inspector .row.port.hot')?.dataset.port,
           scales: v.ports.map((p) => p.mesh.scale.x.toFixed(2)),

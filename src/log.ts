@@ -6,19 +6,18 @@ import { fmtTime } from './ui';
 const MAX_LOG_ENTRIES = 60;
 
 const bags = new Map<string, number[]>();
-function drawWithoutReplacement(key: string, xs: readonly string[]): string {
+function drawWithoutReplacement(key: string, messages: readonly string[]): string {
   let bag = bags.get(key);
   if (!bag?.length) {
-    bag = xs.map((_, i) => i);
+    bag = messages.map((_, i) => i);
     bags.set(key, bag);
   }
   const [i] = bag.splice(Math.floor(Math.random() * bag.length), 1);
-  return xs[i];
+  return messages[i];
 }
 const fill = (t: string, v: Record<string, string | number>) =>
   t.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
 
-// 下の世界が育ったときの一言（第1層）。ことわざ・格言・ネットミームのもじり。段階は STAGE_NAMES の順
 const STAGE_LINES: readonly (readonly string[])[] = [
   [
     '千里の道も一歩から。グラハム数への道も、ひと粒から',

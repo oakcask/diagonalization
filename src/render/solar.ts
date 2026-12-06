@@ -1,16 +1,15 @@
-// 太陽系の惑星の軌道。J2000.0 の軌道要素によるケプラー運動
 // 数値の出典は docs/astronomical-data.md
 import * as THREE from 'three';
 
 export interface Planet {
   name: string;
-  a: number; // 軌道長半径（au）
-  e: number; // 離心率
-  i: number; // 軌道傾斜角（度）
-  L: number; // 平均黄経（度）
-  peri: number; // 近日点黄経（度）
-  node: number; // 昇交点黄経（度）
-  size: number; // 半径（地球を 1 とする）
+  semiMajorAxisAu: number;
+  eccentricity: number;
+  inclinationDeg: number;
+  meanLongitudeDeg: number;
+  perihelionLongitudeDeg: number;
+  ascendingNodeLongitudeDeg: number;
+  radiusEarths: number;
   color: number;
 }
 
@@ -94,20 +93,32 @@ export const PLANETS: Planet[] = [
     3.88,
     0x4a70e0,
   ],
-].map(([name, a, e, i, L, peri, node, size, color]) => ({
-  name,
-  a,
-  e,
-  i,
-  L,
-  peri,
-  node,
-  size,
-  color,
-})) as Planet[];
+].map(
+  ([
+    name,
+    semiMajorAxisAu,
+    eccentricity,
+    inclinationDeg,
+    meanLongitudeDeg,
+    perihelionLongitudeDeg,
+    ascendingNodeLongitudeDeg,
+    radiusEarths,
+    color,
+  ]) => ({
+    name,
+    semiMajorAxisAu,
+    eccentricity,
+    inclinationDeg,
+    meanLongitudeDeg,
+    perihelionLongitudeDeg,
+    ascendingNodeLongitudeDeg,
+    radiusEarths,
+    color,
+  }),
+) as Planet[];
 
 export const EARTH = 2;
-const OBLIQUITY = 23.4393; // 地球の赤道傾斜角（度、J2000.0）
+const EARTH_OBLIQUITY_J2000_DEG = 23.4393;
 
 const RAD = Math.PI / 180;
 
@@ -118,41 +129,48 @@ export function solveKepler(M: number, e: number): number {
   return E;
 }
 
-// 離心近点角 E のときの日心位置（au）。黄道面を XZ 平面、黄道の北を +Y とし、公転は北から見て反時計回り
 export function orbitPoint(p: Planet, E: number, out = new THREE.Vector3()): THREE.Vector3 {
-  const x = p.a * (Math.cos(E) - p.e);
-  const y = p.a * Math.sqrt(1 - p.e * p.e) * Math.sin(E);
-  const w = (p.peri - p.node) * RAD;
-  const n = p.node * RAD;
+  const x = p.semiMajorAxisAu * (Math.cos(E) - p.eccentricity);
+  const y = p.semiMajorAxisAu * Math.sqrt(1 - p.eccentricity * p.eccentricity) * Math.sin(E);
+  const w = (p.perihelionLongitudeDeg - p.ascendingNodeLongitudeDeg) * RAD;
+  const n = p.ascendingNodeLongitudeDeg * RAD;
   const u = x * Math.cos(w) - y * Math.sin(w);
   const v = x * Math.sin(w) + y * Math.cos(w);
-  const vi = v * Math.cos(p.i * RAD);
+  const vi = v * Math.cos(p.inclinationDeg * RAD);
   return out.set(
     u * Math.cos(n) - vi * Math.sin(n),
-    v * Math.sin(p.i * RAD),
+    v * Math.sin(p.inclinationDeg * RAD),
     -(u * Math.sin(n) + vi * Math.cos(n)),
   );
 }
 
 export function planetAt(p: Planet, turn: number, out?: THREE.Vector3): THREE.Vector3 {
-  const M = (p.L - p.peri) * RAD + turn * (PLANETS[EARTH].a / p.a) ** 1.5;
-  return orbitPoint(p, solveKepler(M, p.e), out);
+  const M =
+    (p.meanLongitudeDeg - p.perihelionLongitudeDeg) * RAD +
+    turn * (PLANETS[EARTH].semiMajorAxisAu / p.semiMajorAxisAu) ** 1.5;
+  return orbitPoint(p, solveKepler(M, p.eccentricity), out);
 }
 
 export function earthAxis(): THREE.Vector3 {
-  return new THREE.Vector3(0, Math.cos(OBLIQUITY * RAD), -Math.sin(OBLIQUITY * RAD));
+  return new THREE.Vector3(
+    0,
+    Math.cos(EARTH_OBLIQUITY_J2000_DEG * RAD),
+    -Math.sin(EARTH_OBLIQUITY_J2000_DEG * RAD),
+  );
 }
 
 function galactic(l: number, b: number, sunAngle: number): THREE.Vector3 {
-  const a = sunAngle + Math.PI - l * RAD; // 銀経は北から見て反時計回り（+X から -Z へ）
+  const a = sunAngle + Math.PI - l * RAD;
   const c = Math.cos(b * RAD);
   return new THREE.Vector3(c * Math.cos(a), Math.sin(b * RAD), c * Math.sin(a));
 }
 
 export function eclipticInGalaxy(sunAngle: number): THREE.Quaternion {
-  const north = galactic(96.384, 29.811, sunAngle); // 黄道の北極
-  const equinox = galactic(96.337, -60.189, sunAngle); // 春分点
-  const z = new THREE.Vector3().crossVectors(equinox, north).normalize();
-  const x = new THREE.Vector3().crossVectors(north, z);
-  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, north, z));
+  const eclipticNorthPole = galactic(96.384, 29.811, sunAngle);
+  const vernalEquinox = galactic(96.337, -60.189, sunAngle);
+  const z = new THREE.Vector3().crossVectors(vernalEquinox, eclipticNorthPole).normalize();
+  const x = new THREE.Vector3().crossVectors(eclipticNorthPole, z);
+  return new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(x, eclipticNorthPole, z),
+  );
 }

@@ -6,22 +6,21 @@ const YEAR = 365.25 * 86400;
 const UNITS: { name: string; years: Big }[] = [
   { name: '¹⁴Cの半減期', years: num(5730) },
   { name: '²³⁹Puの半減期', years: num(24110) },
-  { name: '銀河年', years: num(2.25e8) }, // 太陽系が銀河を1周する時間
+  { name: '銀河年', years: num(2.25e8) },
   { name: '²³⁸Uの半減期', years: num(4.468e9) },
   { name: '太陽寿命', years: num(1e10) },
   { name: '赤色矮星寿命', years: num(1e13) },
   { name: '²⁰⁹Biの半減期', years: num(2.01e19) },
   { name: '¹²⁸Teの半減期', years: num(2.2e24) },
-  { name: '陽子寿命', years: num(2.4e34) }, // 実験による下限
-  { name: '宇宙寿命', years: num(1e100) }, // 熱的死
+  { name: '陽子寿命', years: num(2.4e34) },
+  { name: '宇宙寿命', years: num(1e100) },
 ];
 
-// ここから先は割り算しても値がほとんど変わらないので、倍率を付けない
 const RECURRENCE = pow10(pow10(num(120)));
 
 export interface Wait {
   text: string;
-  years?: string; // 年以外の単位で表したときの年数
+  years?: string;
 }
 
 const count = (x: number) => String(Number(Math.max(1, x).toFixed(2)));

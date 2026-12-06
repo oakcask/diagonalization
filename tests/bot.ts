@@ -33,20 +33,20 @@ export function fixLayout(s: GameState) {
 
 export const hooks: {
   tick?: (s: GameState, d: Derived, dt: number) => void;
-  need?: (s: GameState, types: BType[]) => void; // 建てる前に解放を待つ
-  upkeep?: (s: GameState, bl: Block) => number; // 置いたときに増える維持費
-  strict?: boolean; // 電力が足りないまま建てずに失敗とする
-  fastAfter?: number; // 待ちがこれを超えたら刻みを粗くする
-  deadline?: number; // 世代の時間がこれを超えたら打ち切る
+  need?: (s: GameState, types: BType[]) => void;
+  upkeep?: (s: GameState, bl: Block) => number;
+  strict?: boolean;
+  fastAfter?: number;
+  deadline?: number;
   buildLimit: number;
   powerLimit: number;
 } = { buildLimit: 600, powerLimit: 300 };
 
-export const GEN_RATIO = 0.9; // 対消滅炉へ分けずに主流に残す割合
+export const MAIN_FLOW_RETAINED_RATIO = 0.9;
 
 export type Block =
   | { t: 'gen' }
-  | { t: 'dev'; type: BType; bottle?: number }
+  | { t: 'building'; type: BType; bottle?: number }
   | { t: 'diagblk'; type: 'iterator' | 'diag'; bottle: number; ratio?: number };
 
 let lastS: GameState | null = null;
@@ -99,10 +99,10 @@ function stripPlacer(): Placer {
           x++;
         }
         const sp = must(place(s, 'splitter', at(x), pose()), 'splitter');
-        sp.ratio = GEN_RATIO;
+        sp.ratio = MAIN_FLOW_RETAINED_RATIO;
         must(place(s, 'generator', at(x, 1), pose(1)), 'generator');
         x++;
-      } else if (bl.t === 'dev') {
+      } else if (bl.t === 'building') {
         if (bl.type === 'iterator') plug(s, x, bl.bottle);
         const b = must(place(s, bl.type, at(x), pose(), bl.bottle ?? null), bl.type);
         x += b.size === 1 ? 1 : 2;
@@ -194,30 +194,30 @@ export function runUntil(
 
 export const STD_PLANS: Block[][] = [
   [
-    { t: 'dev', type: 'bigx' },
-    { t: 'dev', type: 'bigx' },
+    { t: 'building', type: 'bigx' },
+    { t: 'building', type: 'bigx' },
     { t: 'gen' },
-    { t: 'dev', type: 'bigx' },
-    { t: 'dev', type: 'smallx' },
+    { t: 'building', type: 'bigx' },
+    { t: 'building', type: 'smallx' },
     { t: 'gen' },
-    { t: 'dev', type: 'bigx' },
-    { t: 'dev', type: 'smallx' },
+    { t: 'building', type: 'bigx' },
+    { t: 'building', type: 'smallx' },
   ],
   [
-    { t: 'dev', type: 'iterator', bottle: 1 },
+    { t: 'building', type: 'iterator', bottle: 1 },
     { t: 'gen' },
-    { t: 'dev', type: 'iterator', bottle: 1 },
+    { t: 'building', type: 'iterator', bottle: 1 },
     { t: 'gen' },
   ],
   [
-    { t: 'dev', type: 'iterator', bottle: 2 },
+    { t: 'building', type: 'iterator', bottle: 2 },
     { t: 'gen' },
     { t: 'diagblk', type: 'iterator', bottle: 2 },
     { t: 'gen' },
-    { t: 'dev', type: 'iterator', bottle: 2 },
+    { t: 'building', type: 'iterator', bottle: 2 },
   ],
   [
-    { t: 'dev', type: 'bottle', bottle: 3 },
+    { t: 'building', type: 'bottle', bottle: 3 },
     { t: 'gen' },
     { t: 'diagblk', type: 'iterator', bottle: 3 },
     { t: 'gen' },
@@ -226,16 +226,16 @@ export const STD_PLANS: Block[][] = [
   [
     { t: 'diagblk', type: 'iterator', bottle: 4 },
     { t: 'gen' },
-    { t: 'dev', type: 'iterator', bottle: 4 },
+    { t: 'building', type: 'iterator', bottle: 4 },
     { t: 'gen' },
   ],
   [
-    { t: 'dev', type: 'iterator', bottle: 5 },
+    { t: 'building', type: 'iterator', bottle: 5 },
     { t: 'gen' },
     { t: 'diagblk', type: 'diag', bottle: 5 },
     { t: 'gen' },
   ],
-  [{ t: 'dev', type: 'iterator', bottle: 6 }, { t: 'gen' }],
+  [{ t: 'building', type: 'iterator', bottle: 6 }, { t: 'gen' }],
 ];
 export const EXTRA_WAIT = [20, 60, 60, 60, 60, 30, 0];
 

@@ -75,7 +75,7 @@ let selected: number | null = null;
 let paused = false;
 let speed = 1;
 let simulationSuspended = true;
-let acc = 0;
+let accumulatedSeconds = 0;
 let hover: Hex | null = null;
 let dragging = false;
 let lastDraggedCell: Hex | null = null;
@@ -104,7 +104,7 @@ const ui = new UI({
   startMove,
   removeSelected,
   setRatio: (v) => {
-    const b = editSel();
+    const b = editableSelectedBuilding();
     if (b) b.ratio = v;
   },
   askAscend,
@@ -153,12 +153,12 @@ view.stageChanged = (stage, layer, newLayer) => {
 
 const shown = () => peek?.s ?? s;
 
-function sel(): Building | null {
+function selectedBuilding(): Building | null {
   return selected != null ? (shown().buildings.find((b) => b.id === selected) ?? null) : null;
 }
 
-function editSel(): Building | null {
-  return peek ? null : sel();
+function editableSelectedBuilding(): Building | null {
+  return peek ? null : selectedBuilding();
 }
 
 const peekable = () => s.status === 'play' || resultShown;
@@ -216,7 +216,7 @@ function stepSpeed(by: number) {
 
 function rotateSelected() {
   if (peek) return;
-  const b = sel();
+  const b = selectedBuilding();
   if (tool.kind === 'build') placePose = { ...placePose, rot: turn(placePose.rot, 1) };
   else if (b && b.type !== 'well' && !rotateBuilding(s, b))
     ui.toast('ふさがっていて回せません', true);
@@ -224,13 +224,13 @@ function rotateSelected() {
 
 function flipSelected() {
   if (peek) return;
-  const b = sel();
+  const b = selectedBuilding();
   if (tool.kind === 'build') placePose = { ...placePose, mirror: !placePose.mirror };
   else if (b) flipBuilding(s, b);
 }
 
 function toggleStop() {
-  const b = editSel();
+  const b = editableSelectedBuilding();
   if (b && !DEFS[b.type].fixed) {
     b.manualStop = !b.manualStop;
     if (b.manualStop) b.autoStop = false;
@@ -238,24 +238,24 @@ function toggleStop() {
 }
 
 function startMove() {
-  const b = editSel();
+  const b = editableSelectedBuilding();
   if (b && DEFS[b.type].rimOnly) tool = { kind: 'move', id: b.id };
 }
 
 function removeSelected() {
-  const b = editSel();
+  const b = editableSelectedBuilding();
   if (b && !DEFS[b.type].fixed) {
     remove(s, b);
     selected = null;
   }
 }
 
-function save() {
+function saveIfStorageAvailable() {
   if (ended) return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(s));
   } catch {
-    /* 保存できなくても遊べる */
+    return;
   }
 }
 
@@ -264,7 +264,7 @@ function loadSave(): GameState | null {
     const t = localStorage.getItem(SAVE_KEY);
     if (!t) return null;
     const g = JSON.parse(t) as GameState;
-    treeOf(g); // 知らないツリーのセーブは読めない
+    treeOf(g);
     return g.version === 3 && g.status === 'play' ? g : null;
   } catch {
     return null;
@@ -329,7 +329,7 @@ function showChoice() {
       chooseBreakthrough(s, requireValue(el.dataset.id));
       ui.closeModal();
       simulationSuspended = false;
-      save();
+      saveIfStorageAvailable();
     }
   });
 }
@@ -365,7 +365,7 @@ function openBottleDialog(sub: boolean) {
       if (!s.unlocked.length) techPanel.open = true;
       d = derive(s);
       handleEvents(events);
-      save();
+      saveIfStorageAvailable();
     }
   });
 }
@@ -549,7 +549,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (!s) return;
   const k = e.key.toLowerCase();
-  if ((e.ctrlKey || e.metaKey) && /^[-+=;]$/.test(k)) return; // ブラウザの拡大・縮小
+  if ((e.ctrlKey || e.metaKey) && /^[-+=;]$/.test(k)) return;
   if (peek) {
     if (k === 'escape') {
       if (selected != null) selected = null;
@@ -584,8 +584,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'tab') {
     e.preventDefault();
     view.setPanorama(view.zoomTarget < 0.5);
-  } else if (k === '+' || k === '=' || k === ';')
-    stepSpeed(1); // Shift なしの + キー（US 配列は =、JIS 配列は ;）
+  } else if (k === '+' || k === '=' || k === ';') stepSpeed(1);
   else if (k === '-') stepSpeed(-1);
   else if (/^[1-9]$/.test(k)) {
     const items = PALETTE_ORDER.filter((t) => s.unlocked.includes(t));
@@ -607,7 +606,7 @@ function mapTip(spots: DockSpot[]): MapTip | null {
 function dockSpots(): DockSpot[] {
   if (peek || simulationSuspended || s.status !== 'play') return [];
   if (tool.kind === 'build') return placingDocks(s, tool.type, hover, placePose, tool.bottleId);
-  const b = sel();
+  const b = selectedBuilding();
   const spot = tool.kind === 'select' && b ? emptyDock(s, b) : null;
   return spot ? [spot] : [];
 }
@@ -619,19 +618,19 @@ function loop(now: number) {
   if (s) {
     const running = !peek && !simulationSuspended && !paused && s.status === 'play';
     if (running) {
-      acc += dt * speed;
+      accumulatedSeconds += dt * speed;
       let n = 0;
-      while (acc >= TICK && n < 8) {
+      while (accumulatedSeconds >= TICK && n < 8) {
         const evs: GameEvent[] = [];
         d = step(s, TICK, evs);
         handleEvents(evs);
-        acc -= TICK;
+        accumulatedSeconds -= TICK;
         n++;
       }
     } else {
       d = derive(s);
     }
-    if (selected != null && !sel()) selected = null;
+    if (selected != null && !selectedBuilding()) selected = null;
     const vs = shown();
     const vd = peek?.d ?? d;
     const hp = selected != null ? ui.hoveredPort() : null;
@@ -660,14 +659,14 @@ function loop(now: number) {
           view.setGhost(s, mb.type, hover, pose(gateRot(s, hover)), !canMove(s, mb, hover), null);
       } else view.setGhost(s, null, hover, pose(), true, null);
     } else view.setGhost(vs, null, peek ? hover : null, pose(), true, null);
-    ui.update(vs, vd, tool, sel(), paused || simulationSuspended || !!peek, speed);
+    ui.update(vs, vd, tool, selectedBuilding(), paused || simulationSuspended || !!peek, speed);
     techPanel.update(s, d);
     buildPanel.update(s, d, selected);
     ui.compass(view.heading);
     ui.tooltip(mapTip(spots), mouse.x, mouse.y);
     if (now - lastSave > 5000 && s.status === 'play') {
       lastSave = now;
-      save();
+      saveIfStorageAvailable();
     }
   }
   view.frame(dt, paused || simulationSuspended || !!peek || !s || s.status !== 'play');

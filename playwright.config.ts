@@ -1,18 +1,19 @@
 import { defineConfig } from '@playwright/test';
 
+const SWIFTSHADER_RENDER_TIMEOUT_MS = 60_000;
+const SWIFTSHADER_DEVICE_SCALE_FACTOR = 0.5;
+
 export default defineConfig({
   testDir: './tests/e2e',
   testMatch: '**/*.spec.mjs',
   fullyParallel: false,
   workers: 1,
   reporter: 'list',
-  // CI の SwiftShader では描画を伴う操作に時間がかかる。各 assertion の待機上限は既定のまま。
-  timeout: 60_000,
+  timeout: SWIFTSHADER_RENDER_TIMEOUT_MS,
   use: {
     baseURL: 'http://127.0.0.1:5180',
     viewport: { width: 1400, height: 860 },
-    // CSS 上の配置は保ち、SwiftShader の描画ピクセル数を減らす。
-    deviceScaleFactor: 0.5,
+    deviceScaleFactor: SWIFTSHADER_DEVICE_SCALE_FACTOR,
     launchOptions: {
       args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
     },

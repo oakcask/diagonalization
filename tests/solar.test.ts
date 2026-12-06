@@ -14,21 +14,24 @@ describe('太陽系の軌道', () => {
   it('ケプラー方程式を解く', () => {
     for (const p of PLANETS)
       for (let M = -7; M < 7; M += 0.3) {
-        const E = solveKepler(M, p.e);
-        expect(E - p.e * Math.sin(E)).toBeCloseTo(M % (Math.PI * 2), 10);
+        const E = solveKepler(M, p.eccentricity);
+        expect(E - p.eccentricity * Math.sin(E)).toBeCloseTo(M % (Math.PI * 2), 10);
       }
   });
 
   it('近日点と遠日点の距離が離心率に合う', () => {
     for (const p of PLANETS) {
-      expect(orbitPoint(p, 0).length()).toBeCloseTo(p.a * (1 - p.e), 8);
-      expect(orbitPoint(p, Math.PI).length()).toBeCloseTo(p.a * (1 + p.e), 8);
+      expect(orbitPoint(p, 0).length()).toBeCloseTo(p.semiMajorAxisAu * (1 - p.eccentricity), 8);
+      expect(orbitPoint(p, Math.PI).length()).toBeCloseTo(
+        p.semiMajorAxisAu * (1 + p.eccentricity),
+        8,
+      );
     }
   });
 
   it('公転周期は長半径の 3/2 乗に比例し、北から見て反時計回りに回る', () => {
     for (const p of PLANETS) {
-      const period = Math.PI * 2 * (p.a / PLANETS[EARTH].a) ** 1.5;
+      const period = Math.PI * 2 * (p.semiMajorAxisAu / PLANETS[EARTH].semiMajorAxisAu) ** 1.5;
       const at = planetAt(p, 0);
       expect(planetAt(p, period).distanceTo(at)).toBeLessThan(1e-6);
       expect(at.cross(planetAt(p, period / 100)).y).toBeGreaterThan(0);
@@ -62,7 +65,7 @@ describe('太陽系の軌道', () => {
   it('地球の自転軸は黄道の北極から 23.44 度傾き、銀経 122.93 度・銀緯 27.13 度を向く', () => {
     const axis = earthAxis();
     expect((Math.acos(axis.y) * 180) / Math.PI).toBeCloseTo(23.44, 2);
-    const a = Math.PI - (122.93 * Math.PI) / 180; // 太陽が +X にあるとき
+    const a = Math.PI - (122.93 * Math.PI) / 180;
     const b = (27.13 * Math.PI) / 180;
     const want = new Vector3(Math.cos(b) * Math.cos(a), Math.sin(b), Math.cos(b) * Math.sin(a));
     expect(axis.applyQuaternion(eclipticInGalaxy(0)).distanceTo(want)).toBeLessThan(0.002);

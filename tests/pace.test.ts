@@ -111,7 +111,7 @@ describe('turningGrows', () => {
       bottleId: type === 'iterator' ? 1 : null,
       count: 3,
       size: 1 as const,
-      rotWired: false,
+      hasCountInput: false,
     });
     d.graph = {
       nodes: [node('well'), node('iterator'), node('gate')],
@@ -124,9 +124,9 @@ describe('turningGrows', () => {
     };
     d.gate = num(1e5);
     expect(turningGrows(s, d)).toBe(true);
-    d.graph.nodes[1].rotWired = true;
+    d.graph.nodes[1].hasCountInput = true;
     expect(turningGrows(s, d)).toBe(false);
-    d.graph.nodes[1].rotWired = false;
+    d.graph.nodes[1].hasCountInput = false;
     d.graph.edges = [{ from: 0, fromPort: 0, to: 2, toPort: 0 }];
     d.gate = num(100);
     expect(turningGrows(s, d)).toBe(false);
