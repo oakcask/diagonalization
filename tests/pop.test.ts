@@ -12,6 +12,7 @@ import {
   popOf,
   popStep,
   slotCount,
+  workersOf,
 } from '../src/core/pop';
 import {
   ascend,
@@ -180,6 +181,23 @@ describe('反物質の受け取りと飢え', () => {
     // 受け取れるようになったら、すぐ戻る
     popStep(s, 5 * popCost(s), 1, false);
     expect(laborOf(s).get(b.id)).toEqual({ work: 3, dev: 0 });
+  });
+
+  it('マスごとの労働者：異端者は後ろのスロットから、後ろほど早く飢える', () => {
+    const s = game(false);
+    const b = put(s, 'bigx', at(3, 2));
+    popOf(s).count = 5;
+    // 1人分しかない：失業者 2 人と、異端者 2 人が受け取れない
+    popStep(s, popCost(s), 1, false);
+    popStep(s, popCost(s), 1, false);
+    popOf(s).hungry = [20, 15, 12, 6];
+    const ws = workersOf(s);
+    expect(ws.map((w) => w.id)).toEqual([b.id, b.id, b.id]);
+    expect(new Set(ws.map((w) => w.key)).size).toBe(3);
+    expect(ws.map((w) => w.dev)).toEqual([false, true, true]);
+    // 失業者が FIFO の先頭 2 つ。最後のスロットが次に空く
+    expect(ws.map((w) => w.hunger)).toEqual([0, 6 / POP.T, 12 / POP.T]);
+    expect(laborOf(s, undefined, ws).get(b.id)).toEqual({ work: 1, dev: 2 });
   });
 
   it('T 秒受け取れないと飢えて消え、その間プールはたまらない', () => {

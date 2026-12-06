@@ -75,6 +75,8 @@ import {
   type PopState,
   popDemand,
   popStep,
+  type Worker,
+  workersOf,
 } from './pop';
 import { hashSeed, rng } from './rng';
 import { hasCell, makeTerrain, rimOf, type Terrain } from './terrain';
@@ -248,6 +250,7 @@ export interface Derived {
   docks: Map<number, Dock>; // リアクターの id -> ドックの瓶
   closed: Map<string, boolean>; // ドックに挿した瓶の閉じた口 -> そこで流れが切れているか
   labor: Map<number, Labor>; // 設備の id -> 労働者
+  workers: Worker[]; // スロットを埋めている Pop（マスごと）
   popDemand: number; // Pop 全員の消費（反物質/秒）。維持費を払った残りから差し引く
   popTax: number; // 直近のサイクルの税収（反物質/秒）。維持費には使えず、建設と研究に回る
 }
@@ -1039,9 +1042,11 @@ export interface Topology {
   docks: Map<number, Dock>;
   closed: Map<string, boolean>;
   labor: Map<number, Labor>;
+  workers: Worker[];
 }
 
-type Connections = Omit<Topology, 'graph' | 'labor'> & Pick<Graph, 'edges' | 'order' | 'cyclic'>;
+type Connections = Omit<Topology, 'graph' | 'labor' | 'workers'> &
+  Pick<Graph, 'edges' | 'order' | 'cyclic'>;
 
 // 配線だけを再利用する。状態は直接編集されることもあるため、参照だけでなく値も比較する。
 // グラフのノード（稼働状態・反復回数・労働者の倍率など）は毎回作り直す。
@@ -1208,7 +1213,8 @@ export function buildTopology(s: GameState): Topology {
     const k = docks.get(b.id);
     return k ? (k.live ? k.bottle.bottleId : null) : b.bottleId;
   };
-  const labor = laborOf(s, docked);
+  const workers = workersOf(s, docked);
+  const labor = laborOf(s, docked, workers);
   const nodes: GNode[] = live.map((b) => {
     const nd: GNode = {
       type: b.type,
@@ -1245,7 +1251,7 @@ export function buildTopology(s: GameState): Topology {
     for (const nd of nodes)
       if (nd.rotWired) nd.cap = Math.min(nd.cap ?? Infinity, a + (b - a) * readCap);
   }
-  return { ...connections, labor, graph: { nodes, edges, order, cyclic } };
+  return { ...connections, labor, workers, graph: { nodes, edges, order, cyclic } };
 }
 
 // パイプの流れ。flow はつながっている出口の値、cut は瓶の閉じた口につながっているか
@@ -1483,6 +1489,7 @@ export function derive(s: GameState): Derived {
     docks: topo.docks,
     closed: topo.closed,
     labor,
+    workers: topo.workers,
     popDemand: popDemand(s),
     popTax: s.pop?.tax ?? 0,
   };
