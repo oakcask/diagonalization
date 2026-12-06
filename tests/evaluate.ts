@@ -44,16 +44,6 @@ export const PLANS: Record<string, Block[][]> = {
   hybrid: STD_PLANS.map((p, i) =>
     i === 0 ? p : [...p, { t: 'building', type: 'iterator', bottle: i } as Block],
   ),
-  rush: STD_PLANS.map((p, i) =>
-    i === 1
-      ? [
-          { t: 'building', type: 'iterator', bottle: 1 },
-          { t: 'gen' },
-          { t: 'diagblk', type: 'iterator', bottle: 1 },
-          { t: 'gen' },
-        ]
-      : p,
-  ),
 };
 
 const repeat = (id: string, n: number) => Array<string>(n).fill(id);

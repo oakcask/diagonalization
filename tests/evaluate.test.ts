@@ -20,7 +20,7 @@ describe.skipIf(!process.env.EVAL_TREE)('ツリーの評価', () => {
       const say = (...a: unknown[]) => console.log(...a);
       for (const tree of TREES) {
         if (only && !only.includes(tree.id)) continue;
-        const plans = Object.keys(PLANS).filter((p) => p !== 'rush' || tree.id.endsWith('early'));
+        const plans = Object.keys(PLANS);
         for (const p of plans)
           for (const q of Object.keys(POLICIES))
             if (tree.id !== 'legacy' || q === 'none')

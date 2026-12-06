@@ -18,7 +18,7 @@ import {
 } from '../src/core/sim';
 import { researchCost, stat, statFactors } from '../src/core/tech';
 import { evalTerms } from '../src/core/terms';
-import { V1, V2_UP } from '../src/core/trees';
+import { DEFAULT_TREE } from '../src/core/trees';
 import { requireValue } from '../src/required';
 import {
   buildCostLines,
@@ -33,7 +33,7 @@ import {
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 
-function line(tree = V1) {
+function line(tree = DEFAULT_TREE) {
   const s = newGame(3, tree);
   s.unlocked.push('smallx', 'generator', 'iterator', 'accel', 'burner', 'splitter');
   const cells: typeof s.terrain.cells = {};
@@ -158,7 +158,7 @@ describe('設備の表示', () => {
     );
   });
   it('止まっているテクノロジーが、読み取りの上限の理由に出る', () => {
-    const { s } = line(V2_UP);
+    const { s } = line();
     const b = requireValue(place(s, 'burner', { q: 6, r: 0 }, pose()));
     b.built = true;
     s.tech = { tower: 1 };
@@ -183,17 +183,17 @@ describe('設備の表示', () => {
     expect(buildCostLines(s, 'generator', null)).toBe('');
   });
   it('研究の値段の内訳が、実際の値段と合う', () => {
-    const { s } = line(V2_UP);
+    const { s } = line();
     s.gen = 3;
     s.tech = { teeth: 2, digits: 3 };
-    for (const n of V2_UP.nodes.filter((x) => x.via === 'research'))
+    for (const n of DEFAULT_TREE.nodes.filter((x) => x.via === 'research'))
       for (const ahead of [0, 2]) {
         const { base, growth, rho = 1, genScale = 1, genFrom = 1 } = requireValue(n.cost);
         const lv = (s.tech[n.id] ?? 0) + ahead;
         const want = base * (growth === 'linear' ? lv + 1 : rho ** lv) * genScale ** (3 - genFrom);
         expect(researchCost(s, n, ahead), n.id).toBeCloseTo(want);
       }
-    const node = (id: string) => requireValue(V2_UP.nodes.find((n) => n.id === id));
+    const node = (id: string) => requireValue(DEFAULT_TREE.nodes.find((n) => n.id === id));
     const teeth = text(researchTip(s, node('teeth'), '増歯', 1));
     expect(teeth).toMatch(
       /Lv4 .*◈ 308 .*取得済み × 2 \+60 .*先にキューにある × 1 \+30 .*第3世代 ×2.56/,
