@@ -250,12 +250,12 @@ function removeSelected() {
   }
 }
 
-function save() {
+function saveIfStorageAvailable() {
   if (ended) return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(s));
   } catch {
-    /* 保存できなくても遊べる */
+    return;
   }
 }
 
@@ -264,7 +264,7 @@ function loadSave(): GameState | null {
     const t = localStorage.getItem(SAVE_KEY);
     if (!t) return null;
     const g = JSON.parse(t) as GameState;
-    treeOf(g); // 知らないツリーのセーブは読めない
+    treeOf(g);
     return g.version === 3 && g.status === 'play' ? g : null;
   } catch {
     return null;
@@ -329,7 +329,7 @@ function showChoice() {
       chooseBreakthrough(s, requireValue(el.dataset.id));
       ui.closeModal();
       simulationSuspended = false;
-      save();
+      saveIfStorageAvailable();
     }
   });
 }
@@ -365,7 +365,7 @@ function openBottleDialog(sub: boolean) {
       if (!s.unlocked.length) techPanel.open = true;
       d = derive(s);
       handleEvents(events);
-      save();
+      saveIfStorageAvailable();
     }
   });
 }
@@ -549,7 +549,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (!s) return;
   const k = e.key.toLowerCase();
-  if ((e.ctrlKey || e.metaKey) && /^[-+=;]$/.test(k)) return; // ブラウザの拡大・縮小
+  if ((e.ctrlKey || e.metaKey) && /^[-+=;]$/.test(k)) return;
   if (peek) {
     if (k === 'escape') {
       if (selected != null) selected = null;
@@ -584,8 +584,7 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'tab') {
     e.preventDefault();
     view.setPanorama(view.zoomTarget < 0.5);
-  } else if (k === '+' || k === '=' || k === ';')
-    stepSpeed(1); // Shift なしの + キー（US 配列は =、JIS 配列は ;）
+  } else if (k === '+' || k === '=' || k === ';') stepSpeed(1);
   else if (k === '-') stepSpeed(-1);
   else if (/^[1-9]$/.test(k)) {
     const items = PALETTE_ORDER.filter((t) => s.unlocked.includes(t));
@@ -667,7 +666,7 @@ function loop(now: number) {
     ui.tooltip(mapTip(spots), mouse.x, mouse.y);
     if (now - lastSave > 5000 && s.status === 'play') {
       lastSave = now;
-      save();
+      saveIfStorageAvailable();
     }
   }
   view.frame(dt, paused || simulationSuspended || !!peek || !s || s.status !== 'play');

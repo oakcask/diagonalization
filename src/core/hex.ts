@@ -1,10 +1,8 @@
-// hex の座標（axial、pointy-top）。x は東、y は南が正（画面・three.js の x,z と同じ向き）
 export interface Hex {
   q: number;
   r: number;
 }
 
-// 方向：0=東から時計回りに 60°ずつ（東 南東 南西 西 北西 北東）
 export type HexDir = 0 | 1 | 2 | 3 | 4 | 5;
 export const HEX_DIRS: readonly Hex[] = [
   { q: 1, r: 0 },
@@ -82,13 +80,17 @@ export function hexDisc(radius: number): Hex[] {
   return out;
 }
 
+const LINE_BOUNDARY_NUDGE = [1e-6, 2e-6] as const;
+
 export function hexLine(a: Hex, b: Hex): Hex[] {
   const n = hexDist(a, b);
   const [ax, ay] = hexToXY(a);
   const [bx, by] = hexToXY(b);
-  // 境目ちょうどで揺れないよう、わずかにずらす
   return Array.from({ length: n + 1 }, (_, i) => {
     const t = n ? i / n : 0;
-    return xyToHex(ax + (bx - ax) * t + 1e-6, ay + (by - ay) * t + 2e-6);
+    return xyToHex(
+      ax + (bx - ax) * t + LINE_BOUNDARY_NUDGE[0],
+      ay + (by - ay) * t + LINE_BOUNDARY_NUDGE[1],
+    );
   });
 }

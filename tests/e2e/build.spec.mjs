@@ -1,8 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { strip } from './util.mjs';
 
-// ゲーム全体との連携と、周囲のパネルを含む配置を E2E に残す。
-// パネル単体の状態更新・押下・スクロールは tests/browser/buildui.test.ts で検証する。
 const buttons = (page) => page.locator('#build [data-build="select"]');
 const head = (page) => page.locator('#build > button');
 const body = (page) => page.locator('#build > div');
@@ -30,7 +28,6 @@ async function populate(page, count = 4) {
 test.beforeEach(async ({ page }) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  // ネットワーク由来のフォント取得失敗は対象外。
   page.on('console', (message) => {
     if (message.type() === 'error' && !message.text().includes('Failed to load resource'))
       errors.push(message.text());

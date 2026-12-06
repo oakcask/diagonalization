@@ -10,9 +10,8 @@ export interface Sample {
 
 export interface Pace {
   j: number;
-  d: number; // 測った間の平均の速さ（毎秒）
-  a: number; // 一定の速さの成分（毎秒）
-  // 減速する成分 k·ln(τ)。τ は特異点の湧き出しと同じ時計の秒数で、毎秒 1 進む（φ_1 なら τ^k に比例する増え方）
+  d: number;
+  a: number;
   log?: { k: number; tau: number };
 }
 
@@ -68,12 +67,9 @@ export class PaceMeter {
   }
 }
 
-// 1/τ の、最後の h 秒での平均
-const meanInv = (tau: number, h: number) => Math.log(tau / (tau - h)) / h;
+const meanInverseClock = (tau: number, h: number) => Math.log(tau / (tau - h)) / h;
 
-// 区間の速さ r1、r2 を a + k/τ に当てはめる。clock は c の時点での τ。
-// turning でなければ、伸びるのは特異点の分だけなので a = 0 と分かっている
-function slowing(
+function fitDeceleratingPace(
   j: number,
   [a, b, c]: [Sample, Sample, Sample],
   r1: number,
@@ -83,23 +79,20 @@ function slowing(
   turning: boolean,
 ): Pick<Pace, 'a' | 'log'> | null {
   const h = c.t - b.t;
-  // φ_3 から上は区間ごとの補間なので、滑らかな減速として測れない
   if (j > 2 || clock <= c.t - a.t) return null;
-  const l2 = meanInv(clock, h);
+  const l2 = meanInverseClock(clock, h);
   if (!turning) return r2 > 0 ? { a: 0, log: { k: r2 / l2, tau: clock } } : null;
   if (r2 >= r1) return null;
   const l1 = Math.log((clock - h) / (clock - (c.t - a.t))) / (b.t - a.t);
-  // 減速が丸め誤差に埋もれるなら、一定の速さとみなす
   const blur = (8 * noise * l2) / (h * (l1 - l2));
   if (blur > 0.003 * r2) return null;
   const k = (r1 - r2) / (l1 - l2);
   const rest = r2 - k * l2;
   const part = rest / r2;
   if (part >= 0.01) return { a: rest, log: { k, tau: clock } };
-  // 時計よりずっと急な減速は、回路の頭打ちなどの折れ目。新しいほうの速さを採る
   if (part < -1) return { a: r2 };
   const tau = clock / (1 - part);
-  return { a: 0, log: { k: r2 / meanInv(tau, h), tau } };
+  return { a: 0, log: { k: r2 / meanInverseClock(tau, h), tau } };
 }
 
 export function measurePace(
@@ -120,7 +113,7 @@ export function measurePace(
     const r2 = (yc - yb) / (c.t - b.t);
     if (j < OMEGA && r2 > r1 * 1.05 + noise / (c.t - b.t)) continue;
     const d = (yc - ya) / (c.t - a.t);
-    return { j, d, ...(slowing(j, span, r1, r2, noise, clock, turning) ?? { a: d }) };
+    return { j, d, ...(fitDeceleratingPace(j, span, r1, r2, noise, clock, turning) ?? { a: d }) };
   }
   return null;
 }
@@ -142,7 +135,6 @@ export function waitFor(p: Pace, cur: Big, target: Big): Big | null {
       ? num(log.tau * Math.expm1(x))
       : pow10(num(Math.log10(log.tau) + x * Math.LOG10E));
   }
-  // a·w + k·ln(1 + w/τ) = gap
   let lo = 0;
   let hi = gap / a;
   for (let i = 0; i < 100; i++) {

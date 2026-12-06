@@ -1,8 +1,3 @@
-// 瓶の「増え方の法則」。ある座標 φ_j で一定量 d だけずらす関数として近似する。
-//   j = 0: 足し算    j = 1: 掛け算（log）   j = 2: 累乗（log log）
-//   3 ≤ j ≤ KLIM: 10↑^(j-1) の高さ    j = OMEGA: 矢印の入れ子の段数
-// 反復 f^n(x) = φ⁻¹(φ(x) + n·d) を閉じた式で計算する。
-
 import {
   add,
   arrowBig,
@@ -48,41 +43,36 @@ export function lowestCoord(x: Big, from = 0): number {
   return OMEGA;
 }
 
-// 0 に近い値の対数は大きな負になるので、0 で切る
-function coordAt(j: number, x: Big): number {
+function nonnegativeCoordinate(j: number, x: Big): number {
   return Math.max(0, phi(j, x).h);
 }
 
-// 物質 m より小さい流量の伸びが、物質に加わる割合。級が近いほど 1 に近い。
-// 普通の数なら足し算そのものなので 1
-function closeness(m: Big, flow: Big): number {
+function flowAccrualFraction(m: Big, flow: Big): number {
   if (cmp(flow, m) >= 0) return 1;
   const j = lowestCoord(m);
   if (j === 0) return 1;
-  return Math.min(1, coordAt(j, flow) / coordAt(j, m));
+  return Math.min(1, nonnegativeCoordinate(j, flow) / nonnegativeCoordinate(j, m));
 }
 
-// 物質 m に、流量が from から to へ伸びた分を足す。
-// 大きな数どうしの足し算は大きい方に吸収されるので、m を測れる座標の上で足す
 export function accrue(m: Big, from: Big, to: Big): Big {
   if (cmp(to, from) <= 0) return m;
   if (cmp(to, m) >= 0) return to;
   const j = lowestCoord(m);
-  const y = coordAt(j, m);
-  const next = y + (coordAt(j, to) - coordAt(j, from)) * closeness(m, to);
+  const y = nonnegativeCoordinate(j, m);
+  const next =
+    y +
+    (nonnegativeCoordinate(j, to) - nonnegativeCoordinate(j, from)) * flowAccrualFraction(m, to);
   return next > y ? max(m, phiInv(j, num(next))) : m;
 }
 
-// 燃やされて、流れ込んだ量を下回っている物質。peak を測れる座標の上の位置 y で持つ
-// （値に直すと端数が落ちる座標があるので、値のほうは毎回 y から求める）
 export interface Ebb {
-  peak: Big; // すでに数えた分の上限。流量がこれを超えたら、超えた分だけ物質に加わる
+  peak: Big;
   y: number;
-  net: number; // 正味の増える速さ（y の毎秒の変化）
+  net: number;
 }
 
 export function startEbb(m: Big): Ebb {
-  return { peak: m, y: coordAt(lowestCoord(m), m), net: 0 };
+  return { peak: m, y: nonnegativeCoordinate(lowestCoord(m), m), net: 0 };
 }
 
 export function ebbMatter(e: Ebb): Big {
@@ -93,24 +83,22 @@ export function ebbGrow(e: Ebb, from: Big, to: Big): Ebb {
   if (cmp(to, from) <= 0) return e;
   const peak = max(e.peak, to);
   const j = lowestCoord(peak);
-  const y = j === lowestCoord(e.peak) ? e.y : coordAt(j, ebbMatter(e));
-  const yt = coordAt(j, to);
+  const y = j === lowestCoord(e.peak) ? e.y : nonnegativeCoordinate(j, ebbMatter(e));
+  const yt = nonnegativeCoordinate(j, to);
   const near = j === 0 || yt >= y ? 1 : yt / y;
-  return { ...e, peak, y: y + (yt - coordAt(j, from)) * near };
+  return { ...e, peak, y: y + (yt - nonnegativeCoordinate(j, from)) * near };
 }
 
-// peak の級に応じた量を燃やす。frac = 1 で peak と同じだけの物質が尽きる
 export function ebbBurn(e: Ebb, frac: number): Ebb {
-  return { ...e, y: e.y - coordAt(lowestCoord(e.peak), e.peak) * frac };
+  return { ...e, y: e.y - nonnegativeCoordinate(lowestCoord(e.peak), e.peak) * frac };
 }
 
-// 前の物質 m からの、座標の上での変化
 export function ebbDelta(e: Ebb, m: Big): number {
-  return e.y - coordAt(lowestCoord(e.peak), m);
+  return e.y - nonnegativeCoordinate(lowestCoord(e.peak), m);
 }
 
 export function ebbFull(e: Ebb): boolean {
-  return e.y >= coordAt(lowestCoord(e.peak), e.peak);
+  return e.y >= nonnegativeCoordinate(lowestCoord(e.peak), e.peak);
 }
 
 function shift(j: number, d: number, x: Big, n: Big): Big {
@@ -128,14 +116,13 @@ export function applyLaw(law: Law, x: Big, n: Big): Big {
   return shift(law.j, law.d, x, n);
 }
 
-// 対角化炉：法則を L 段持ち上げて1回適用する。L が巨大なら矢印の本数そのものが大きくなる。
 export function applyLifted(law: Law, x: Big, m: Big): Big {
   const once = applyLaw(law, x, num(1));
   if (law.kind === 'const') return once;
   if (law.j >= OMEGA) return applyLaw(law, x, add(m, num(1)));
   if (isPlain(m) && m.h < 1) return once;
   const L = isPlain(m) ? num(Math.floor(m.h)) : m;
-  const K = add(num(law.j - 1), L); // 矢印の本数
+  const K = add(num(law.j - 1), L);
   if (isPlain(K) && K.h + 1 < OMEGA) {
     const j2 = Math.floor(K.h) + 1;
     return max(once, phiInv(j2, add(phi(j2, x), num(1))));
@@ -158,7 +145,6 @@ export function measureLaw(f: (x: Big) => Big): Law {
   for (let i = 0; i < 5; i++) xs.push(f(xs[i]));
   for (let j = 0; j <= OMEGA; j++) {
     if (j > 3 && j < OMEGA) {
-      // 値が届いていない高い段は飛ばす
       const top = xs[xs.length - 1];
       if (top.n === 0 && top.k + 1 < j - 1) continue;
     }

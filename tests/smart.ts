@@ -27,7 +27,7 @@ import {
 } from '../src/core/tech';
 import { cellsOf } from '../src/core/wiring';
 import { type Block, build, hooks, type Placer, runUntil, STD_PLANS, strip } from './bot';
-import { type Buy, IDLE_LIMIT } from './evaluate';
+import { type Buy, IDLE_LIMIT_SECONDS } from './evaluate';
 import { gateAt, type Layout, layoutPlacer, searchLayout } from './layout';
 
 const POWER_ROWS = [5, 7, 9, 11];
@@ -115,24 +115,26 @@ const net = (s: GameState, id: number | null) => {
 export interface Plan {
   chain: Block[];
   buy: Buy;
-  pay: number; // 元が取れるまでの秒数がこれ未満なら、発電用の瓶を置く（0 なら置かない）
-  // 主流に瓶を使うブロックを置く直前に、発電用の瓶を外す。2台目以降の建設費の倍率は瓶の種類によらず
-  // 数で決まるので、安い瓶を並べたままだと高い瓶が倍々になる。外した瓶は半額が返り、あとで置き直す
-  clear: boolean;
-  first: boolean; // 発電用の瓶を、主流より先に建てる
-  // 詰め直し：世代のはじめに発電用の瓶をこの数だけ並べて詰め直し、まとめた瓶で始め直す（0 ならしない）。
-  // マップが空になるので、2台目以降の建設費の倍率は最初からになる
-  sub: number;
+  maxPowerPaybackSeconds: number;
+  removePowerBeforeMainBottle: boolean;
+  prioritizePowerConstruction: boolean;
+  initialRebottleCount: number;
 }
 
 export interface PowerLog {
   placed: number;
   swapped: number;
-  cleared: number; // 主流の瓶のために外した回数
+  cleared: number;
 }
 
-function powerTick(s: GameState, pay: number, first: boolean, log: PowerLog, most = Infinity) {
-  if (pay <= 0 || s.targetReached) return;
+function powerTick(
+  s: GameState,
+  maxPowerPaybackSeconds: number,
+  prioritizePowerConstruction: boolean,
+  log: PowerLog,
+  most = Infinity,
+) {
+  if (maxPowerPaybackSeconds <= 0 || s.targetReached) return;
   if (s.buildings.some((b) => !b.built && isPower(b))) return;
   const cands = s.bottles.filter((b) => b.power - b.upkeep > 0.5);
   if (!cands.length) return;
@@ -160,7 +162,7 @@ function powerTick(s: GameState, pay: number, first: boolean, log: PowerLog, mos
       }
     }
   }
-  if (!best || best.back > pay) return;
+  if (!best || best.back > maxPowerPaybackSeconds) return;
   if (!s.unlocked.includes('bottle')) {
     if (canResearch(s, 'unlock-bottle')) startResearch(s, 'unlock-bottle');
     return;
@@ -189,7 +191,7 @@ function powerTick(s: GameState, pay: number, first: boolean, log: PowerLog, mos
   }
   if (!b) return;
   (b as Tagged).pw = true;
-  if (first) b.buildPriority = 1;
+  if (prioritizePowerConstruction) b.buildPriority = 1;
 }
 
 const usesBottle = (bl: Block) =>
@@ -204,11 +206,16 @@ export interface GenRun {
   power: PowerLog;
   bought: Record<string, number>;
   supply: Derived['breakdown'] | null;
-  bottles: number[]; // 発電用に置いた瓶の id
-  sub?: string; // 詰め直した瓶
+  bottles: number[];
+  sub?: string;
 }
 
-export function runGen(s: GameState, plan: Plan, limit = IDLE_LIMIT, terrain = false): GenRun {
+export function runGen(
+  s: GameState,
+  plan: Plan,
+  limit = IDLE_LIMIT_SECONDS,
+  terrain = false,
+): GenRun {
   const list = [...plan.buy.list];
   s.researchShare = plan.buy.share;
   const before: Record<string, number> = { ...s.tech };
@@ -224,10 +231,10 @@ export function runGen(s: GameState, plan: Plan, limit = IDLE_LIMIT, terrain = f
     bottles: [],
   };
   const t0 = s.time;
-  let phase: 'pre' | 'build' | 'run' = plan.sub > 0 ? 'pre' : 'build';
+  let phase: 'pre' | 'build' | 'run' = plan.initialRebottleCount > 0 ? 'pre' : 'build';
   for (const n of treeOf(s).nodes) if (n.upkeep) setTechStop(s, n.id, true);
-  hooks.buildLimit = IDLE_LIMIT;
-  hooks.powerLimit = IDLE_LIMIT;
+  hooks.buildLimit = IDLE_LIMIT_SECONDS;
+  hooks.powerLimit = IDLE_LIMIT_SECONDS;
   hooks.strict = true;
   hooks.fastAfter = 900;
   hooks.deadline = limit;
@@ -239,8 +246,8 @@ export function runGen(s: GameState, plan: Plan, limit = IDLE_LIMIT, terrain = f
     }
     if (phase === 'run' && !st.buildings.some((b) => !b.built))
       for (const id of [...(st.techStop ?? [])]) setTechStop(st, id, false);
-    if (phase === 'pre') powerTick(st, Infinity, true, r.power, plan.sub);
-    else powerTick(st, plan.pay, plan.first, r.power);
+    if (phase === 'pre') powerTick(st, Infinity, true, r.power, plan.initialRebottleCount);
+    else powerTick(st, plan.maxPowerPaybackSeconds, plan.prioritizePowerConstruction, r.power);
   };
   hooks.need = (st, types) => {
     for (const t of types) {
@@ -255,7 +262,7 @@ export function runGen(s: GameState, plan: Plan, limit = IDLE_LIMIT, terrain = f
           for (const id of [...pre, n?.id ?? '']) if (canResearch(st, id)) startResearch(st, id);
           return st.unlocked.includes(t);
         },
-        IDLE_LIMIT,
+        IDLE_LIMIT_SECONDS,
       );
     }
   };
@@ -270,8 +277,12 @@ export function runGen(s: GameState, plan: Plan, limit = IDLE_LIMIT, terrain = f
       }
       if (!s.bottles.some((b) => b.power - b.upkeep > 0.5)) throw new Error('nosub');
       const built = () => s.buildings.filter((b) => isPower(b) && b.built).length;
-      runUntil(s, () => built() >= plan.sub && s.buildings.every((b) => b.built), IDLE_LIMIT);
-      if (built() < plan.sub) throw new Error('sub');
+      runUntil(
+        s,
+        () => built() >= plan.initialRebottleCount && s.buildings.every((b) => b.built),
+        IDLE_LIMIT_SECONDS,
+      );
+      if (built() < plan.initialRebottleCount) throw new Error('sub');
       const b = ascend(s, true);
       r.sub = `#${b.id} power=${b.power.toFixed(1)} upkeep=${b.upkeep.toFixed(1)} build=${b.build.toFixed(0)}`;
       hooks.deadline = limit - (s.time - t0);
@@ -290,7 +301,7 @@ export function runGen(s: GameState, plan: Plan, limit = IDLE_LIMIT, terrain = f
     const placer = {
       ...inner,
       block(st: GameState, bl: Block) {
-        if (plan.clear && usesBottle(bl))
+        if (plan.removePowerBeforeMainBottle && usesBottle(bl))
           for (const b of st.buildings.filter(isPower)) {
             remove(st, b);
             r.power.cleared++;
@@ -300,7 +311,7 @@ export function runGen(s: GameState, plan: Plan, limit = IDLE_LIMIT, terrain = f
     };
     build(s, plan.chain, undefined, placer);
     phase = 'run';
-    const w = runUntil(s, () => s.targetReached || s.status !== 'play', IDLE_LIMIT);
+    const w = runUntil(s, () => s.targetReached || s.status !== 'play', IDLE_LIMIT_SECONDS);
     if (s.status === 'collapsed') throw new Error('collapsed');
     if (!s.targetReached) throw new Error('stuck');
     r.ready = s.time - t0;
@@ -372,19 +383,19 @@ const repeat = (id: string, n: number) => Array<string>(n).fill(id);
 
 interface Attempt {
   r: GenRun;
-  end: GameState; // 目標に届いた時点（アセンション前）
+  end: GameState;
 }
 
 export interface SearchOpt {
   maxLen?: number;
-  keep?: number; // 主流の候補をいくつ残して磨くか
+  keep?: number;
   rounds?: number;
   beam?: number;
   pays?: number[];
   seed?: number;
   say?: (...a: unknown[]) => void;
   onGen?: (g: number, nodes: Node[]) => void;
-  start?: Node[]; // 途中の世代から始める
+  start?: Node[];
 }
 
 const PAYS = [0, 60, 180, 600, 1800];
@@ -406,7 +417,7 @@ export function searchGen(start: GameState, opt: SearchOpt): Attempt[] {
   };
   const time = (a: Attempt | null) => (a?.r.ok ? a.r.ready : Infinity);
   let pool: Attempt[] = [];
-  const cutoff = () => (pool.length >= keep ? time(pool[pool.length - 1]) : IDLE_LIMIT);
+  const cutoff = () => (pool.length >= keep ? time(pool[pool.length - 1]) : IDLE_LIMIT_SECONDS);
   const push = (a: Attempt) => {
     if (!a.r.ok) return;
     pool = [...pool, a].sort((x, y) => time(x) - time(y)).slice(0, keep);
@@ -430,11 +441,19 @@ export function searchGen(start: GameState, opt: SearchOpt): Attempt[] {
     for (const chain of cand)
       push(
         attempt(
-          { chain, buy: { list, share: 0.5 }, pay: 0, clear: false, first: false, sub: 0 },
+          {
+            chain,
+            buy: { list, share: 0.5 },
+            maxPowerPaybackSeconds: 0,
+            removePowerBeforeMainBottle: false,
+            prioritizePowerConstruction: false,
+            initialRebottleCount: 0,
+          },
           cutoff(),
         ),
       );
-  const plain = (a: Attempt) => a.r.plan.pay === 0 && a.r.plan.sub === 0;
+  const plain = (a: Attempt) =>
+    a.r.plan.maxPowerPaybackSeconds === 0 && a.r.plan.initialRebottleCount === 0;
   let bestPlain: Attempt | null = pool[0] ?? null;
   const out: Attempt[] = [];
   for (const p of pool) {
@@ -442,14 +461,28 @@ export function searchGen(start: GameState, opt: SearchOpt): Attempt[] {
     for (let i = 0; i < rounds; i++) {
       let nx = cur;
       const tries: Plan[] = [];
-      for (const pay of pays)
-        for (const clear of [false, true])
-          for (const first of [false, true])
-            if (pay > 0 || (!clear && !first)) tries.push({ ...cur.r.plan, pay, clear, first });
+      for (const maxPowerPaybackSeconds of pays)
+        for (const removePowerBeforeMainBottle of [false, true])
+          for (const prioritizePowerConstruction of [false, true])
+            if (
+              maxPowerPaybackSeconds > 0 ||
+              (!removePowerBeforeMainBottle && !prioritizePowerConstruction)
+            )
+              tries.push({
+                ...cur.r.plan,
+                maxPowerPaybackSeconds,
+                removePowerBeforeMainBottle,
+                prioritizePowerConstruction,
+              });
       if (g >= 2)
-        for (const sub of [0, 2, 3, 4])
-          if (sub !== cur.r.plan.sub)
-            tries.push({ ...cur.r.plan, sub, pay: cur.r.plan.pay || 600, clear: true });
+        for (const initialRebottleCount of [0, 2, 3, 4])
+          if (initialRebottleCount !== cur.r.plan.initialRebottleCount)
+            tries.push({
+              ...cur.r.plan,
+              initialRebottleCount,
+              maxPowerPaybackSeconds: cur.r.plan.maxPowerPaybackSeconds || 600,
+              removePowerBeforeMainBottle: true,
+            });
       for (const id of ids)
         for (const n of [1, 3])
           for (const share of [0.3, 0.8])
@@ -496,10 +529,10 @@ export function smartSearch(tree: TechTree, opt: SearchOpt = {}): Node[] {
                 {
                   chain: [],
                   buy: { list: [], share: 0.5 },
-                  pay: 0,
-                  clear: false,
-                  first: false,
-                  sub: 0,
+                  maxPowerPaybackSeconds: 0,
+                  removePowerBeforeMainBottle: false,
+                  prioritizePowerConstruction: false,
+                  initialRebottleCount: 0,
                 },
                 1,
               ),
@@ -532,7 +565,7 @@ export function smartSearch(tree: TechTree, opt: SearchOpt = {}): Node[] {
       for (const n of nodes) n.total = Infinity;
       break;
     }
-    nodes = prune(next, beam);
+    nodes = pruneByTimeCostAndPower(next, beam);
     say(`G${g}: ${nodes.map((n) => mmss(n.total)).join(' / ')}`);
     opt.onGen?.(g, nodes);
     if (!Number.isFinite(nodes[0]?.total)) break;
@@ -540,9 +573,7 @@ export function smartSearch(tree: TechTree, opt: SearchOpt = {}): Node[] {
   return nodes;
 }
 
-// 合計時間だけで切ると、今の世代で少し速いが瓶を高くした（複製の割増）系統ばかり残る。
-// （合計時間, 最新の瓶の建設費, 瓶の出力）でパレート非劣なものを時間順に優先し、残りを時間順で埋める。
-function prune(next: Node[], beam: number): Node[] {
+function pruneByTimeCostAndPower(next: Node[], beam: number): Node[] {
   const sorted = next.sort((a, b) => a.total - b.total);
   const last = (n: Node) => n.s.bottles.at(-1);
   const kept: Node[] = [];
@@ -582,7 +613,7 @@ export function describe(n: Node): string {
       .map(([k, v]) => k + v)
       .join(',');
     lines.push(
-      `  G${r.gen} ${r.ok ? mmss(r.ready) : `×${r.why}`} chain=${r.plan.chain.map(short).join('')} pay=${r.plan.pay}${r.plan.clear ? ' clear' : ''}${r.plan.first ? ' first' : ''} share=${r.plan.buy.share} [${bought}]`,
+      `  G${r.gen} ${r.ok ? mmss(r.ready) : `×${r.why}`} chain=${r.plan.chain.map(short).join('')} pay=${r.plan.maxPowerPaybackSeconds}${r.plan.removePowerBeforeMainBottle ? ' clear' : ''}${r.plan.prioritizePowerConstruction ? ' first' : ''} share=${r.plan.buy.share} [${bought}]`,
       `     supply: ${parts}`,
       ...(r.sub ? [`     rebottled first: ${r.sub}`] : []),
       `     power bottles: ${r.bottles.map((id) => `#${id}`).join(' ') || '-'} (placed ${r.power.placed}, swapped ${r.power.swapped}, cleared ${r.power.cleared})${r.drop ? ' → dropped before ascend' : ''}`,
@@ -598,7 +629,7 @@ export function replay(tree: TechTree, seed: number, runs: Node['runs'], terrain
   const s = newGame(seed, tree);
   const out: { gen: number; ok: boolean; why: string; ready: number }[] = [];
   for (const run of runs) {
-    const r = runGen(s, run.plan, IDLE_LIMIT, terrain);
+    const r = runGen(s, run.plan, IDLE_LIMIT_SECONDS, terrain);
     if (r.ok && s.gen < 7) {
       const b = finish(s, run.drop ?? false);
       if (b.law.kind !== 'shift' || b.law.j < LAW_FLOOR[r.gen - 1]) {

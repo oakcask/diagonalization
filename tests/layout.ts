@@ -17,15 +17,15 @@ import {
   remove,
 } from '../src/core/sim';
 import { rimOf } from '../src/core/terrain';
-import { type Block, GEN_RATIO, type Placer } from './bot';
+import { type Block, MAIN_FLOW_RETAINED_RATIO, type Placer } from './bot';
 
 export interface LayoutOpt {
   mirror: boolean;
   seed?: number;
   gate?: Hex;
   beam?: number;
-  samples?: number; // 状態ごとに試す置き方の数（反転の有無によらず同じ）
-  hand?: -1 | 0 | 1; // 主流をどちら回りに 180° 以上巻かせるか（1 は時計回り）
+  samples?: number;
+  hand?: -1 | 0 | 1;
 }
 
 interface Item extends MiniItem {
@@ -33,7 +33,7 @@ interface Item extends MiniItem {
   ratio?: number;
 }
 interface Path {
-  cells: Hex[]; // 出口のマスから入口のマスまで（両端は設備）
+  cells: Hex[];
   kind: PipeKind;
 }
 interface Step {
@@ -44,19 +44,19 @@ interface State {
   used: Set<string>;
   items: Item[];
   steps: Step[];
-  direct: Set<string>; // 直結してよい口の組
-  tip: AbsolutePort<Item>; // 主流の先端
-  flow: Hex[]; // 主流が通るマス
-  exit: Hex[]; // 先端から具現化装置まで
+  direct: Set<string>;
+  tip: AbsolutePort<Item>;
+  flow: Hex[];
+  exit: Hex[];
   score: number;
 }
 
 export interface Layout {
   gate: Hex;
   steps: Step[];
-  starts: Hex[][]; // steps を i 個置いた時点での、先端から具現化装置までの経路
+  starts: Hex[][];
   area: number;
-  turns: number; // 主流の曲がりの合計（60°単位、時計回りが正）
+  turns: number;
   mirrored: number;
   flippable: number;
 }
@@ -280,7 +280,7 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
       const ps = absolutePorts(sp);
       const swap = rand() < 0.5;
       const [main, side] = swap ? [ps[2], ps[1]] : [ps[1], ps[2]];
-      const keep = bl.t === 'gen' ? GEN_RATIO : (bl.ratio ?? 0.5);
+      const keep = bl.t === 'gen' ? MAIN_FLOW_RETAINED_RATIO : (bl.ratio ?? 0.5);
       sp.ratio = swap ? 1 - keep : keep;
       d.through(sp, ps[0], main);
       if (bl.t === 'gen') {

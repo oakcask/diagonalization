@@ -267,7 +267,7 @@ describe('antimatter shortage', () => {
 
   it('slows the growth of matter', () => {
     const { s, short } = setup(10);
-    short(0.5); // 毎秒 10 × 0.5 / 60 ほど燃える
+    short(0.5);
     run(s, 2);
     expect(s.matter.h).toBeGreaterThan(11.5);
     expect(s.matter.h).toBeLessThan(11.9);
@@ -281,7 +281,7 @@ describe('antimatter shortage', () => {
     const { s, short } = setup(6000);
     short(0.5);
     const events: GameEvent[] = [];
-    run(s, 60, events); // 正味で毎秒 −50 ほど
+    run(s, 60, events);
     expect(s.status).toBe('play');
     expect(s.matter.h).toBeGreaterThan(2900);
     expect(s.matter.h).toBeLessThan(3200);

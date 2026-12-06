@@ -18,7 +18,6 @@ function drawWithoutReplacement(key: string, messages: readonly string[]): strin
 const fill = (t: string, v: Record<string, string | number>) =>
   t.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
 
-// 下の世界が育ったときの一言（第1層）。ことわざ・格言・ネットミームのもじり。段階は STAGE_NAMES の順
 const STAGE_LINES: readonly (readonly string[])[] = [
   [
     '千里の道も一歩から。グラハム数への道も、ひと粒から',

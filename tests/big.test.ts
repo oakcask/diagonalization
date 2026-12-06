@@ -6,6 +6,7 @@ import {
   cmp,
   fmt,
   hyper,
+  KLIM,
   log10,
   mulNum,
   nestCoord,
@@ -13,10 +14,44 @@ import {
   norm,
   num,
   pow10,
+  toNumber,
 } from '../src/core/big';
-import { accrue, applyLaw, applyLifted, describeLaw, measureLaw, OMEGA } from '../src/core/law';
+import {
+  accrue,
+  applyLaw,
+  applyLifted,
+  describeLaw,
+  measureLaw,
+  OMEGA,
+  phi,
+  phiInv,
+} from '../src/core/law';
 
 describe('Big', () => {
+  it('represents h directly at k=0 and as the height of k arrows at n=0', () => {
+    expect(norm(0, 0, 42)).toEqual(num(42));
+    expect(norm(0, 1, 30)).toEqual(pow10(num(30)));
+    for (const arrows of [2, 3, 4, 20]) expect(norm(0, arrows, 10)).toEqual(hyper(arrows, num(10)));
+    expect(toNumber(norm(0, 2, 1.5))).toBeCloseTo(10 ** Math.sqrt(10), 8);
+  });
+
+  it('n counts repeated nesting of the arrow count', () => {
+    const inner = hyper(4, num(10));
+    const nested = arrowBig(inner, num(10));
+    expect(nested).toEqual({ n: 1, k: 4, h: 10 });
+    expect(arrowBig(nested, num(10))).toEqual({ n: 2, k: 4, h: 10 });
+  });
+
+  it('normalizes overflowing heights and arrow counts into the next level', () => {
+    expect(num(1e10)).toEqual({ n: 0, k: 1, h: 10 });
+    expect(norm(0, KLIM, 10)).toEqual({ n: 1, k: 0, h: KLIM });
+    expect(norm(0, 1, 1e10).k).toBe(2);
+  });
+
+  it('rounds an exponent boundary without displaying a mantissa of ten', () => {
+    expect(fmt(norm(0, 1, 12.999999999999998))).toBe('1.00e13');
+  });
+
   it('formats and orders', () => {
     expect(fmt(num(123))).toBe('123');
     const g = pow10(num(100));
@@ -83,6 +118,26 @@ describe('accrue', () => {
 });
 
 describe('Law', () => {
+  it.each([
+    [0, num(10), 2, num(16)],
+    [1, num(100), 2, num(1e8)],
+    [2, pow10(num(10)), Math.log10(2), pow10(num(80))],
+  ])('iteration shifts coordinate %i by count times the law step', (j, value, d, expected) => {
+    const result = applyLaw({ kind: 'shift', j, d }, value, num(3));
+    expect(result.n).toBe(expected.n);
+    expect(result.k).toBe(expected.k);
+    expect(result.h).toBeCloseTo(expected.h, 8);
+  });
+
+  it('higher coordinates measure hyperoperation height and invert back to the value', () => {
+    for (const j of [3, 4, 5, 20]) {
+      const value = hyper(j - 1, num(10));
+      expect(phi(j, value)).toEqual(num(10));
+      expect(phiInv(j, num(10))).toEqual(value);
+      expect(applyLaw({ kind: 'shift', j, d: 2 }, value, num(3))).toEqual(hyper(j - 1, num(16)));
+    }
+  });
+
   it('measures multiplicative / power / exponential', () => {
     const m = measureLaw((x) => mulNum(x, 1e4));
     expect(m).toMatchObject({ kind: 'shift', j: 1 });

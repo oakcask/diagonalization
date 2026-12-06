@@ -36,14 +36,14 @@ const RAIN_N = 1600;
 const RAIN_START_HEIGHT = 34;
 
 const AU = PLANET_RADIUS * 12;
-const START_TURN = 1.83 + 8 * Math.PI * 2; // 公転を始める時期（J2000.0 から約8年後）。地球が画面の中を通って軌道に乗る
+const START_TURN = 1.83 + 8 * Math.PI * 2;
 const SOLAR_SYSTEM_LIFT_HEIGHT = 9;
 const EARTH_RADIANS_PER_SECOND = 0.16;
 const OUTER_PLANET_TIME_MULTIPLIER = 8;
 
 const GALAXY_R = 40;
 const SUN_RADIUS_FRACTION = 0.55;
-const SUN_ANGLE = -1.05; // 銀河の中での太陽系の向き。黄道面の向きもこれで決まる
+const SUN_ANGLE = -1.05;
 const GALAXY_SPEED = 0.08;
 const GALAXY_COLLAPSE_ZOOM = 3.2;
 
@@ -81,7 +81,7 @@ function galaxyArms(): ArmSpec[] {
   return arms;
 }
 
-const WEB = { n: 80000, radius: 108, half: 12, cell: 25 };
+const WEB = { galaxyCount: 80000, radius: 108, halfThickness: 12, voidSpacing: 25 };
 const WEB_SIZE = 0.9;
 
 let seedA = 1;
@@ -123,7 +123,7 @@ function makeRain(
   amount: THREE.IUniform<number>,
 ): THREE.LineSegments {
   seedA = 31;
-  const pos = new Float32Array(RAIN_N * 6); // (x, 落ち始めの位相, z) を線の両端に
+  const pos = new Float32Array(RAIN_N * 6);
   const tip = new Float32Array(RAIN_N * 2);
   for (let i = 0; i < RAIN_N; i++) {
     const r = Math.sqrt(random()) * 56;
@@ -280,7 +280,6 @@ function coastAt(phi: number): number {
 }
 function onLand(x: number, z: number, pad = 0): boolean {
   const theta = Math.atan(Math.hypot(x, z) / PLANET_RADIUS);
-  // SphereGeometry の経度は (x, z) = (-cos, sin) の向きに進む
   return theta < coastAt(Math.atan2(z, -x)) - pad / PLANET_RADIUS;
 }
 
@@ -412,9 +411,9 @@ interface Grower {
   a: number;
   b: number;
   mode: 'scale' | 'rise';
-  half: number; // 'rise' で地面から持ち上げる、形の下半分の高さ
-  gone?: [number, number]; // この間で消えていく（森は村と都市に切り開かれる）
-  last: number; // 前のフレームの育ち具合。変わらなければ並べ直さない
+  half: number;
+  gone?: [number, number];
+  last: number;
 }
 
 type Placed = { x: number; z: number; s: THREE.Vector3; lift: number; yaw?: number };
@@ -444,8 +443,8 @@ export class WorldView {
   private system = new THREE.Group();
   private sunMat: THREE.SpriteMaterial;
   private sun: THREE.Sprite;
-  private earthTilt: THREE.Quaternion; // 画面の縦から実際の自転軸への回転
-  private orbitMats: THREE.LineBasicMaterial[] = []; // PLANETS の順
+  private earthTilt: THREE.Quaternion;
+  private orbitMats: THREE.LineBasicMaterial[] = [];
   private planets: {
     mesh: THREE.Mesh;
     mats: THREE.Material[];
@@ -471,7 +470,7 @@ export class WorldView {
   constructor() {
     seedA = 11;
     const pos = new Float32Array(DUST_N * 3);
-    const fall = new Float32Array(DUST_N * 3); // 現れる進み具合、落ち始める高さ、揺れの位相
+    const fall = new Float32Array(DUST_N * 3);
     for (let i = 0; i < DUST_N; i++) {
       const r = Math.sqrt(random()) * 58;
       const a = random() * Math.PI * 2;
@@ -518,7 +517,7 @@ export class WorldView {
     growLand(this.planetMat, this.land, this.heat);
     this.planet = new THREE.Mesh(new THREE.SphereGeometry(PLANET_RADIUS, 96, 64), this.planetMat);
     this.planet.position.y = -PLANET_RADIUS;
-    this.planet.renderOrder = -2; // 大地 → 海 → 塵の順に重ねる
+    this.planet.renderOrder = -2;
     const seaTex = planetTexture();
     this.seaMat = new THREE.MeshStandardMaterial({
       map: seaTex,
@@ -757,7 +756,7 @@ export class WorldView {
       );
       this.system.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(path), lm));
       if (k === EARTH) return;
-      const r = PLANET_RADIUS * pl.size ** 0.8;
+      const r = PLANET_RADIUS * pl.radiusEarths ** 0.8;
       const mesh = new THREE.Mesh<THREE.SphereGeometry, THREE.Material>(
         new THREE.SphereGeometry(r, 32, 20),
       );
@@ -822,7 +821,7 @@ export class WorldView {
 
   private paintGrowers(tex: THREE.CanvasTexture) {
     const g = requireValue((tex.image as HTMLCanvasElement).getContext('2d'));
-    const px = 512 / (Math.PI * PLANET_RADIUS); // 地表の長さ 1 がテクスチャの縦の何ピクセルか
+    const px = 512 / (Math.PI * PLANET_RADIUS);
     for (const gr of this.growers) {
       if (gr.gone) continue;
       const hex = (gr.mesh.material as THREE.MeshStandardMaterial).color.getHexString();
@@ -873,7 +872,7 @@ export class WorldView {
       return { g, m };
     };
     const standardNormalApproximation = () =>
-      (random() + random() + random() + random() - 2) * 1.732; // 標準偏差 1
+      (random() + random() + random() + random() - 2) * 1.732;
 
     type Star = { t: number; y: number; off: number; own: number; arm: ArmSpec | null; sz: number };
     const stars: Star[] = [];
@@ -896,7 +895,7 @@ export class WorldView {
         } else {
           t = a.from + (a.to - a.from) * random() ** 0.9;
           off = standardNormalApproximation();
-          if (off < 0) off *= 0.6; // 腕の内側の縁はくっきり、外側はぼんやり
+          if (off < 0) off *= 0.6;
         }
         t = Math.max(0.04, t);
         off *= (a.width / Math.max(t, 0.1)) * (1 + 0.35 * Math.sin(t * 23 + k * 2));
@@ -905,7 +904,7 @@ export class WorldView {
           if (random() < 0.5) c0.setHSL(0.93 + random() * 0.04, 0.7, 0.45 + random() * 0.1);
           else c0.setHSL(0.58 + random() * 0.04, 0.75, 0.55 + random() * 0.15);
         } else if (random() > (t - 0.08) / 0.3) {
-          c0.setHSL(0.08 + random() * 0.05, 0.6, 0.5 + random() * 0.25); // 内側は年老いた星で黄色い
+          c0.setHSL(0.08 + random() * 0.05, 0.6, 0.5 + random() * 0.25);
         } else {
           c0.setHSL(0.57 + random() * 0.08, 0.5, 0.5 + random() * 0.35);
         }
@@ -936,7 +935,7 @@ export class WorldView {
       });
     }
     const n = stars.length;
-    const arm = new Float32Array(n * 4); // 太陽系の腕か、現れる順の乱れ、腕の向き、巻きの強さ
+    const arm = new Float32Array(n * 4);
     const sz = new Float32Array(n);
     const arms = points(n, 0.9, (i, c) => {
       const s = stars[i];
@@ -996,11 +995,11 @@ export class WorldView {
   private makeUniverse(): THREE.Points {
     seedA = 123;
     const web = makeWeb(WEB, random);
-    const col = new Float32Array(WEB.n * 3);
-    const look = new Float32Array(WEB.n * 2); // 明るさ、現れる順の乱れ
+    const col = new Float32Array(WEB.galaxyCount * 3);
+    const look = new Float32Array(WEB.galaxyCount * 2);
     const c = new THREE.Color();
     const warm = new THREE.Color();
-    for (let i = 0; i < WEB.n; i++) {
+    for (let i = 0; i < WEB.galaxyCount; i++) {
       const k = web.node[i];
       c.setHSL(0.64 + random() * 0.12, 0.55, 0.6 + random() * 0.2);
       c.lerp(warm.setHSL(0.07 + random() * 0.05, 0.85, 0.68), k * 0.85);
@@ -1031,7 +1030,7 @@ export class WorldView {
       float pulled = smoothstep(wait, wait + 0.4, uGather);
       transformed = mix(from, position, pulled) * uZoom;
       vGrow = look.x * (0.45 + 0.55 * pulled)
-        * (1.0 - smoothstep(${(WEB.half - 4).toFixed(1)}, ${(WEB.half + 1).toFixed(1)}, abs(transformed.y)))
+        * (1.0 - smoothstep(${(WEB.halfThickness - 4).toFixed(1)}, ${(WEB.halfThickness + 1).toFixed(1)}, abs(transformed.y)))
         * (1.0 - smoothstep(${(WEB.radius * 0.65).toFixed(1)}, ${WEB.radius.toFixed(1)}, length(transformed.xz)));`,
     );
     const p = new THREE.Points(g, m);
@@ -1122,7 +1121,7 @@ export class WorldView {
     const q = p - CLOUD;
     const z =
       sm(q, 0, 1.6) * 1.6 + sm(q, 1.6, 2.3) * 1.5 + sm(q, 2.4, 2.85) * 2.04 + sm(q, 2.9, 3.4) * 1.3;
-    const out = sm(q, 3.9, 4.45); // 銀河が1つの粒になるまで引く
+    const out = sm(q, 3.9, 4.45);
     const scale = 0.25 ** z;
     const centerUp = sm(q, 0, 1.6);
     this.surface.scale.setScalar(scale);
@@ -1184,7 +1183,7 @@ export class WorldView {
     this.sunMat.opacity = sys * away;
     this.sun.scale.setScalar(Math.max(PLANET_RADIUS * 5, (1.6 + 0.8 * sm(q, 2.9, 3.3)) / scale));
     this.orbitMats.forEach((m, k) => {
-      m.opacity = sys * 0.5 * shown * (1 - sm(PLANETS[k].a * AU * scale, 50, 110));
+      m.opacity = sys * 0.5 * shown * (1 - sm(PLANETS[k].semiMajorAxisAu * AU * scale, 50, 110));
     });
     this.surface.visible = scale * PLANET_RADIUS > 0.06 || q < 2;
     const galFade = 1 - sm(out, 0.5, 0.95);

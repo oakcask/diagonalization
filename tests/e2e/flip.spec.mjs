@@ -12,7 +12,7 @@ const flip = (page) => page.locator('#inspector [data-act="flip"]');
 test.beforeEach(async ({ page }) => {
   await page.goto('/?seed=3&autostart=1&tree=legacy');
   await page.waitForFunction(() => window.game?.s);
-  await page.keyboard.press('t'); // 研究パネルを閉じる
+  await page.keyboard.press('t');
   await page.evaluate(strip);
 });
 

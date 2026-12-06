@@ -1,11 +1,11 @@
 import { HEX_DIRS, type Hex, type HexDir, hexDist, hexKey, hexLine, hexToXY, xyToHex } from './hex';
 
-export type Point = readonly [number, number]; // hexToXY と同じ平面座標
+export type Point = readonly [x: number, y: number];
 
 export interface Stroke {
-  at: Hex; // 最後に通ったマス
-  dir: HexDir | null; // そこへ入った向き
-  point: Point; // 最後のポインタの位置
+  at: Hex;
+  dir: HexDir | null;
+  point: Point;
 }
 
 const TURN_CAPTURE_RADIUS = Math.sqrt(3) / 4;
@@ -39,8 +39,8 @@ function nextCell({ at, dir }: Stroke, p: Point): Hex | null {
     const along = (p[0] - cx) * ux + (p[1] - cy) * uy;
     const off = Math.abs((p[1] - cy) * ux - (p[0] - cx) * uy);
     if (along > 0 && off < STRAIGHT_MAX_LATERAL_DRIFT) {
-      // ほかの向きのほうが近い（30° を超える）うちは、曲がるつもりかもしれないので待つ
-      if (along < STRAIGHT_ADVANCE_DISTANCE || off * Math.sqrt(3) > along) return null;
+      const outsideStraightHeading = off * Math.sqrt(3) > along;
+      if (along < STRAIGHT_ADVANCE_DISTANCE || outsideStraightHeading) return null;
       const n = Math.floor(along + 1 - STRAIGHT_ADVANCE_DISTANCE);
       return { q: at.q + HEX_DIRS[dir].q * n, r: at.r + HEX_DIRS[dir].r * n };
     }

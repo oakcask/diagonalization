@@ -55,10 +55,10 @@ it('Pop が生まれて設備で働く既定ツリーでグラハム数まで到
       const result = runGen(s, {
         chain,
         buy: { list, share: g === 2 ? 0.3 : 0.8 },
-        pay: 0,
-        clear: false,
-        first: false,
-        sub: 0,
+        maxPowerPaybackSeconds: 0,
+        removePowerBeforeMainBottle: false,
+        prioritizePowerConstruction: false,
+        initialRebottleCount: 0,
       });
       expect(result.ok, `第${g}世代: ${result.why}`).toBe(true);
       expect(populations.get(g)?.count).toBeGreaterThan(0);

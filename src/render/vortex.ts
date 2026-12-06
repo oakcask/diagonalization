@@ -22,9 +22,9 @@ const rand = (x: number) => (Math.random() - 0.5) * 2 * x;
 export class Vortex {
   private pieces: Piece[];
   private pieceOf = new Map<string, Piece>();
-  private swirl: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; // 天体のまわりに開く光の渦
+  private swirl: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private far: number;
-  readonly end: number; // すべてが吸い込まれ終わる時刻
+  readonly end: number;
 
   constructor(
     cells: Hex[],

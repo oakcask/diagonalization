@@ -3,15 +3,15 @@ import { type BType, DEFS, GENS, genRange, MAX_GEN, namedById, type PortDef } fr
 import { portsOf } from './core/graph';
 import { describeLaw, lowestCoord, OMEGA } from './core/law';
 import {
+  birthPoolCapacity,
+  birthPoolDepositPerSecond,
   deviants,
   employed,
-  feedRate,
   type Labor,
   laborTerms,
   POP,
   POP_BUFF,
-  poolSize,
-  popCost,
+  popConsumptionPerSecond,
   popOf,
   slotCount,
 } from './core/pop';
@@ -144,8 +144,7 @@ function formatPowerOfTenFactor(d: number): string {
   return (10 ** d).toFixed(Math.min(12, 1 - Math.floor(Math.log10(x))));
 }
 
-// 値 at が φ_2 で d だけ動く間に、増える（減る）桁数。累乗としてはっきり見える動きなら null
-function digitGain(at: Big, d: number): Big | null {
+function digitGainForSmallPowerChange(at: Big, d: number): Big | null {
   const y = plainPhi(2, at);
   const x = Math.abs(Math.expm1(d * Math.LN10));
   if (y === null || x === 0 || x >= 0.01) return null;
@@ -162,7 +161,7 @@ export function rateLabel(j: number, d: number, at: Big): string {
   if (j === 1)
     return slowFactor(d) ? formatInterval(d, `${times}10`) : `×${formatPowerOfTenFactor(d)} /秒`;
   if (j === 2) {
-    const gain = digitGain(at, d);
+    const gain = digitGainForSmallPowerChange(at, d);
     if (!gain)
       return slowFactor(d)
         ? formatInterval(d, `^${d < 0 ? '0.1' : '10'}`)
@@ -246,7 +245,6 @@ function stateStat(s: GameState, d: Derived, b: Building): Stat {
   ]);
 }
 
-// a から b までの隔たり（b のほうが大きい）。値が大きいほど上の段で比べる
 export function gapText(a: Big, b: Big): string {
   for (let j = 1; j <= OMEGA; j++) {
     const ya = plainPhi(j, a);
@@ -254,7 +252,7 @@ export function gapText(a: Big, b: Big): string {
     if (ya === null || yb === null) continue;
     const x = yb - ya;
     if (j === 1 && x >= 100) continue;
-    if (j === 2 && cmp(a, num(10)) <= 0) continue; // 桁数の比にならない
+    if (j === 2 && cmp(a, num(10)) <= 0) continue;
     if (j === 1) return `×${fmt(pow10(num(x)))}`;
     if (j === 2) return `^${fmt(pow10(num(x)))}`;
     if (j === 3) return `塔 +${sig(x)}段`;
@@ -601,7 +599,7 @@ function laborStat(s: GameState, d: Derived, b: Building): Stat | null {
       line(
         '1人あたり',
         b.type === 'generator' || b.type === 'bottle'
-          ? `+${(k * popCost(s)).toFixed(2)} /秒（稼働率 100%）`
+          ? `+${(k * popConsumptionPerSecond(s)).toFixed(2)} /秒（稼働率 100%）`
           : `×${(1 + k).toFixed(2)}`,
       ),
     );
@@ -788,7 +786,7 @@ export function popLines(s: GameState, d: Derived): string[] {
     line('クレジット', p.credits.toFixed(1)),
     line(
       '食糧プール',
-      `${p.pool.toFixed(1)} / ${poolSize(s).toFixed(1)}（+${d.linked && !hungry ? feedRate(s).toFixed(1) : '0'} /秒）`,
+      `${p.pool.toFixed(1)} / ${birthPoolCapacity(s).toFixed(1)}（+${d.linked && !hungry ? birthPoolDepositPerSecond(s).toFixed(1) : '0'} /秒）`,
       d.linked && !hungry ? '' : 'bad',
     ),
   );
@@ -940,8 +938,7 @@ function growthRows(s: GameState, d: Derived, j: number | null): string[] {
   const g = growthParts(s, d, coord);
   if (!g) return [];
   const rows = [row('流量の伸び（今後1秒）', rateLabel(coord, g.total, d.gate))];
-  // 倍率は大きくても、流量の表示はほとんど動かない。全体の桁数と並べて見せる
-  const gain = coord === 2 ? digitGain(d.gate, g.total) : null;
+  const gain = coord === 2 ? digitGainForSmallPowerChange(d.gate, g.total) : null;
   if (gain)
     rows.push(
       line(

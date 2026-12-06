@@ -3,7 +3,7 @@ import { type BType, DEFS, footprint, type PortKind, pose, type Size } from '../
 import { type Hex, hexToXY } from '../core/hex';
 import type { Bottle } from '../core/sim';
 import { cellsOf } from '../core/wiring';
-import { boundsOf, centroid, HEX_R, rockGeometry, topGeometry } from './island';
+import { boundsOf, centroid, HEX_CORNER_RADIUS, rockGeometry, topGeometry } from './island';
 
 export const AMBER = 0xffb347;
 export const CYAN = 0x3ddcff;
@@ -70,7 +70,7 @@ export interface BuildingVisual {
   spinAxis?: 'y' | 'z';
   flicker?: THREE.MeshStandardMaterial;
   pulse?: { base: number; amp: number; speed: number };
-  idleGlow?: number; // 動いていないときの発光（未指定なら最後の値のまま）
+  idleGlow?: number;
   setDocked?: (t: number) => void;
 }
 
@@ -79,7 +79,7 @@ function plate(
   mirror: boolean,
   h: number,
   m: THREE.Material,
-  r = HEX_R * 0.9,
+  r = HEX_CORNER_RADIUS * 0.9,
 ): THREE.Group {
   const g = new THREE.Group();
   const cells = footprint(size, pose(0, mirror));
@@ -92,7 +92,7 @@ function plate(
     g.add(p);
   }
   if (size === 3) {
-    const p = cyl(HEX_R * 0.6, HEX_R * 0.6, h, m, 6);
+    const p = cyl(HEX_CORNER_RADIUS * 0.6, HEX_CORNER_RADIUS * 0.6, h, m, 6);
     p.rotation.y = Math.PI / 6;
     g.add(p);
   }
@@ -173,7 +173,6 @@ export function createBuildingVisual(
     }
     case 'generator': {
       g.add(plate(size, mirror, 0.35, mat(0x1e3a22, 0, 0)));
-      // 発光は台ごとに別のマテリアル（共有すると台ごとの揺らぎが打ち消し合ってちらつく）
       const coil = new THREE.Mesh(
         new THREE.TorusKnotGeometry(0.35, 0.09, 64, 8),
         mat(0x103010, c, 0.7).clone(),
@@ -219,7 +218,7 @@ export function createBuildingVisual(
     case 'bottle': {
       const base = plate(size, mirror, 0.15, mat(0x30383f, 0, 0));
       const stand = pedestal(s);
-      const upper = new THREE.Group(); // 台座の上に載る部分
+      const upper = new THREE.Group();
       g.add(base, stand, upper);
       visual.setDocked = (t) => {
         base.visible = t < 0.99;
@@ -286,7 +285,7 @@ export function createBuildingVisual(
 
 export function portMarker(io: 'in' | 'out', kind: PortKind): THREE.Mesh {
   const geo = new THREE.ConeGeometry(0.13, 0.26, 3);
-  geo.rotateZ(-Math.PI / 2); // +x 向き
+  geo.rotateZ(-Math.PI / 2);
   const color = kind === 'm' ? AMBER : kind === 'r' ? CYAN : GLASS;
   const m = new THREE.Mesh(
     geo,
@@ -315,7 +314,12 @@ export function miniDiorama({ land, mini, pipes }: Pick<Bottle, 'land' | 'mini' 
   );
   for (const it of mini) {
     const m = new THREE.Mesh(
-      new THREE.CylinderGeometry(HEX_R, HEX_R, it.type === 'gate' ? 2 : 0.8, 6),
+      new THREE.CylinderGeometry(
+        HEX_CORNER_RADIUS,
+        HEX_CORNER_RADIUS,
+        it.type === 'gate' ? 2 : 0.8,
+        6,
+      ),
       mat(DEFS[it.type].color, DEFS[it.type].color, 0.9),
     );
     for (const h of cellsOf(it)) {
@@ -338,25 +342,45 @@ export function miniDiorama({ land, mini, pipes }: Pick<Bottle, 'land' | 'mini' 
   return g;
 }
 
-// ガラスの映り込みに使う環境。宇宙なので部屋ではなく、太陽側の窓と縁取りの光の板を数枚だけ置く。
-// 正距円筒の HDR テクスチャにしておくと、描画器ごとに three.js が反射用に変換してくれる
-// （メインの描画器と瓶の絵の描画器の両方で同じ材質を使える）
-function spaceEnv(): THREE.DataTexture {
+function createEquirectangularSpaceEnvironment(): THREE.DataTexture {
   const W = 256;
   const H = 128;
   const bg = new THREE.Color(0x0a0618);
-  // 中心の向き、板の幅と高さ（中心から見た tan）、色、強さ
-  const panels = [
-    { at: [-8, 8, 6], w: 0.234, h: 0.39, c: 0xfff0dd, i: 6 }, // 太陽側の窓
-    { at: [9, 2, 4], w: 0.149, h: 0.6, c: 0xbfe8ff, i: 3 }, // 反対側の細い縁取り
-    { at: [0, 12, -6], w: 0.75, h: 0.15, c: 0x9a8cff, i: 1.2 }, // 上の紫
-    { at: [0, -10, 0], w: 1, h: 0.2, c: 0x301830, i: 1 }, // 下の照り返し
-  ].map((p) => {
+  const panels = Object.values({
+    sunWindow: {
+      at: [-8, 8, 6],
+      widthTangent: 0.234,
+      heightTangent: 0.39,
+      color: 0xfff0dd,
+      intensity: 6,
+    },
+    oppositeRim: {
+      at: [9, 2, 4],
+      widthTangent: 0.149,
+      heightTangent: 0.6,
+      color: 0xbfe8ff,
+      intensity: 3,
+    },
+    upperPurple: {
+      at: [0, 12, -6],
+      widthTangent: 0.75,
+      heightTangent: 0.15,
+      color: 0x9a8cff,
+      intensity: 1.2,
+    },
+    lowerBounce: {
+      at: [0, -10, 0],
+      widthTangent: 1,
+      heightTangent: 0.2,
+      color: 0x301830,
+      intensity: 1,
+    },
+  }).map((p) => {
     const z = new THREE.Vector3().fromArray(p.at).normalize();
     const up = Math.abs(z.y) > 0.99 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
     const x = new THREE.Vector3().crossVectors(up, z).normalize();
     const y = new THREE.Vector3().crossVectors(z, x);
-    return { ...p, x, y, z, col: new THREE.Color(p.c).multiplyScalar(p.i) };
+    return { ...p, x, y, z, col: new THREE.Color(p.color).multiplyScalar(p.intensity) };
   });
   const data = new Float32Array(W * H * 4);
   const d = new THREE.Vector3();
@@ -369,8 +393,8 @@ function spaceEnv(): THREE.DataTexture {
       for (const p of panels) {
         const z = d.dot(p.z);
         if (z <= 0) continue;
-        const u = Math.abs(d.dot(p.x) / z) / p.w;
-        const v = Math.abs(d.dot(p.y) / z) / p.h;
+        const u = Math.abs(d.dot(p.x) / z) / p.widthTangent;
+        const v = Math.abs(d.dot(p.y) / z) / p.heightTangent;
         const k = THREE.MathUtils.smoothstep(1.1, 0.9, Math.max(u, v));
         if (k > 0) c.lerp(p.col, k);
       }
@@ -397,7 +421,7 @@ function glassShell(geo: THREE.BufferGeometry): THREE.Group {
       color: 0x000000,
       roughness: 0.03,
       metalness: 0,
-      envMap: spaceEnv(),
+      envMap: createEquirectangularSpaceEnvironment(),
       envMapIntensity: 2.2,
       clearcoat: 1,
       clearcoatRoughness: 0.02,

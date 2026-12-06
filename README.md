@@ -73,3 +73,20 @@ These tests also run in CI. Failure screenshots and traces are saved in `test-re
 `pnpm exec vitest --config vitest.browser.config.ts --browser.headless=false`.
 The component harness calls `BuildPanel.update()` explicitly after state changes instead of waiting for the game loop.
 React roots and event listeners are disposed after each test.
+
+Playwright uses SwiftShader with a device scale factor of 0.5 to reduce rendering work while keeping CSS layout dimensions. Whole tests allow 60 seconds; individual assertions use Playwright's default timeout.
+
+Long-running strategy evaluations are opt-in:
+
+```sh
+EVAL_TREE=1 pnpm test evaluate --disable-console-intercept
+EVAL_SMART=1 EVAL_SAVE=results pnpm test smart --disable-console-intercept
+EVAL_SMART=1 EVAL_FROM=results/g3.json pnpm test smart --disable-console-intercept
+EVAL_TERRAIN=results/g7.json EVAL_SEEDS=1-10 pnpm test smart --disable-console-intercept
+EVAL_FIT=1-50 EVAL_BASE=results/g7.json pnpm test fit --disable-console-intercept
+EVAL_MIRROR=1,2 pnpm test layout --disable-console-intercept
+```
+
+Create the `EVAL_SAVE` directory before running. `EVAL_SMART=1` selects the `v2-upkeep` tree; a tree ID selects another tree. Terrain replay uses `EVAL_TREE` (default `v2-upkeep`). Fit evaluation retries unsuccessful layouts with wider search and more materializer candidates.
+
+With the development server running, capture screenshots using `node tests/e2e/shot.mjs <url> <outdir>` or world stages using `node tests/e2e/world.mjs <outdir>`.

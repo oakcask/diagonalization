@@ -1,9 +1,9 @@
 import { glossaryHtml } from './glossary';
 
 export interface TipSource {
-  key: string; // 種類。元の位置と合わせて、同じものを指しているか見分ける
-  html: string; // 用語は囲み済み
-  anchor: DOMRect; // 開いた元
+  key: string;
+  html: string;
+  anchor: DOMRect;
   allowsNestedTerms: boolean;
   className?: string;
   positionForSize: (w: number, h: number) => [number, number];
@@ -17,7 +17,6 @@ interface Layer extends TipSource {
 
 const TOOLTIP_TRANSIT_GRACE_MS = 400;
 
-// 元とツールチップの間を結ぶ通路。横へ外れたときまで保持しないよう、端の高さを補間する
 function isInTooltipCorridor(a: DOMRect, b: DOMRect, x: number, y: number): boolean {
   const inside = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   if (inside(a) || inside(b)) return true;

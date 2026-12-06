@@ -121,7 +121,7 @@ export class TechPanel {
       this.head.blur();
     });
     this.share.addEventListener('input', () => h.setShare(Number(this.share.value) / 100));
-    this.share.addEventListener('change', () => this.share.blur()); // キー操作を奪わない
+    this.share.addEventListener('change', () => this.share.blur());
     this.root.addEventListener('pointerdown', () => {
       this.pressed = true;
     });
@@ -170,7 +170,6 @@ export class TechPanel {
     this.live(s, d);
   }
 
-  // 内容が変わったときだけ描き直す。押している間に要素が入れ替わるとクリックが抜けるので、離すまで待つ
   render(s: GameState, nodes: TechNode[]) {
     const sig = JSON.stringify([
       s.treeId,

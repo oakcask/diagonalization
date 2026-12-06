@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { glowTexture } from './textures';
 
 const N = 2600;
-export const BANG_CHARGE = 1.1; // 縮んで光を溜める時間（秒）
-export const BANG_FADE = 3; // 弾けてから消えきるまでの時間（秒）
-const CENTER_Y = 4; // 世界の群の中での中心の高さ（遠景の銀河や宇宙の中心と同じ）
+export const BANG_CHARGE_SECONDS = 1.1;
+export const BANG_FADE_SECONDS = 3;
+const CENTER_Y = 4;
 
 function clamp01(x: number) {
   return Math.max(0, Math.min(1, x));
@@ -32,8 +32,8 @@ function ringTexture(): THREE.CanvasTexture {
 }
 
 export function bangWorldScale(t: number): number {
-  if (t < 0) return Math.max(0.001, (1 - ease(1 + t / BANG_CHARGE)) ** 2);
-  return Math.max(0.001, 1 - (1 - clamp01((t - 0.3) / (BANG_FADE - 0.3))) ** 3);
+  if (t < 0) return Math.max(0.001, (1 - ease(1 + t / BANG_CHARGE_SECONDS)) ** 2);
+  return Math.max(0.001, 1 - (1 - clamp01((t - 0.3) / (BANG_FADE_SECONDS - 0.3))) ** 3);
 }
 
 export class BigBang {
@@ -42,10 +42,10 @@ export class BigBang {
   private flash: THREE.Sprite;
   private ring: THREE.Sprite;
   private sparks: THREE.Points;
-  private dirs = new Float32Array(N * 3); // 向き × 速さ
+  private velocities = new Float32Array(N * 3);
   private color = new THREE.Color();
-  private t: number | null = null; // 弾けた瞬間を 0 とする秒。演出していなければ null
-  private rewind = false; // 取りやめて、縮みかけた世界を元に戻している
+  private secondsSinceBurst: number | null = null;
+  private restoringWorld = false;
   private onBurst: (() => void) | null = null;
 
   constructor() {
@@ -70,10 +70,10 @@ export class BigBang {
     const v = new THREE.Vector3();
     for (let i = 0; i < N; i++) {
       v.randomDirection().multiplyScalar(0.15 + Math.random() ** 0.7 * 0.85);
-      this.dirs.set([v.x, v.y, v.z], i * 3);
+      this.velocities.set([v.x, v.y, v.z], i * 3);
     }
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(this.dirs, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(this.velocities, 3));
     this.sparks = new THREE.Points(
       g,
       new THREE.PointsMaterial({
@@ -92,32 +92,36 @@ export class BigBang {
   }
 
   get charging(): boolean {
-    return this.t !== null && this.t < 0 && !this.rewind;
+    return this.secondsSinceBurst !== null && this.secondsSinceBurst < 0 && !this.restoringWorld;
   }
 
   start(over: boolean, onBurst: () => void) {
-    this.t = -BANG_CHARGE;
-    this.rewind = false;
+    this.secondsSinceBurst = -BANG_CHARGE_SECONDS;
+    this.restoringWorld = false;
     this.onBurst = onBurst;
     this.flash.material.depthTest = !over;
   }
 
   cancel() {
-    if (this.charging) this.rewind = true;
+    if (this.charging) this.restoringWorld = true;
   }
 
   stop() {
-    this.t = null;
+    this.secondsSinceBurst = null;
   }
 
   update(dt: number, world: THREE.Object3D) {
-    if (this.t !== null) {
-      const before = this.t;
-      this.t += this.rewind ? -dt : dt;
-      if (before < 0 && this.t >= 0) this.onBurst?.();
-      if (this.t < -BANG_CHARGE || this.t >= BANG_FADE) this.t = null;
+    if (this.secondsSinceBurst !== null) {
+      const before = this.secondsSinceBurst;
+      this.secondsSinceBurst += this.restoringWorld ? -dt : dt;
+      if (before < 0 && this.secondsSinceBurst >= 0) this.onBurst?.();
+      if (
+        this.secondsSinceBurst < -BANG_CHARGE_SECONDS ||
+        this.secondsSinceBurst >= BANG_FADE_SECONDS
+      )
+        this.secondsSinceBurst = null;
     }
-    const t = this.t;
+    const t = this.secondsSinceBurst;
     this.group.visible = t !== null;
     const sc = t === null ? 1 : bangWorldScale(t);
     world.scale.setScalar(sc);
@@ -129,7 +133,7 @@ export class BigBang {
     const fm = this.flash.material;
     const sm = this.sparks.material as THREE.PointsMaterial;
     if (t < 0) {
-      const u = 1 + t / BANG_CHARGE;
+      const u = 1 + t / BANG_CHARGE_SECONDS;
       const shake = u * u * 0.5;
       world.position.x += (Math.random() - 0.5) * shake * sc;
       world.position.z += (Math.random() - 0.5) * shake * sc;
@@ -144,10 +148,10 @@ export class BigBang {
       fm.opacity = 0;
       return;
     }
-    const u = t / BANG_FADE;
-    const out = 1 - Math.exp(-t * 1.6); // 速く飛び出して、だんだん遅くなる
+    const u = t / BANG_FADE_SECONDS;
+    const out = 1 - Math.exp(-t * 1.6);
     fm.opacity = ease(t / 0.06) * Math.exp(-t * 4.5);
-    fm.color.setHex(0xffd2a0).multiplyScalar(1 + 2 * Math.exp(-t * 6)); // 白く飛んでから暖色に冷める
+    fm.color.setHex(0xffd2a0).multiplyScalar(1 + 2 * Math.exp(-t * 6));
     this.flash.scale.setScalar(120 + 160 * out);
     cm.color.setHex(0xffd9a0).lerp(this.color.setHex(0xff6a3c), ease(t / 1.6));
     cm.opacity = Math.exp(-t * 2.2) * (1 - ease(u));

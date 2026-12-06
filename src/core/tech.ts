@@ -2,19 +2,19 @@ import { type BType, NAMED, UNLOCKS_BY_ASC } from './defs';
 import { evalTerms, type Term } from './terms';
 
 export type Stat =
-  | 'xfactor' // 倍積の倍率
-  | 'iterRate' // 時間で回る再帰的リアクターの速さ（/秒）
-  | 'iterStart' // 新しく建てた再帰的リアクターの最初の回転数
-  | 'iterUpkeep' // 再帰的リアクター自体の維持費の倍率
-  | 'accelCap' // 時間圧縮機の上限
-  | 'baseSupply' // 基本供給への上乗せ
-  | 'burnTime' // 反物質がまったく足りないとき、世界の物質が燃え尽きるまでの秒数
-  | 'ratedGenerator' // 対消滅炉（と具現化装置）の定格の倍率
-  | 'copyGrowth' // 2台目以降の建設費の倍率 = 1 + これ
-  | 'readCap' // カウント口を通した出力の上限（世代の範囲を 1 として）
-  | 'readClass' // デジタイザーが読める級（1: 10^h、2: 10↑↑h、3: 10↑↑↑h …）
-  | 'readDigits' // 読める高さ。カウントの上限は 10 ↑^readClass これ
-  | 'costGen'; // 建設費と維持費に掛ける、世代ごとの倍率
+  | 'xfactor'
+  | 'iterRate'
+  | 'iterStart'
+  | 'iterUpkeep'
+  | 'accelCap'
+  | 'baseSupply'
+  | 'burnTime'
+  | 'ratedGenerator'
+  | 'copyGrowth'
+  | 'readCap'
+  | 'readClass'
+  | 'readDigits'
+  | 'costGen';
 
 export const STAT_BASE: Record<Stat, number> = {
   xfactor: 10,
@@ -34,19 +34,18 @@ export const STAT_BASE: Record<Stat, number> = {
 
 export type Cond =
   | { kind: 'milestone'; id: string }
-  | { kind: 'asc'; n: number } // アセンションの回数
+  | { kind: 'asc'; n: number }
   | { kind: 'node'; id: string; level?: number };
 
 export type Effect =
   | { kind: 'unlock'; type: BType }
-  | { kind: 'add' | 'mul'; stat: Stat; by: number }; // 段数ぶん加算・乗算する
+  | { kind: 'add' | 'mul'; stat: Stat; by: number };
 
 export interface TechNode {
   id: string;
   name: string;
   via: 'research' | 'auto' | 'choice';
   requires: Cond[];
-  // n 段目（0 から）の値段。linear: base·(n+1)、exp: base·rho^n。genScale があれば ×genScale^(世代−genFrom)、genFrom は省略時 1
   cost?: {
     base: number;
     growth: 'linear' | 'exp';
@@ -54,18 +53,17 @@ export interface TechNode {
     genScale?: number;
     genFrom?: number;
   };
-  max?: number; // 省略時は無限
+  max?: number;
   scope: 'gen' | 'permanent';
-  // 効いている間の維持費（1段あたり）。払えなくなると止まる
   upkeep?: { base: number; genScale?: number };
-  toggle?: boolean; // 維持費がなくても手で止められる（維持費のあるものは常に止められる）
+  toggle?: boolean;
   effects: Effect[];
 }
 
 export interface TechTree {
   id: string;
-  start: BType[]; // 最初から建てられる施設
-  choiceFromAsc: number; // この回数のアセンションから3択が出る
+  start: BType[];
+  choiceFromAsc: number;
   base?: Partial<Record<Stat, number>>;
   nodes: TechNode[];
 }
@@ -74,9 +72,9 @@ export interface TechState {
   gen: number;
   treeId?: string;
   tech?: Record<string, number>;
-  techPaid?: Record<string, number>; // 維持費を払い続けている時間（秒）
-  techOff?: string[]; // 反物質不足で止まっているもの
-  techStop?: string[]; // 手で止めているもの
+  techPaid?: Record<string, number>;
+  techOff?: string[];
+  techStop?: string[];
   breakthroughs: string[];
   milestones: string[];
   unlocked: BType[];
@@ -107,7 +105,6 @@ function choice(id: string, name: string, effects: Effect[], rest: Partial<TechN
   return node;
 }
 
-// 今のゲームの挙動。3択の並び順は乱数の引き方に影響するので変えない
 export const LEGACY: TechTree = {
   id: 'legacy',
   start: ['merge', 'bigx', 'smallx', 'splitter', 'generator'],
@@ -252,7 +249,6 @@ export function stat(s: TechState, statName: Stat, level?: (n: TechNode) => numb
   const tree = treeOf(s);
   let value = tree.base?.[statName] ?? STAT_BASE[statName];
   const muls: number[] = [];
-  // 計算だけの経路では表示用のラベルや内訳を作らない。加算→乗算の順は内訳と同じ。
   for (const n of tree.nodes)
     for (const e of n.effects) {
       if (e.kind === 'unlock' || e.stat !== statName) continue;
@@ -299,7 +295,7 @@ export function statFactors(s: TechState, statName: Stat, op: 'add' | 'mul'): Te
 export function runState(s: TechState, n: TechNode): 'stop' | 'off' | 'wait' | 'on' {
   if (s.techStop?.includes(n.id)) return 'stop';
   if (s.techOff?.includes(n.id)) return 'off';
-  if (n.upkeep && !s.techPaid?.[n.id]) return 'wait'; // 次の step で払えるか決まる
+  if (n.upkeep && !s.techPaid?.[n.id]) return 'wait';
   return 'on';
 }
 

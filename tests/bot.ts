@@ -33,16 +33,16 @@ export function fixLayout(s: GameState) {
 
 export const hooks: {
   tick?: (s: GameState, d: Derived, dt: number) => void;
-  need?: (s: GameState, types: BType[]) => void; // 建てる前に解放を待つ
-  upkeep?: (s: GameState, bl: Block) => number; // 置いたときに増える維持費
-  strict?: boolean; // 電力が足りないまま建てずに失敗とする
-  fastAfter?: number; // 待ちがこれを超えたら刻みを粗くする
-  deadline?: number; // 世代の時間がこれを超えたら打ち切る
+  need?: (s: GameState, types: BType[]) => void;
+  upkeep?: (s: GameState, bl: Block) => number;
+  strict?: boolean;
+  fastAfter?: number;
+  deadline?: number;
   buildLimit: number;
   powerLimit: number;
 } = { buildLimit: 600, powerLimit: 300 };
 
-export const GEN_RATIO = 0.9; // 対消滅炉へ分けずに主流に残す割合
+export const MAIN_FLOW_RETAINED_RATIO = 0.9;
 
 export type Block =
   | { t: 'gen' }
@@ -99,7 +99,7 @@ function stripPlacer(): Placer {
           x++;
         }
         const sp = must(place(s, 'splitter', at(x), pose()), 'splitter');
-        sp.ratio = GEN_RATIO;
+        sp.ratio = MAIN_FLOW_RETAINED_RATIO;
         must(place(s, 'generator', at(x, 1), pose(1)), 'generator');
         x++;
       } else if (bl.t === 'building') {

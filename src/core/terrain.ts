@@ -27,7 +27,7 @@ export interface Cell {
 export interface Terrain {
   shape: ShapeId;
   cells: Record<string, Cell>;
-  gate: Hex; // 具現化装置の初期位置
+  gate: Hex;
 }
 
 export function hasCell(t: Terrain, h: Hex): boolean {
@@ -122,7 +122,7 @@ function shapeField(shape: ShapeId, r: () => number): Field {
       const bend = spread(1.5, 3);
       return (x, y) => {
         const crack = Math.abs(y - off - Math.sin(x / bend) * 0.8);
-        const open = dir * x > -4.5; // 片側はつながっている
+        const open = dir * x > -4.5;
         return -Math.hypot(x, y - 1) - (open && crack < 0.85 ? 100 : 0);
       };
     }

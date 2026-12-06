@@ -46,7 +46,7 @@ await page.evaluate(strip);
 await page.evaluate(() => {
   const g = window.game;
   const s = g.s;
-  s.unlocked.push('iterator', 'bottle'); // 研究が終わったことにする
+  s.unlocked.push('iterator', 'bottle');
   g.place('iterator', 1, 0);
   g.place('bottle', 2, -1, 4, 1);
   g.place('bottle', 3, 0, 0, 1);

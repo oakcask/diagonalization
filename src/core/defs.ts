@@ -18,7 +18,7 @@ export type BType =
   | 'diag';
 
 export type PipeKind = 'm' | 'r';
-export type PortKind = PipeKind | 'b'; // b は瓶を挿すドック。パイプは通らない
+export type PortKind = PipeKind | 'b';
 export const DIR_NAME = ['東', '南東', '南西', '西', '北西', '北東'];
 
 export type Size = 1 | 3;
@@ -31,7 +31,6 @@ const CELLS: Record<Size, Hex[]> = {
   ],
 };
 
-// 設備の置き方。先に東西の軸で裏返し、それから基準のマスを軸に回す
 export interface Pose {
   rot: number;
   mirror: boolean;
@@ -52,7 +51,6 @@ export interface BuildingLike extends Hex, Pose {
   size: Size;
 }
 
-// 位置は基準のマスから
 export interface PortDef extends Hex {
   dir: HexDir;
   io: 'in' | 'out';
@@ -68,8 +66,8 @@ export interface BDef {
   desc: string;
   ports: PortDef[];
   color: number;
-  fixed?: boolean; // 撤去できない
-  rimOnly?: boolean; // 縁のマスにだけ、無料で移せる
+  fixed?: boolean;
+  rimOnly?: boolean;
   generates?: boolean;
   maxCount?: number;
 }
@@ -239,7 +237,6 @@ const tower = (h: number) => hyper(2, num(h));
 
 export const GOOGOL = pow10(num(100));
 export const GOOGOLPLEX = pow10(GOOGOL);
-// g1 = 3↑↑↑↑3 ≈ 10↑↑↑↑2.4、g2 ≈ A(g1)
 export const G1 = norm(0, 4, 2.4);
 export const G2: Big = { n: 1, k: 4, h: 2.4 };
 export const GRAHAM: Big = { n: 63, k: 4, h: 2.4 };
@@ -313,7 +310,7 @@ export function namedById(id: string): Named {
 }
 
 export interface GenDef {
-  target: string; // NAMED id
+  target: string;
   hint: string;
 }
 

@@ -1,12 +1,10 @@
-// パイプの解決。パイプは「どの隣とつながるか」を自分で持ち、並んでいるだけではつながらない。
-// 1マスのパイプのつなぎ口は2つまで。余っている口は、向かい合う設備のポートに自動でつながる。
 import { type BuildingLike, footprint, orientPort, type PipeKind, type PortKind } from './defs';
 import { portsOf } from './graph';
 import { type Hex, type HexDir, hexAdd, hexKey, neighbor, turn } from './hex';
 
 export interface Pipe extends Hex {
   kind: PipeKind;
-  ends: HexDir[]; // つなぐと決めた向き（2つまで）
+  ends: HexDir[];
 }
 
 export interface AbsolutePort<B extends BuildingLike = BuildingLike> {
@@ -32,15 +30,15 @@ export function cellsOf(b: Pick<BuildingLike, 'q' | 'r' | 'size' | 'rot' | 'mirr
 }
 
 export interface Net<B extends BuildingLike> {
-  cells: Hex[]; // 端から順に並ぶ
+  cells: Hex[];
   ports: AbsolutePort<B>[];
-  bad: boolean; // 出口どうし・入口どうしをつないでいる
+  bad: boolean;
 }
 
 export interface Wiring<B extends BuildingLike> {
   nets: Net<B>[];
   netOf: Map<string, number>;
-  ends: Map<string, HexDir[]>; // 実際につながっている向き（自動でつないだものを含む）
+  ends: Map<string, HexDir[]>;
 }
 
 type Pipes = Record<string, Pipe>;

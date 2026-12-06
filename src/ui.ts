@@ -13,7 +13,7 @@ import { canFlip, portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
 import { describeLaw, lawClass, lowestCoord, phi } from './core/law';
 import { measurePace, type Pace, PaceMeter, waitFor } from './core/pace';
-import { deviants, employed, poolSize, popOf } from './core/pop';
+import { birthPoolCapacity, deviants, employed, popOf } from './core/pop';
 import {
   type Bottle,
   type Building,
@@ -58,7 +58,7 @@ export type Tool =
 
 export interface MapTip {
   html: string;
-  place: boolean; // 設備の配置中の操作説明
+  place: boolean;
 }
 
 export const SPEEDS = [1, 2, 4];
@@ -120,9 +120,6 @@ function fmtNum(x: number): string {
 
 const GOOGOL = namedById('googol').value;
 
-// 目標の大きさに合わせて、時間に対してほぼ一定の速さで伸びる座標で進捗を測る
-//   普通の数 → 値そのもの、10^n → 桁数、10^10^n → 桁数の桁数、10^10^10^n → その桁数、塔 → 塔の高さ、10↑^K 10 → 矢印の本数 K を同じように、
-//   矢印の入れ子 → 段数
 export function progressInfo(cur: Big, target: Big): Progress {
   const val = (j: number, x: Big) => {
     const y = phi(j, x);
@@ -174,10 +171,8 @@ function nextMilestone(s: GameState) {
   return NAMED.find((n) => !s.milestones.includes(n.id)) ?? NAMED[NAMED.length - 1];
 }
 
-// 進捗バーが追いつく時定数（秒）。この3倍ほどでほぼ追いつく
-const GOAL_CHASE = 0.25;
+const GOAL_CHASE_TIME_CONSTANT_SECONDS = 0.25;
 
-// HUD の要素のツールチップ。要素を隠さないように、パレットと研究は右、詳細は左、ほかは枠の下（入らなければ上）に置く
 function hudSource(target: HTMLElement): TipSource | null {
   const term = target.dataset.term;
   const html = term ? glossaryHtml(term) : termify(target.dataset.tip ?? '');
@@ -389,7 +384,6 @@ export class UI {
     const burn = burnText(s, d);
     const eta = this.eta(d, next);
     const tip = powerTip(s, d);
-    // 回路を何度も評価するので、指しているときだけ作る
     const p = this.pointer;
     const onMatter = p && document.elementFromPoint(p.x, p.y)?.closest('.tb.matter');
     const matter = onMatter ? matterTip(s, d, growth, this.rate?.j ?? null) : '';
@@ -427,7 +421,6 @@ export class UI {
       'clock',
       `<div class="clock"><span class="lab">経過</span><span class="val">${fmtTime(s.time)}</span></div>`,
     );
-    // 毎秒変わる経過時間と分けておく。一緒に描き直すと、押している途中のボタンが消える
     this.fill(
       'controls',
       `<div class="controls">
@@ -474,7 +467,7 @@ export class UI {
     let at = ratio;
     if (last && last.s === s && last.gen === s.gen) {
       const from = last.goal === goal ? last.at : 0;
-      at = ratio + (from - ratio) * Math.exp(-(t - last.t) / GOAL_CHASE);
+      at = ratio + (from - ratio) * Math.exp(-(t - last.t) / GOAL_CHASE_TIME_CONSTANT_SECONDS);
     }
     this.goalShown = { s, gen: s.gen, goal, at, t };
     return at;
@@ -616,9 +609,9 @@ export class UI {
       s.bottles.map((b) => !!b.snap).join(),
       s.buildings.map((b) => b.type + b.bottleId).join(),
       s.unlocked,
-      items.map((t) => costOf(s, t, null)), // 素早い認可などで変わる
+      items.map((t) => costOf(s, t, null)),
       s.bottles.map((b) => costOf(s, 'bottle', b.id)),
-      items.includes('generator') && generatorLines(s), // 世代と次世代の炉心で変わる
+      items.includes('generator') && generatorLines(s),
       guideOn(),
     ]);
     if (sig === this.paletteSig) return;
@@ -939,7 +932,7 @@ function popBar(s: GameState): string {
   ];
   if (deviantCount) parts.push(`<span class="warn">異端 ${deviantCount}</span>`);
   if (hungry) parts.push(`<span class="warn">飢え ${hungry}</span>`);
-  parts.push(`次 ${fmtPct(p.pool / poolSize(s))}`);
+  parts.push(`次 ${fmtPct(p.pool / birthPoolCapacity(s))}`);
   return `<div class="lab pop">${parts.join(' ・ ')}</div>`;
 }
 

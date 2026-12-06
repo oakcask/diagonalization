@@ -1,4 +1,3 @@
-// 仕様は docs/population.md。数値は仮で、プレイテストで決める
 import type { BType } from './defs';
 import { hexKey } from './hex';
 import { stat, type TechState } from './tech';
@@ -7,12 +6,12 @@ import { cellsOf } from './wiring';
 
 export interface PopState {
   count: number;
-  pool: number; // 食糧プールにたまった反物質
+  pool: number;
   credits: number;
-  jobs: Record<string, number>; // hexKey -> そのマスで働いている人数
-  fed: number; // 直近のサイクルで反物質を受け取れた人数
-  hungry: number[]; // 受け取れていない Pop の待ち時間（秒）。長い順（FIFO）
-  tax?: number; // 直近のサイクルの税収（反物質/秒）。建設と研究に回る
+  jobs: Record<string, number>;
+  fed: number;
+  hungry: number[];
+  tax?: number;
 }
 
 export const POP = {
@@ -36,7 +35,7 @@ export const POP_BUFF: Partial<Record<BType, number>> = {
   bottle: 0.45,
 };
 
-const NO_SLOTS: BType[] = ['well', 'gate'];
+const BUILDINGS_WITHOUT_WORKER_SLOTS: BType[] = ['well', 'gate'];
 
 export function newPop(): PopState {
   return { count: 0, pool: 0, credits: 0, jobs: {}, fed: 0, hungry: [], tax: 0 };
@@ -59,28 +58,28 @@ interface PopHost extends TechState {
   buildings: Site[];
 }
 
-export function popScale(s: PopHost): number {
+export function populationGenerationScale(s: PopHost): number {
   return stat(s, 'costGen') ** (s.gen - 1);
 }
 
-export function popCost(s: PopHost): number {
-  return POP.consumptionPerSecond * popScale(s);
+export function popConsumptionPerSecond(s: PopHost): number {
+  return POP.consumptionPerSecond * populationGenerationScale(s);
 }
 
-export function popWage(s: PopHost): number {
-  return POP.wagePerSecond * popScale(s);
+export function popWagePerSecond(s: PopHost): number {
+  return POP.wagePerSecond * populationGenerationScale(s);
 }
 
-export function feedRate(s: PopHost): number {
-  return POP.feedPerSecond * popScale(s);
+export function birthPoolDepositPerSecond(s: PopHost): number {
+  return POP.feedPerSecond * populationGenerationScale(s);
 }
 
-export function poolSize(s: PopHost, n = s.pop?.count ?? 0): number {
-  return POP.initialPoolSize * POP.poolGrowthFactor ** n * popScale(s);
+export function birthPoolCapacity(s: PopHost, n = s.pop?.count ?? 0): number {
+  return POP.initialPoolSize * POP.poolGrowthFactor ** n * populationGenerationScale(s);
 }
 
 export function popDemand(s: PopHost): number {
-  return (s.pop?.count ?? 0) * popCost(s);
+  return (s.pop?.count ?? 0) * popConsumptionPerSecond(s);
 }
 
 export function popOf(s: PopHost): PopState {
@@ -88,8 +87,8 @@ export function popOf(s: PopHost): PopState {
   return s.pop;
 }
 
-function hasActiveBuff(b: Site, idle: Set<number> | undefined): boolean {
-  return !!POP_BUFF[b.type] && !idle?.has(b.id);
+function hasActiveBuff(b: Site, buffExcludedBuildingIds: Set<number> | undefined): boolean {
+  return !!POP_BUFF[b.type] && !buffExcludedBuildingIds?.has(b.id);
 }
 
 const slotCache = new WeakMap<
@@ -100,7 +99,10 @@ const slotCache = new WeakMap<
   }
 >();
 
-function slotCells(s: PopHost, idle?: Set<number>): { key: string; b: Site }[] {
+function prioritizedWorkerCells(
+  s: PopHost,
+  buffExcludedBuildingIds?: Set<number>,
+): { key: string; b: Site }[] {
   const cached = slotCache.get(s);
   if (
     cached &&
@@ -117,27 +119,32 @@ function slotCells(s: PopHost, idle?: Set<number>): { key: string; b: Site }[] {
         a.size === b.size &&
         a.built === b.built &&
         a.order === b.order &&
-        buff === hasActiveBuff(b, idle)
+        buff === hasActiveBuff(b, buffExcludedBuildingIds)
       );
     })
   )
     return cached.cells;
   const cells = s.buildings
-    .filter((b) => b.built && !NO_SLOTS.includes(b.type))
+    .filter((b) => b.built && !BUILDINGS_WITHOUT_WORKER_SLOTS.includes(b.type))
     .sort(
       (a, b) =>
-        Number(hasActiveBuff(b, idle)) - Number(hasActiveBuff(a, idle)) || a.order - b.order,
+        Number(hasActiveBuff(b, buffExcludedBuildingIds)) -
+          Number(hasActiveBuff(a, buffExcludedBuildingIds)) || a.order - b.order,
     )
     .flatMap((b) => cellsOf(b).map((h) => ({ key: hexKey(h), b })));
   slotCache.set(s, {
-    sites: s.buildings.map((b) => ({ ref: b, snapshot: { ...b }, buff: hasActiveBuff(b, idle) })),
+    sites: s.buildings.map((b) => ({
+      ref: b,
+      snapshot: { ...b },
+      buff: hasActiveBuff(b, buffExcludedBuildingIds),
+    })),
     cells,
   });
   return cells;
 }
 
 export function slotCount(s: PopHost): number {
-  return slotCells(s).length * POP.slotsPerCell;
+  return prioritizedWorkerCells(s).length * POP.slotsPerCell;
 }
 
 export function employed(p: PopState): number {
@@ -150,12 +157,12 @@ export function deviants(p: PopState): number {
   return Math.max(0, employed(p) - Math.min(p.fed, p.count));
 }
 
-export function assignJobs(s: PopHost, idle?: Set<number>) {
+export function assignJobs(s: PopHost, buffExcludedBuildingIds?: Set<number>) {
   const p = popOf(s);
   p.jobs = {};
   let left = p.count;
   if (left <= 0) return;
-  for (const { key } of slotCells(s, idle)) {
+  for (const { key } of prioritizedWorkerCells(s, buffExcludedBuildingIds)) {
     if (left <= 0) break;
     const n = Math.min(left, POP.slotsPerCell);
     p.jobs[key] = n;
@@ -176,11 +183,11 @@ export interface Worker {
   starvationProgress: number;
 }
 
-export function workersOf(s: PopHost, idle?: Set<number>): Worker[] {
+export function workersOf(s: PopHost, buffExcludedBuildingIds?: Set<number>): Worker[] {
   const p = s.pop;
   if (!p?.count) return [];
   const out: Worker[] = [];
-  for (const { key, b } of slotCells(s, idle))
+  for (const { key, b } of prioritizedWorkerCells(s, buffExcludedBuildingIds))
     for (let i = 0; i < (p.jobs[key] ?? 0); i++)
       out.push({
         cellKey: key,
@@ -202,7 +209,11 @@ export function workersOf(s: PopHost, idle?: Set<number>): Worker[] {
   return out;
 }
 
-export function laborOf(s: PopHost, idle?: Set<number>, workers = workersOf(s, idle)) {
+export function laborOf(
+  s: PopHost,
+  buffExcludedBuildingIds?: Set<number>,
+  workers = workersOf(s, buffExcludedBuildingIds),
+) {
   const out = new Map<number, Labor>();
   for (const worker of workers) {
     const labor = out.get(worker.buildingId) ?? { workingCount: 0, deviantCount: 0 };
@@ -226,7 +237,7 @@ export function laborFactor(type: BType, labor: Labor | undefined): number {
 export function laborPower(s: PopHost, type: BType, labor: Labor | undefined, u: number): number {
   const k = POP_BUFF[type];
   if (!k || (type !== 'generator' && type !== 'bottle')) return 0;
-  return k * popCost(s) * u * laborUnits(labor);
+  return k * popConsumptionPerSecond(s) * u * laborUnits(labor);
 }
 
 export function laborTerms(s: PopHost, type: BType, labor: Labor | undefined, u = 1): Term[] {
@@ -241,29 +252,30 @@ export function laborTerms(s: PopHost, type: BType, labor: Labor | undefined, u 
 }
 
 export interface PopStepResult {
-  budget: number; // Pop の消費と食糧プールを差し引いた、残りの予算
+  budget: number;
   born: number;
   starved: number;
 }
 
 export function popStep(
   s: PopHost,
-  budget: number,
+  budgetAfterUpkeep: number,
   dt: number,
   linked: boolean,
-  idle?: Set<number>,
+  buffExcludedBuildingIds?: Set<number>,
 ): PopStepResult {
+  let budget = budgetAfterUpkeep;
   const p = popOf(s);
-  assignJobs(s, idle);
+  assignJobs(s, buffExcludedBuildingIds);
   const result: PopStepResult = { budget, born: 0, starved: 0 };
   if (dt <= 0) return result;
-  const cost = popCost(s) * dt;
-  const fed = Math.min(p.count, Math.floor(budget / cost + 1e-9));
-  budget -= fed * cost;
-  const buyers = Math.min(fed, Math.floor(p.credits / cost + 1e-9));
-  p.credits -= buyers * cost;
-  budget += buyers * cost * POP.taxRate;
-  p.tax = (buyers * cost * POP.taxRate) / dt;
+  const consumptionPerPop = popConsumptionPerSecond(s) * dt;
+  const fed = Math.min(p.count, Math.floor(budget / consumptionPerPop + 1e-9));
+  budget -= fed * consumptionPerPop;
+  const buyers = Math.min(fed, Math.floor(p.credits / consumptionPerPop + 1e-9));
+  p.credits -= buyers * consumptionPerPop;
+  budget += buyers * consumptionPerPop * POP.taxRate;
+  p.tax = (buyers * consumptionPerPop * POP.taxRate) / dt;
   p.fed = fed;
   const unfed = p.count - fed;
   while (p.hungry.length > unfed) p.hungry.pop();
@@ -274,19 +286,19 @@ export function popStep(
     p.count--;
     result.starved++;
   }
-  p.credits += (employed(p) - deviants(p)) * popWage(s) * dt;
+  p.credits += (employed(p) - deviants(p)) * popWagePerSecond(s) * dt;
   if (unfed === 0 && linked) {
-    const put = Math.min(budget, feedRate(s) * dt);
-    budget -= put;
-    p.pool += put;
-    for (let size = poolSize(s); p.pool >= size; size = poolSize(s)) {
+    const birthPoolDeposit = Math.min(budget, birthPoolDepositPerSecond(s) * dt);
+    budget -= birthPoolDeposit;
+    p.pool += birthPoolDeposit;
+    for (let size = birthPoolCapacity(s); p.pool >= size; size = birthPoolCapacity(s)) {
       p.pool -= size;
       p.count++;
       p.fed++;
       result.born++;
     }
   }
-  if (result.born || result.starved) assignJobs(s, idle);
+  if (result.born || result.starved) assignJobs(s, buffExcludedBuildingIds);
   result.budget = budget;
   return result;
 }

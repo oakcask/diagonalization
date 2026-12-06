@@ -1,4 +1,4 @@
-// 検討中のテクノロジーツリー（docs/technology-ideas.md の4節）。新しいゲームは DEFAULT_TREE で始まる。
+// 設計資料: docs/technology-ideas.md 第4節
 import { type BType, DEFS, UNLOCKS_BY_ASC } from './defs';
 import { LEGACY, patchTree, registerTree, type TechNode } from './tech';
 

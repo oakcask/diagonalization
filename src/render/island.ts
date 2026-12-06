@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { type Hex, hexKey, hexToXY, neighbor, neighbors } from '../core/hex';
 import { hashSeed, rng } from '../core/rng';
 
-export const HEX_R = 1 / Math.sqrt(3); // マスの中心から角まで
+export const HEX_CORNER_RADIUS = 1 / Math.sqrt(3);
 
-function corner(h: Hex, i: number, r = HEX_R): [number, number] {
+function corner(h: Hex, i: number, r = HEX_CORNER_RADIUS): [number, number] {
   const [x, z] = hexToXY(h);
   const a = ((i + 0.5) * Math.PI) / 3;
   return [x + r * Math.cos(a), z + r * Math.sin(a)];
@@ -37,7 +37,6 @@ export function topGeometry(cells: Hex[]): THREE.BufferGeometry {
 
 type Vec3 = [number, number, number];
 
-// マスの下の岩。c は底の中心、ring は底の6つの角
 interface RockCell {
   h: Hex;
   c: Vec3;
@@ -139,14 +138,14 @@ export function outlineGeometry(cells: Hex[], w: number, origin: [number, number
       if (own.has(hexKey(neighbor(h, j)))) continue;
       const a = at(corner(h, i));
       const b = at(corner(h, j));
-      const c = at(corner(h, i, HEX_R - w));
-      const d = at(corner(h, j, HEX_R - w));
+      const c = at(corner(h, i, HEX_CORNER_RADIUS - w));
+      const d = at(corner(h, j, HEX_CORNER_RADIUS - w));
       pos.push(...a, ...d, ...b, ...a, ...c, ...d);
     }
   return geometry(pos);
 }
 
-export function fillGeometry(cells: Hex[], r = HEX_R): THREE.BufferGeometry {
+export function fillGeometry(cells: Hex[], r = HEX_CORNER_RADIUS): THREE.BufferGeometry {
   const pos: number[] = [];
   for (const h of cells) {
     const [x, z] = hexToXY(h);
@@ -176,5 +175,9 @@ export function boundsOf(cells: Hex[]): { x: number; z: number; r: number } {
   const zs = ps.map((p) => p[1]);
   const x = (Math.min(...xs) + Math.max(...xs)) / 2;
   const z = (Math.min(...zs) + Math.max(...zs)) / 2;
-  return { x, z, r: Math.max(...ps.map((p) => Math.hypot(p[0] - x, p[1] - z))) + HEX_R };
+  return {
+    x,
+    z,
+    r: Math.max(...ps.map((p) => Math.hypot(p[0] - x, p[1] - z))) + HEX_CORNER_RADIUS,
+  };
 }

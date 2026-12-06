@@ -8,11 +8,11 @@ export interface GraphNode {
   active: boolean;
   ratio: number;
   bottleId: number | null;
-  count: number; // 時間で回った回数（瓶の中では固定）
+  count: number;
   size: Size;
   hasCountInput: boolean;
-  cap?: number; // カウント口を通した出力の上限（進み具合の目盛り）。買った分だけ進める
-  boost?: number; // 労働者による倍率のバフ（倍積の倍率に掛ける）
+  cap?: number;
+  boost?: number;
 }
 
 export interface GraphEdge {
@@ -25,15 +25,15 @@ export interface GraphEdge {
 export interface Graph {
   nodes: GraphNode[];
   edges: GraphEdge[];
-  order: number[]; // 評価順（閉路に入ったものは含まない）
+  order: number[];
   cyclic: boolean[];
 }
 
 export interface EvaluationContext {
   laws: Map<number, Law>;
   xfactor: number;
-  readLimit?: Big; // デジタイザーのカウントの上限
-  progress?: (v: Big) => number; // cap を測る目盛り
+  readLimit?: Big;
+  progress?: (v: Big) => number;
 }
 
 export interface GraphEvaluation {
@@ -72,7 +72,6 @@ export function topoOrder(n: number, edges: GraphEdge[]): { order: number[]; cyc
   return { order, cyclic };
 }
 
-// 出力が目盛り cap を超えないように、カウントを 10^e の形で絞る
 function capped(
   f: (n: Big) => Big,
   n: Big,

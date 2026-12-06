@@ -29,13 +29,13 @@ import {
 } from '../core/sim';
 import { hasCell, type Terrain } from '../core/terrain';
 import { requireValue } from '../required';
-import { BANG_CHARGE, BigBang } from './bang';
+import { BANG_CHARGE_SECONDS, BigBang } from './bang';
 import {
   boundsOf,
   centroid,
   fillGeometry,
   gridGeometry,
-  HEX_R,
+  HEX_CORNER_RADIUS,
   outlineGeometry,
   rockGeometry,
   topGeometry,
@@ -88,7 +88,7 @@ interface BuildingVisualState {
   spinAxis?: 'y' | 'z';
   flicker?: THREE.MeshStandardMaterial;
   pulse?: { base: number; amp: number; speed: number };
-  idleGlow?: number; // 動いていないときの発光（未指定なら最後の値のまま）
+  idleGlow?: number;
   ports: { mesh: THREE.Mesh; id: string }[];
   status: THREE.Mesh;
   bar: THREE.Mesh;
@@ -116,15 +116,15 @@ interface Figure {
   padMat: THREE.MeshBasicMaterial;
   ring: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
-  at: THREE.Vector3; // マスの中心（ずらしたあと）
-  y: number; // 立っている面の高さ
+  at: THREE.Vector3;
+  y: number;
   buildingVisual: BuildingVisualState | undefined;
-  state: 0 | 1 | 2; // 就労・異端・飢え
+  state: 0 | 1 | 2;
   starvationProgress: number;
-  born: number; // 現れる演出の進み具合（0〜1）
-  jolt: number; // 状態が変わったときの揺れの進み具合（0〜1）
-  gone: number | null; // 去る演出の進み具合
-  fell: boolean; // 飢えて倒れたか
+  born: number;
+  jolt: number;
+  gone: number | null;
+  fell: boolean;
   seed: number;
 }
 
@@ -134,7 +134,7 @@ const FIG_BODY = new THREE.ConeGeometry(0.13, FIG_BODY_H, 14);
 const FIG_HEAD = new THREE.SphereGeometry(FIG_HEAD_R, 14, 10);
 const FIG_PAD = new THREE.CircleGeometry(0.2, 24);
 const FIG_RING = new THREE.RingGeometry(0.19, 0.24, 32);
-const FIG_COLOR = [0xffc35a, 0xff4050, 0xb070ff] as const; // 就労・異端・飢え
+const FIG_COLOR = [0xffc35a, 0xff4050, 0xb070ff] as const;
 const FIG_FINAL_STARVATION_COLOR = 0x5a5070;
 const STARVATION_DISPLAY_THRESHOLD = 0.5;
 const FIG_ARRIVAL_SECONDS = 0.7;
@@ -179,8 +179,8 @@ export class GameView {
   docksG = new THREE.Group();
   docksKey = '';
   dockMats: { m: THREE.MeshBasicMaterial; base: number }[] = [];
-  dockPreview: number | null = null; // 置くと台座に変わる瓶（-1 はゴースト自身）
-  linksG = new THREE.Group(); // つながっているリアクターと瓶の継ぎ手
+  dockPreview: number | null = null;
+  linksG = new THREE.Group();
   linksKey = '';
   selRing: THREE.Mesh;
   selKey = '';
@@ -197,9 +197,9 @@ export class GameView {
   holeType = -1;
   jet = new Jet();
   jetDots: THREE.InstancedMesh;
-  holeNear = 1; // 1 で定位置、0 で空の高みに退いている
-  jetPower = 1; // 0 でジェットが止まる
-  holeDrop = 0; // 1 で天体が原点（マップの特異点）まで降りている
+  holeNear = 1;
+  jetPower = 1;
+  holeDrop = 0;
   chimney: THREE.Points;
   chimneyState: { p: THREE.Vector3; v: THREE.Vector3; life: number; seed: number; hue: number }[] =
     [];
@@ -209,22 +209,22 @@ export class GameView {
   worldRoot = new THREE.Group();
   world = new WorldView();
   private bang = new BigBang();
-  private worldHeld = false; // 弾けて消えるまで、今の姿のまま待つ
-  worldTarget = 0; // 物質の量に見合う進み具合（層をまたいで続く値）
-  worldShown = 0; // 表示している進み具合。worldTarget をゆっくり追う
+  private worldHeld = false;
+  worldTarget = 0;
+  worldShown = 0;
   worldOverride: number | null = null;
-  stageKey = -1; // 表示している段階。-1 なら次の sync で物質の量にすぐ合わせる
+  stageKey = -1;
   layer = 0;
   stars: THREE.Points;
   constellations: { g: THREE.Group; id: string; index: number; mats: THREE.Material[] }[] = [];
   shelf = new THREE.Group();
   shelfCount = -1;
   shelfLock = false;
-  frozen = false; // 瓶の中を覗いている間は、下の世界と星座を動かさない
-  workersG = new THREE.Group(); // スロットを埋めている Pop の人型
-  figures = new Map<string, Figure>(); // "hexKey#何人目か" -> 人型
+  frozen = false;
+  workersG = new THREE.Group();
+  figures = new Map<string, Figure>();
   leaving: Figure[] = [];
-  workersMode = false; // 人型を並べたときに覗いていたか
+  workersMode = false;
   popCount = 0;
   rotIdx = 0;
   az = 0;
@@ -317,7 +317,7 @@ export class GameView {
       3000,
     );
     this.flowMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.flowMesh.setColorAt(0, new THREE.Color()); // 粒が流れ始めたときにシェーダーが変わらないようにする
+    this.flowMesh.setColorAt(0, new THREE.Color());
     this.flowMesh.count = 0;
     this.flowMesh.frustumCulled = false;
     this.rockRoot.add(this.flowMesh);
@@ -395,7 +395,6 @@ export class GameView {
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.75, 0.5, 0.82);
-    // E2E の SwiftShader では操作の検証に不要な発光処理を省く。
     this.bloom.enabled = !(import.meta.env.DEV && import.meta.env.VITE_E2E === '1');
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -403,8 +402,6 @@ export class GameView {
     window.addEventListener('resize', () => this.resize());
   }
 
-  // 使うシェーダーを先にコンパイルして、1フレーム描いておく。
-  // まだ画面にないもの（設備、瓶、先の段階の世界）の分も済ませ、遊んでいる途中で止まらないようにする
   async warmUp(s: GameState, d: Derived) {
     this.sync(s, d, null);
     const samples = this.samples();
@@ -419,7 +416,6 @@ export class GameView {
         bloom.blendMaterial,
       ])
         quads.add(new THREE.Mesh(plane, m));
-    // 出力先の色空間とトーンマッピングでもシェーダーが変わるので、本番と同じ描画先にしておく
     renderer.setRenderTarget(this.composer.readBuffer);
     const jobs = [
       renderer.compileAsync(quads, this.camera),
@@ -579,7 +575,7 @@ export class GameView {
         depthWrite: false,
       }),
     );
-    disk.rotation.x = -Math.PI / 2; // ジェットは円盤に垂直
+    disk.rotation.x = -Math.PI / 2;
     disk.name = 'disk';
     const halo = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -915,7 +911,7 @@ export class GameView {
       const cumulativeDistances = [0];
       for (let i = 1; i < points.length; i++)
         cumulativeDistances.push(cumulativeDistances[i - 1] + points[i].distanceTo(points[i - 1]));
-      const kind = portsOf(a.type, a.size)[e.fromPort].kind as PipeKind; // ドックは辺にならない
+      const kind = portsOf(a.type, a.size)[e.fromPort].kind as PipeKind;
       this.flows.push({
         points,
         cumulativeDistances,
@@ -1273,7 +1269,7 @@ export class GameView {
       });
       if (type === 'remove') {
         const m = new THREE.Mesh(
-          new THREE.CylinderGeometry(HEX_R, HEX_R, 0.6, 6),
+          new THREE.CylinderGeometry(HEX_CORNER_RADIUS, HEX_CORNER_RADIUS, 0.6, 6),
           new THREE.MeshBasicMaterial({
             color: 0xff3040,
             transparent: true,
@@ -1339,7 +1335,7 @@ export class GameView {
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     const t = Math.tan(fov / 2);
     const r = this.bounds.r;
-    const halfW = r + 3.2; // 左のパレット分の余白
+    const halfW = r + 3.2;
     const halfH = r * Math.sin(THREE.MathUtils.degToRad(58)) + 2;
     return Math.max(halfW / (t * this.camera.aspect), halfH / t);
   }
@@ -1599,7 +1595,7 @@ export class GameView {
     this.pipesG = new THREE.Group();
     this.portsG = new THREE.Group();
     this.islandG = new THREE.Group();
-    this.linksG = new THREE.Group(); // 継ぎ手は古い岩に残す
+    this.linksG = new THREE.Group();
     this.linksKey = '';
     old.remove(
       this.ghost,
@@ -1648,7 +1644,7 @@ export class GameView {
     const cork = requireValue(glass.getObjectByName('cork'));
     const corkY = cork.position.y;
     this.zoomTarget = 1;
-    this.bang.cancel(); // 層の変わり目の演出が始まっていても、昇格のほうを優先する
+    this.bang.cancel();
     this.worldHeld = true;
     let banged = false;
     this.animations.push({
@@ -1673,7 +1669,7 @@ export class GameView {
           newRoot.position.y = -70 * (1 - e);
         }
         if (T > 5.6) this.zoomTarget = 0;
-        if (T >= ASCENSION_BANG_SECONDS - BANG_CHARGE && !banged) {
+        if (T >= ASCENSION_BANG_SECONDS - BANG_CHARGE_SECONDS && !banged) {
           banged = true;
           this.bang.start(true, () => {
             this.worldHeld = false;

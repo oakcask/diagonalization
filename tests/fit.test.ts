@@ -1,6 +1,3 @@
-// 各戦略の主流が、いろいろなシードの地形に置けるか。時間がかかるので EVAL_FIT（シードの範囲）のときだけ動かす。
-//   EVAL_FIT=1-50 pnpm test fit --disable-console-intercept
-// 置けなければ、探索の幅と具現化装置の候補を広げて試し直す（それでも駄目なら本当に置けない見込みが高い）
 import { readFileSync } from 'node:fs';
 import { it } from 'vitest';
 import { hexKey } from '../src/core/hex';
@@ -19,7 +16,6 @@ const X = (b: number): Block => ({ t: 'diagblk', type: 'diag', bottle: b });
 const parse = (code: string, b: number): Block[] =>
   [...code].map((c) => ({ G, I: I(b), B: B(b), D: D(b), X: X(b) })[c] as Block);
 
-// 世代ごとに、どの戦略がどの主流を使うか（smart の探索結果から）
 const CHAINS: Record<number, Record<string, string[]>> = {
   2: { II: ['all'] },
   3: { IGGD: ['all'] },
@@ -29,7 +25,6 @@ const CHAINS: Record<number, Record<string, string[]>> = {
   7: { BGGD: ['pareto', 'ctl'], GGGI: ['beam', 'pow'] },
 };
 
-// 世代 g・シード seed の地形を用意する（瓶の大きさは見つけた系統と同じ）
 function mapOf(base: GameState, seed: number, gen: number): GameState {
   const s = structuredClone(base);
   s.seed = seed;

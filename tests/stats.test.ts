@@ -261,7 +261,7 @@ describe('設備の表示', () => {
     expect(t).toContain('特異点の湧き出し 測れないほど小さい');
   });
   it('1 にごく近い累乗は、今の値に対する倍率で表す', () => {
-    const at = pow10(num(5.384e15)); // 10^10^15.7
+    const at = pow10(num(5.384e15));
     const d = (digits: number) => Math.log10(1 + digits / 5.384e15);
     expect(rateLabel(2, 1.37654e-9 * Math.LOG10E, at)).toMatch(/^×10\^7\.41e6 \/秒$/);
     expect(rateLabel(2, -1.37654e-9 * Math.LOG10E, at)).toMatch(/^÷10\^7\.41e6 \/秒$/);

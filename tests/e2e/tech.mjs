@@ -50,7 +50,7 @@ await page.screenshot({ path: `${out}/tech-0c-rapid.png` });
 await page.evaluate(() => {
   const s = window.game.s;
   s.research.length = 2;
-  s.gen = 2; // 封印宇宙などが上に増える
+  s.gen = 2;
 });
 await page.waitForTimeout(500);
 const shifted = await teeth.boundingBox();

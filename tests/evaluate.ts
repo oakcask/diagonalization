@@ -20,7 +20,7 @@ import {
 import { requireValue } from '../src/required';
 import { type Block, build, EXTRA_WAIT, fixLayout, hooks, runUntil, STD_PLANS } from './bot';
 
-export const IDLE_LIMIT = 36000; // 放置は 10 時間まで許す
+export const IDLE_LIMIT_SECONDS = 36000;
 
 export interface Buy {
   list: string[];
@@ -32,9 +32,9 @@ export interface GenResult {
   gen: number;
   ok: boolean;
   why: string;
-  target: number; // 目標に届いた時刻
-  ready: number; // 建設も終わっていて目標にも届いている時刻
-  idle: number; // ready までのうち、建設も研究もしていない割合
+  target: number;
+  ready: number;
+  idle: number;
   bought: Record<string, number>;
   buy: Buy;
 }
@@ -103,8 +103,8 @@ export function runGen(s: GameState, blocks: Block[], buy: Buy): GenResult {
   let idle = 0;
   let phase: 'build' | 'run' = 'build';
   for (const n of treeOf(s).nodes) if (n.upkeep) setTechStop(s, n.id, true);
-  hooks.buildLimit = IDLE_LIMIT;
-  hooks.powerLimit = IDLE_LIMIT;
+  hooks.buildLimit = IDLE_LIMIT_SECONDS;
+  hooks.powerLimit = IDLE_LIMIT_SECONDS;
   hooks.strict = true;
   hooks.fastAfter = 900;
   hooks.upkeep = upkeepOf;
@@ -133,7 +133,7 @@ export function runGen(s: GameState, blocks: Block[], buy: Buy): GenResult {
           for (const id of [...pre, n?.id ?? '']) if (canResearch(st, id)) startResearch(st, id);
           return st.unlocked.includes(t);
         },
-        IDLE_LIMIT,
+        IDLE_LIMIT_SECONDS,
       );
     }
   };
@@ -141,7 +141,7 @@ export function runGen(s: GameState, blocks: Block[], buy: Buy): GenResult {
     fixLayout(s);
     build(s, blocks);
     phase = 'run';
-    runUntil(s, () => s.targetReached || s.status !== 'play', IDLE_LIMIT);
+    runUntil(s, () => s.targetReached || s.status !== 'play', IDLE_LIMIT_SECONDS);
     if (s.status === 'collapsed') throw new Error('collapsed');
     if (!s.targetReached) throw new Error('stuck');
     r.ready = s.genTime;
@@ -253,7 +253,7 @@ function layouts(s: GameState, maxLen: number): Block[][] {
 
 export interface LayoutResult extends GenResult {
   layout: string;
-  free: number; // 研究なしの最速
+  free: number;
 }
 
 const short = (b: Block) =>
@@ -271,7 +271,7 @@ export function searchLayouts(
   tree: TechTree,
   opt: { maxLen?: number; keep?: number; rounds?: number; limit?: number; seed?: number } = {},
 ): LayoutResult[] {
-  const { maxLen = 4, keep = 4, rounds = 5, limit = IDLE_LIMIT, seed = 1 } = opt;
+  const { maxLen = 4, keep = 4, rounds = 5, limit = IDLE_LIMIT_SECONDS, seed = 1 } = opt;
   let s = newGame(seed, tree);
   const out: LayoutResult[] = [];
   for (let g = 1; g <= 7; g++) {
