@@ -263,8 +263,8 @@ describe('設備の表示', () => {
   it('1 にごく近い累乗は、今の値に対する倍率で表す', () => {
     const at = pow10(num(5.384e15));
     const d = (digits: number) => Math.log10(1 + digits / 5.384e15);
-    expect(rateLabel(2, 1.37654e-9 * Math.LOG10E, at)).toMatch(/^×10\^7\.41e6 \/秒$/);
-    expect(rateLabel(2, -1.37654e-9 * Math.LOG10E, at)).toMatch(/^÷10\^7\.41e6 \/秒$/);
+    expect(rateLabel(2, 1.37654e-9 * Math.LOG10E, at)).toMatch(/^×10\^7,411,291 \/秒$/);
+    expect(rateLabel(2, -1.37654e-9 * Math.LOG10E, at)).toMatch(/^÷10\^7,411,291 \/秒$/);
     expect(rateLabel(2, d(1e13), at)).toBe('×10^10^13.0 /秒');
     expect(rateLabel(2, Math.log10(1.5), at)).toBe('^1.50 /秒');
     expect(rateLabel(2, 1e-3, GRAHAM)).toMatch(/^\^1\.002/);

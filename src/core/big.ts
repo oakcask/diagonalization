@@ -195,7 +195,7 @@ export function rank(a: Big): number {
 function fmtPlain(x: number): string {
   if (x < 0) return `-${fmtPlain(-x)}`;
   if (x < 1000) return x < 10 ? x.toFixed(2) : x < 100 ? x.toFixed(1) : x.toFixed(0);
-  if (x < 1e6) return Math.floor(x).toLocaleString('en-US');
+  if (x < 1e10) return Math.floor(x).toLocaleString('en-US');
   const e = Math.floor(Math.log10(x));
   const m = x / 10 ** e;
   return `${m.toFixed(2)}e${e}`;
