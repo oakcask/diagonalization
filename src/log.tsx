@@ -1,5 +1,5 @@
 import type { GameState, LogEntry, LogKind } from './core/sim';
-import { esc } from './html';
+import { Mounts } from './react-ui';
 import { STAGE_NAMES } from './render/world';
 import { fmtTime } from './ui';
 
@@ -309,18 +309,23 @@ export const rebottleLine = (gen: number, bottle: number) =>
 export const collapseLine = () => drawWithoutReplacement('collapse', COLLAPSE_LINES);
 
 export class LogPanel {
-  private el: HTMLElement;
   private s: GameState | null = null;
+  private mounts = new Mounts();
+  private fresh = new WeakSet<LogEntry>();
+  private keys = new WeakMap<LogEntry, number>();
+  private nextKey = 0;
 
-  constructor(el: HTMLElement) {
-    this.el = el;
+  constructor(private el: HTMLElement) {}
+
+  dispose() {
+    this.mounts.dispose();
   }
 
   attach(s: GameState) {
     this.s = s;
     s.log ??= [];
-    this.el.innerHTML = '';
-    for (const e of s.log) this.el.appendChild(this.row(e, false));
+    this.fresh = new WeakSet();
+    this.render();
   }
 
   push(kind: LogKind, text: string) {
@@ -330,14 +335,27 @@ export class LogPanel {
     s.log ??= [];
     s.log.push(e);
     if (s.log.length > MAX_LOG_ENTRIES) s.log.splice(0, s.log.length - MAX_LOG_ENTRIES);
-    this.el.appendChild(this.row(e, true));
-    while (this.el.childElementCount > MAX_LOG_ENTRIES) this.el.firstElementChild?.remove();
+    this.fresh.add(e);
+    this.render();
   }
 
-  private row(e: LogEntry, fresh: boolean) {
-    const r = document.createElement('div');
-    r.className = `log-row log-${e.kind}${fresh ? ' fresh' : ''}`;
-    r.innerHTML = `<span class="log-time">${fmtTime(e.t)}</span><span class="x">${esc(e.text)}</span>`;
-    return r;
+  private render() {
+    this.mounts.render(
+      this.el,
+      this.s?.log?.map((e) => {
+        let key = this.keys.get(e);
+        if (key == null) {
+          key = this.nextKey++;
+          this.keys.set(e, key);
+        }
+        return (
+          <div key={key} className={`log-row log-${e.kind}${this.fresh.has(e) ? ' fresh' : ''}`}>
+            <span className="log-time">{fmtTime(e.t)}</span>
+            <span className="x">{e.text}</span>
+          </div>
+        );
+      }),
+      { terms: false },
+    );
   }
 }

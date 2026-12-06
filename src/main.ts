@@ -50,17 +50,17 @@ import { bottleThumb } from './render/thumb';
 import { cellCenter, GameView } from './render/view';
 import { TechPanel } from './techui';
 import {
-  ascendHtml,
-  choiceHtml,
+  ascendContent,
+  choiceContent,
   type MapTip,
   PALETTE_ORDER,
   type PeekId,
-  placeTipHtml,
-  resultHtml,
+  placeTipContent,
+  resultContent,
   SPEEDS,
   type Tool,
-  titleHtml,
-  tooltipHtml,
+  titleContent,
+  tooltipContent,
   UI,
 } from './ui';
 
@@ -303,7 +303,7 @@ function showTitle() {
   const seed = Number(params.get('seed')) || Math.floor(Math.random() * 99999) + 1;
   const saved = loadSave();
   const note = saved ? `第${saved.gen}世代` : null;
-  ui.modal(titleHtml(note, seed), (act) => {
+  ui.modal(titleContent(note, seed), (act) => {
     if (act === 'new') {
       const v = Number((document.getElementById('seed') as HTMLInputElement).value) || seed;
       restart(v);
@@ -324,7 +324,7 @@ function restart(seed: number) {
 
 function showChoice() {
   simulationSuspended = true;
-  ui.modal(choiceHtml(s), (act, el) => {
+  ui.modal(choiceContent(s), (act, el) => {
     if (act === 'pick') {
       chooseBreakthrough(s, requireValue(el.dataset.id));
       ui.closeModal();
@@ -347,7 +347,7 @@ function askSubBottle() {
 function openBottleDialog(sub: boolean) {
   simulationSuspended = true;
   const preview = makeBottle(s, sub);
-  ui.modal(ascendHtml(s, preview, sub), (act) => {
+  ui.modal(ascendContent(s, preview, sub), (act) => {
     if (act === 'cancel') {
       ui.closeModal();
       simulationSuspended = false;
@@ -410,7 +410,7 @@ function showResult() {
   simulationSuspended = true;
   resultShown = true;
   const thumbs = new Map(s.bottles.map((b) => [b.id, bottleThumb(b)]));
-  ui.modal(resultHtml(s, thumbs, peekable(), !!finalWorldSnapshot), (act, el) => {
+  ui.modal(resultContent(s, thumbs, peekable(), !!finalWorldSnapshot), (act, el) => {
     if (act === 'again') location.href = startUrl(Math.floor(Math.random() * 99999) + 1);
     if (act === 'same') location.href = startUrl(s.seed);
     if (act === 'peek') {
@@ -595,11 +595,13 @@ window.addEventListener('keydown', (e) => {
 
 function mapTip(spots: DockSpot[]): MapTip | null {
   if (!hover || simulationSuspended || dragging) return null;
-  if (peek) return { html: tooltipHtml(peek.s, peek.d, hover), place: false };
+  if (peek) return { content: tooltipContent(peek.s, peek.d, hover), place: false };
   if (tool.kind === 'build')
-    return s.status === 'play' ? { html: placeTipHtml(s, d, tool, spots), place: true } : null;
+    return s.status === 'play'
+      ? { content: placeTipContent(s, d, tool, spots), place: true }
+      : null;
   if (tool.kind === 'select' || tool.kind === 'remove')
-    return { html: tooltipHtml(s, d, hover), place: false };
+    return { content: tooltipContent(s, d, hover), place: false };
   return null;
 }
 

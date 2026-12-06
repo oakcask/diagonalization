@@ -31,7 +31,7 @@ import {
   termLines,
 } from '../src/stats';
 
-const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+import { markup, text } from './react-markup';
 
 function line(tree = DEFAULT_TREE) {
   const s = newGame(3, tree);
@@ -80,7 +80,7 @@ describe('値の内訳', () => {
       { label: '半分', op: 'mul', value: 0.5, pct: true },
     ]);
     expect(t.map(text)).toHaveLength(2);
-    expect(t[1]).toContain('bad');
+    expect(markup(t[1])).toContain('bad');
     expect(text(t[1])).toContain('×50%');
   });
 });
@@ -101,9 +101,7 @@ describe('設備の表示', () => {
     const d2 = derive(s);
     expect(d2.breakdown.gate).toBeLessThan(d.breakdown.gate);
     expect(stalledUpstream(s, d2, gate.id)).toEqual([x]);
-    expect(text(requireValue(stats(s, gate.id).get('上流の素通し')).lines.join(''))).toContain(
-      '反物質不足',
-    );
+    expect(text(requireValue(stats(s, gate.id).get('上流の素通し')).lines)).toContain('反物質不足');
     expect(text(requireValue(stats(s, x.id).get('倍率')).value)).toContain('×1');
   });
   it('対消滅炉の生成の内訳が、実際の生成と合う', () => {
@@ -114,7 +112,7 @@ describe('設備の表示', () => {
     expect(derive(s).genPower.get(g.id)).toBeCloseTo(0);
     expect(evalTerms(generatorTerms(s, genUtilization(1, num(1e9))))).toBeCloseTo(9 * 1.2 ** 2);
     expect(genUtilization(1, ZERO)).toBe(0);
-    expect(text(requireValue(stats(s, g.id).get('反物質生成')).lines.join(''))).toContain(
+    expect(text(requireValue(stats(s, g.id).get('反物質生成')).lines)).toContain(
       '次世代の炉心 × 2',
     );
   });
@@ -132,17 +130,15 @@ describe('設備の表示', () => {
     expect(derive(s).docks.get(it.id)?.live).toBe(true);
     const st = stats(s, it.id);
     expect(text(requireValue(st.get('回る速さ')).value)).toContain('+1 /秒');
-    expect(text(requireValue(st.get('維持費')).lines.join(''))).toMatch(
-      /オーバードライブ ×2 .*瓶 #1 \+2/,
-    );
+    expect(text(requireValue(st.get('維持費')).lines)).toMatch(/オーバードライブ ×2 .*瓶 #1 \+2/);
     expect(text(requireValue(st.get('ドック')).value)).toContain('瓶 #1');
     const bs = stats(s, bottle.id);
     expect(bs.has('反物質生成')).toBe(false);
     expect(text(requireValue(bs.get('維持費')).value)).toContain('0.0');
-    expect(text(requireValue(bs.get('維持費')).lines.join(''))).toContain('リアクターが払う');
+    expect(text(requireValue(bs.get('維持費')).lines)).toContain('リアクターが払う');
     expect(text(requireValue(bs.get('ドック')).value)).toContain('再帰的リアクター');
     expect(text(requireValue(bs.get('状態')).value)).toContain('リアクターの部品');
-    expect(text(requireValue(bs.get('状態')).lines.join(''))).toContain('閉鎖');
+    expect(text(requireValue(bs.get('状態')).lines)).toContain('閉鎖');
     it.manualStop = true;
     expect(text(requireValue(stats(s, it.id).get('回る速さ')).value)).toContain('+0 /秒');
   });
@@ -153,9 +149,7 @@ describe('設備の表示', () => {
     Object.assign(gate, { q: 3, r: 0 });
     requireValue(place(s, 'iterator', { q: 1, r: 0 }, pose())).built = true;
     expect(derive(s).linked).toBe(true);
-    expect(text(requireValue(stats(s, gate.id).get('上流の素通し')).lines.join(''))).toContain(
-      'ドックの瓶',
-    );
+    expect(text(requireValue(stats(s, gate.id).get('上流の素通し')).lines)).toContain('ドックの瓶');
   });
   it('止まっているテクノロジーが、読み取りの上限の理由に出る', () => {
     const { s } = line();
@@ -163,7 +157,7 @@ describe('設備の表示', () => {
     b.built = true;
     s.tech = { tower: 1 };
     s.techOff = ['tower'];
-    const t = text(requireValue(stats(s, b.id).get('読み取りの上限')).lines.join(''));
+    const t = text(requireValue(stats(s, b.id).get('読み取りの上限')).lines);
     expect(t).toContain('多層スキャン 反物質不足で停止中');
   });
   it('建設費の内訳', () => {

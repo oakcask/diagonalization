@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { markup } from './react-markup';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,7 +22,7 @@ it('defaults to showing the guide when storage is unavailable and keeps changes 
   expect(guide.guideNote('hint')).toBe('');
   guide.setGuide(true);
   expect(guide.guideOn()).toBe(true);
-  expect(guide.guideNote('<hint>')).toContain('&lt;hint&gt;');
+  expect(markup(guide.guideNote('<hint>'))).toContain('&lt;hint&gt;');
 });
 
 it('loads and saves the guide preference when storage is available', async () => {

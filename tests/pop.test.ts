@@ -34,10 +34,11 @@ import {
   xfactor,
 } from '../src/core/sim';
 import { stat } from '../src/core/tech';
-import { sig } from '../src/html';
+import { sig, textOf } from '../src/html';
 import { requireValue } from '../src/required';
 import { facilityStats, powerTip } from '../src/stats';
 import { fixLayout } from './bot';
+import { text } from './react-markup';
 
 const at = (q: number, r = 0): Hex => ({ q, r });
 const row = (a: number, b: number) => Array.from({ length: b - a + 1 }, (_, i) => at(a + i));
@@ -334,8 +335,8 @@ describe('ツールチップ', () => {
     const stats = facilityStats(s, d, b);
     const rate = requireValue(stats.find((x) => x.label === '倍率'));
     expect(rate.value).toBe(`×${sig(xfactor(s) * (1 + 3 * requireValue(POP_BUFF.bigx)))}`);
-    expect(rate.lines.join('')).toContain('労働者 3 人');
-    expect(requireValue(stats.find((x) => x.label === '労働者')).value).toBe('3 / 3 人');
+    expect(text(rate.lines)).toContain('労働者 3 人');
+    expect(textOf(requireValue(stats.find((x) => x.label === '労働者')).value)).toBe('3 / 3 人');
   });
 
   it('反物質の供給に税収が入る', () => {
@@ -346,7 +347,7 @@ describe('ツールチップ', () => {
     popStep(s, 100, 1, false);
     const d = derive(s);
     expect(d.popTax).toBeCloseTo(2 * POP.consumptionPerSecond * POP.taxRate);
-    const tip = powerTip(s, d);
+    const tip = text(powerTip(s, d));
     expect(tip).toContain('税収（Pop の購入）');
     expect(tip).toContain(`供給 ${(d.supply + d.popTax).toFixed(1)} /秒`);
   });

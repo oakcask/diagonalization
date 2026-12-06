@@ -1,4 +1,4 @@
-import { esc } from './html';
+import { cloneElement, isValidElement, type ReactNode } from 'react';
 
 interface Entry {
   name: string;
@@ -148,27 +148,52 @@ const PATTERNS: [string, string | null][] = [
 
 const RE = new RegExp(PATTERNS.map(([p]) => `(${p})`).join('|'), 'g');
 
-export function termify(html: string, except?: string): string {
-  let inTerm = false;
-  return html
-    .split(/(<(?:[^>"']|"[^"]*"|'[^']*')*>)/)
-    .map((part, i) => {
-      if (i % 2 === 1) {
-        if (part.startsWith('<span class="term"')) inTerm = true;
-        else if (inTerm && part === '</span>') inTerm = false;
-        return part;
-      }
-      if (inTerm || !part) return part;
-      return part.replace(RE, (m, ...groups) => {
-        const id = PATTERNS[groups.findIndex((g) => g !== undefined)]?.[1];
-        return id && id !== except ? `<span class="term" data-term="${id}">${m}</span>` : m;
-      });
-    })
-    .join('');
+export function termify(content: ReactNode, except?: string): ReactNode {
+  if (Array.isArray(content))
+    return content.map((node, i) => {
+      const child = termify(node, except);
+      return isValidElement(child) ? cloneElement(child, { key: child.key ?? i }) : child;
+    });
+  if (
+    isValidElement<{ children?: ReactNode; 'data-term'?: string; 'data-glossary'?: string }>(
+      content,
+    )
+  ) {
+    if (content.props['data-term']) return content;
+    return cloneElement(
+      content,
+      undefined,
+      termify(content.props.children, content.props['data-glossary'] ?? except),
+    );
+  }
+  if (typeof content !== 'string') return content;
+  const parts: ReactNode[] = [];
+  let end = 0;
+  for (const match of content.matchAll(RE)) {
+    if (match.index > end) parts.push(content.slice(end, match.index));
+    const id = PATTERNS[match.slice(1).findIndex((g) => g !== undefined)]?.[1];
+    parts.push(
+      id && id !== except ? (
+        <span key={match.index} className="term" data-term={id}>
+          {match[0]}
+        </span>
+      ) : (
+        match[0]
+      ),
+    );
+    end = match.index + match[0].length;
+  }
+  parts.push(content.slice(end));
+  return parts;
 }
 
-export function glossaryHtml(id: string): string {
+export function glossaryContent(id: string): ReactNode {
   const e = GLOSSARY[id];
-  if (!e) return '';
-  return `<div class="tn">${esc(e.name)}</div><div class="td gl">${termify(esc(e.body), id)}</div>`;
+  if (!e) return null;
+  return (
+    <div style={{ display: 'contents' }} data-glossary={id}>
+      <div className="tn">{e.name}</div>
+      <div className="td gl">{termify(e.body, id)}</div>
+    </div>
+  );
 }

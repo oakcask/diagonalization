@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import styles from './buildui.module.css';
 import { DEFS } from './core/defs';
 import { buildQueue, type Derived, type GameState } from './core/sim';
-import { fmtCost, withIcon } from './html';
+import { fmtCost, tipAttr, withIcon } from './html';
 import { queueEta } from './ui';
 
 export interface BuildHandlers {
@@ -16,14 +16,14 @@ interface BuildRowProps {
   name: string;
   percent: number;
   width: number;
-  costTip: string;
+  cost: number;
   selected: boolean;
   first: boolean;
   handlers: BuildHandlers;
 }
 
 const BuildRow = memo(function BuildRow(props: BuildRowProps) {
-  const { id, name, percent, width, costTip, selected, first, handlers } = props;
+  const { id, name, percent, width, cost, selected, first, handlers } = props;
   return (
     <div className={styles.row}>
       <button
@@ -40,7 +40,11 @@ const BuildRow = memo(function BuildRow(props: BuildRowProps) {
       >
         {name}
       </button>
-      <span className={styles.progress} data-prog={id} data-tip={costTip}>
+      <span
+        className={styles.progress}
+        data-prog={id}
+        {...tipAttr(<>建設費 {withIcon('a', fmtCost(cost))}</>)}
+      >
         {percent}%
       </span>
       <button
@@ -160,7 +164,7 @@ export class BuildPanel {
         name: b.type === 'bottle' ? `${DEFS.bottle.name} 瓶 #${b.bottleId}` : DEFS[b.type].name,
         percent: Math.floor((b.progress / b.cost) * 100),
         width: (b.progress / b.cost) * 100,
-        costTip: `建設費 ${withIcon('a', fmtCost(b.cost))}`,
+        cost: b.cost,
         selected: b.id === selected,
         first: i === 0,
         handlers: this.handlers,
