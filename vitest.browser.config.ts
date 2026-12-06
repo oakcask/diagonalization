@@ -5,9 +5,11 @@ import { mouseDown, mouseUp } from './tests/browser/commands.ts';
 
 export default defineConfig({
   plugins: [react()],
+  optimizeDeps: { include: ['three'] },
   test: {
     include: ['tests/browser/**/*.test.ts'],
     attachmentsDir: 'test-results/components',
+    fileParallelism: false,
     testTimeout: 10_000,
     browser: {
       enabled: true,

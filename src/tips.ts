@@ -1,8 +1,10 @@
-import { glossaryHtml } from './glossary';
+import type { ReactNode } from 'react';
+import { glossaryContent } from './glossary';
+import { Mounts } from './react-ui';
 
 export interface TipSource {
   key: string;
-  html: string;
+  content: ReactNode;
   anchor: DOMRect;
   allowsNestedTerms: boolean;
   className?: string;
@@ -11,7 +13,7 @@ export interface TipSource {
 
 interface Layer extends TipSource {
   element: HTMLElement;
-  renderedHtml: string;
+  mounts: Mounts;
   lastHoveredAtMs: number;
 }
 
@@ -69,12 +71,12 @@ export class TipStack {
   termSource(i: number, term: HTMLElement, pointerX: number): TipSource | null {
     if (!this.layers[i].element.contains(term)) return null;
     const id = term.dataset.term;
-    const html = id ? glossaryHtml(id) : '';
-    if (!html) return null;
+    const content = id ? glossaryContent(id) : '';
+    if (!content) return null;
     const anchor = term.getBoundingClientRect();
     return {
       key: `term:${id}`,
-      html,
+      content,
       anchor,
       allowsNestedTerms: true,
       positionForSize: (_w, h) => {
@@ -111,8 +113,11 @@ export class TipStack {
     for (const layer of this.layers.splice(from)) {
       if (layer.element === this.base) {
         layer.element.classList.add('hidden');
-        layer.element.innerHTML = '';
-      } else layer.element.remove();
+        layer.mounts.dispose();
+      } else {
+        layer.mounts.dispose();
+        layer.element.remove();
+      }
     }
   }
 
@@ -125,17 +130,14 @@ export class TipStack {
       this.layers[this.layers.length - 1].element.after(element);
       element.style.zIndex = String(8 + this.layers.length);
     }
-    const layer: Layer = { ...source, element, renderedHtml: '', lastHoveredAtMs: nowMs };
+    const layer: Layer = { ...source, element, mounts: new Mounts(), lastHoveredAtMs: nowMs };
     this.layers.push(layer);
     this.show(layer);
   }
 
   private show(layer: Layer) {
     const element = layer.element;
-    if (layer.renderedHtml !== layer.html) {
-      layer.renderedHtml = layer.html;
-      element.innerHTML = layer.html;
-    }
+    layer.mounts.render(element, layer.content, { terms: layer.allowsNestedTerms });
     element.classList.remove('hidden');
     element.classList.toggle('hud', layer.allowsNestedTerms);
     element.classList.toggle('place', layer.className === 'place');

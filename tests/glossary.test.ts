@@ -1,9 +1,12 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { NAMED } from '../src/core/defs';
-import { GLOSSARY, glossaryHtml, termify } from '../src/glossary';
+import { GLOSSARY, glossaryContent, termify } from '../src/glossary';
+import { markup } from './react-markup';
 
-const terms = (html: string) =>
-  [...html.matchAll(/data-term="(\w+)">([^<]*)</g)].map((m) => m.slice(1));
+const terms = (node: Parameters<typeof markup>[0]) =>
+  [...markup(node).matchAll(/data-term="(\w+)">([^<]*)</g)].map((m) => m.slice(1));
 
 describe('termify', () => {
   it('wraps big-number terms in text', () => {
@@ -23,8 +26,12 @@ describe('termify', () => {
   });
 
   it('leaves tags, attributes and names alone', () => {
-    const html = '<div class="x" data-tip="<b>グーゴル</b> > 10">対角化超越炉</div>';
-    expect(termify(html)).toBe(html);
+    const node = createElement(
+      'div',
+      { className: 'x', 'data-tip': '<b>グーゴル</b> > 10' },
+      '対角化超越炉',
+    );
+    expect(renderToStaticMarkup(termify(node))).toBe(renderToStaticMarkup(node));
   });
 
   it('does not mistake subscripts inside words for terms', () => {
@@ -36,12 +43,12 @@ describe('termify', () => {
 
   it('does not wrap twice', () => {
     const once = termify('グラハム数 g₆₄');
-    expect(termify(once)).toBe(once);
+    expect(renderToStaticMarkup(termify(once))).toBe(renderToStaticMarkup(once));
   });
 
   it('does not wrap the term in its own explanation', () => {
     for (const id of Object.keys(GLOSSARY)) {
-      const html = glossaryHtml(id);
+      const html = markup(glossaryContent(id));
       expect(html).not.toContain(`data-term="${id}"`);
     }
   });
@@ -50,6 +57,6 @@ describe('termify', () => {
     const ids = new Set(Object.keys(GLOSSARY));
     for (const t of terms(termify(NAMED.map((n) => n.name).join('、'))))
       expect(ids.has(t[0])).toBe(true);
-    expect(termify('グラハム数 g₆₄')).toContain('data-term="graham"');
+    expect(markup(termify('グラハム数 g₆₄'))).toContain('data-term="graham"');
   });
 });
