@@ -83,6 +83,7 @@ let dragMoved = false;
 let pipeStroke: Stroke | null = null;
 let lastSave = 0;
 let ended = false;
+let gameStarted = false;
 let peek: { id: PeekId; s: GameState; d: Derived; zoom: number } | null = null;
 let finalWorldSnapshot: BottleSnap | null = null;
 let resultShown = false;
@@ -251,7 +252,7 @@ function removeSelected() {
 }
 
 function saveIfStorageAvailable() {
-  if (ended) return;
+  if (!gameStarted || ended) return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(s));
   } catch {
@@ -284,6 +285,7 @@ function start(state: GameState) {
   treeId = treeOf(s).id;
   d = derive(s);
   ended = false;
+  gameStarted = true;
   selected = null;
   tool = { kind: 'select' };
   view.collapsed = false;
