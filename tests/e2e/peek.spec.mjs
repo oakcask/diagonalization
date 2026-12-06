@@ -118,6 +118,8 @@ test('クリア後の結果に瓶の絵が並び、押すと中を覗いて結�
 });
 
 test('崩壊後の結果からも覗けて、戻ると崩壊した姿に戻る', async ({ page }) => {
+  // 崩壊演出と複数の撮影は、CI の SwiftShader では 60 秒を超えることがある
+  test.setTimeout(120_000);
   await page.goto('/?seed=3&autostart=1');
   await page.waitForFunction(() => window.game?.s);
   await page.evaluate(strip);
