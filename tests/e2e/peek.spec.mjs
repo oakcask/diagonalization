@@ -145,6 +145,11 @@ test('崩壊後の結果からも覗けて、戻ると崩壊した姿に戻る',
       const v = window.game.view;
       return { sun: v.lights.sun.intensity, exposure: v.renderer.toneMappingExposure };
     });
+  // 結果は崩壊演出の終了前に出るので、光が落ちきった姿を記録する
+  await page.waitForFunction(() => {
+    const v = window.game.view;
+    return v.collapseAnim && !v.anims.includes(v.collapseAnim);
+  });
   const dark = await light();
   expect(dark.exposure).toBeLessThan(0.5);
 
