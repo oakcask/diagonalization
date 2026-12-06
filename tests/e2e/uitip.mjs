@@ -1,6 +1,5 @@
 import { chromium } from 'playwright';
 
-// HUD のツールチップ（data-tip）の表示を確かめる
 const [url = 'http://localhost:5179/?seed=3&autostart=1&tree=legacy', out = '.'] =
   process.argv.slice(2);
 const browser = await chromium.launch({
@@ -48,7 +47,6 @@ for (const [name, sel] of Object.entries(targets)) {
 }
 const titles = await page.evaluate(() => document.querySelectorAll('body [title]').length);
 if (titles) errs.push(`title attributes left: ${titles}`);
-// H でガイドを切ると、ガイド欄が消える
 const hintShown = () =>
   page.evaluate(() => !document.getElementById('hint').classList.contains('hidden'));
 if (!(await hintShown())) errs.push('guide is not shown at start');

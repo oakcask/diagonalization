@@ -1,14 +1,12 @@
-// 画面右のログ。ゲーム内時間（IGT）つきで、できごとを下から流す
 import type { GameState, LogEntry, LogKind } from './core/sim';
 import { esc } from './html';
 import { STAGE_NAMES } from './render/world';
 import { fmtTime } from './ui';
 
-const KEEP = 60; // 覚えておく行数（セーブにも残す）
+const MAX_LOG_ENTRIES = 60;
 
-// 同じ一言が続かないように、出し切るまでは重複なしで引く（袋はキーごと）
 const bags = new Map<string, number[]>();
-function draw(key: string, xs: readonly string[]): string {
+function drawWithoutReplacement(key: string, xs: readonly string[]): string {
   let bag = bags.get(key);
   if (!bag?.length) {
     bag = xs.map((_, i) => i);
@@ -100,7 +98,6 @@ const STAGE_LINES: readonly (readonly string[])[] = [
   ],
 ];
 
-// 第2層からの一言。下の世界の粒子は、ひとつ前の層の宇宙そのもの
 const DEEP_LINES: readonly (readonly string[])[] = [
   [
     '大は小を兼ねる。宇宙ひとつが、粒子ひとつを兼ねている',
@@ -298,19 +295,19 @@ const COLLAPSE_LINES = [
   '七転び八起き。世界が崩壊したので、また一から',
 ];
 
-// 第1層は専用の一言、第2層からは深い層向けの一言を、層をまたいで重複なしで引く
 export function stageLine(stage: number, layer: number): string {
   const lines = (layer > 0 ? DEEP_LINES : STAGE_LINES)[stage];
   if (!lines) return `下の世界：${STAGE_NAMES[stage]}`;
-  return draw(`${layer > 0 ? 'deep' : 'first'}:${stage}`, lines);
+  return drawWithoutReplacement(`${layer > 0 ? 'deep' : 'first'}:${stage}`, lines);
 }
 
-export const layerLine = (layer: number) => fill(draw('layer', LAYER_LINES), { layer: layer + 1 });
+export const layerLine = (layer: number) =>
+  fill(drawWithoutReplacement('layer', LAYER_LINES), { layer: layer + 1 });
 export const ascendLine = (gen: number, bottle: number) =>
-  fill(draw('ascend', ASCEND_LINES), { gen, bottle });
+  fill(drawWithoutReplacement('ascend', ASCEND_LINES), { gen, bottle });
 export const rebottleLine = (gen: number, bottle: number) =>
-  fill(draw('rebottle', REBOTTLE_LINES), { gen, bottle });
-export const collapseLine = () => draw('collapse', COLLAPSE_LINES);
+  fill(drawWithoutReplacement('rebottle', REBOTTLE_LINES), { gen, bottle });
+export const collapseLine = () => drawWithoutReplacement('collapse', COLLAPSE_LINES);
 
 export class LogPanel {
   private el: HTMLElement;
@@ -320,7 +317,6 @@ export class LogPanel {
     this.el = el;
   }
 
-  // 別のゲームに切り替えたら、そのゲームのログを出し直す
   attach(s: GameState) {
     this.s = s;
     s.log ??= [];
@@ -334,9 +330,9 @@ export class LogPanel {
     const e: LogEntry = { t: s.time, kind, text };
     s.log ??= [];
     s.log.push(e);
-    if (s.log.length > KEEP) s.log.splice(0, s.log.length - KEEP);
+    if (s.log.length > MAX_LOG_ENTRIES) s.log.splice(0, s.log.length - MAX_LOG_ENTRIES);
     this.el.appendChild(this.row(e, true));
-    while (this.el.childElementCount > KEEP) this.el.firstElementChild?.remove();
+    while (this.el.childElementCount > MAX_LOG_ENTRIES) this.el.firstElementChild?.remove();
   }
 
   private row(e: LogEntry, fresh: boolean) {

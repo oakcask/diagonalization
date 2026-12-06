@@ -47,9 +47,7 @@ describe('太陽系の軌道', () => {
       const q = eclipticInGalaxy(a);
       const north = new Vector3(0, 1, 0).applyQuaternion(q);
       expect((Math.acos(north.y) * 180) / Math.PI).toBeCloseTo(60.19, 1);
-      // 銀河の北から見て時計回り（XZ 平面の角度が増える向き）に公転する
       expect(north.dot(new Vector3(-Math.sin(a), 0, Math.cos(a)))).toBeGreaterThan(0.85);
-      // 銀河の中心は黄経 266.84 度、黄緯 -5.54 度にある
       const lon = (266.84 * Math.PI) / 180;
       const lat = (-5.54 * Math.PI) / 180;
       const core = new Vector3(

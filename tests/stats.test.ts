@@ -33,7 +33,6 @@ import {
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
 
-// 特異点 → 倍積 → 具現化装置を直結する
 function line(tree = V1) {
   const s = newGame(3, tree);
   s.unlocked.push('smallx', 'generator', 'iterator', 'accel', 'burner', 'splitter');
@@ -90,7 +89,6 @@ describe('設備の表示', () => {
   it('具現化装置の稼働率と生成の内訳が、実際の生成と合う', () => {
     const { s, x } = line();
     const gate = requireValue(s.buildings.find((b) => b.type === 'gate'));
-    // 生成は届いた物質で決まる（対消滅炉と同じ）ので、特異点から少し流しておく
     s.wellCount = 10;
     const d = derive(s);
     expect(d.linked).toBe(true);
@@ -99,7 +97,6 @@ describe('設備の表示', () => {
     expect(u).toBeLessThan(1);
     expect(d.breakdown.gate).toBeCloseTo(evalTerms(generatorTerms(s, u)));
     expect(requireValue(stats(s, gate.id).get('稼働率')).lines.length).toBeGreaterThan(1);
-    // 止まった設備は素通しになり、稼働率が下がる理由として出る
     x.autoStop = true;
     const d2 = derive(s);
     expect(d2.breakdown.gate).toBeLessThan(d.breakdown.gate);
@@ -128,7 +125,6 @@ describe('設備の表示', () => {
     const it = requireValue(place(s, 'iterator', { q: 6, r: 0 }, pose()));
     it.built = true;
     s.tech = { overdrive: 1 };
-    // 瓶がなければ回らない
     expect(text(requireValue(stats(s, it.id).get('回る速さ')).value)).toContain('+0 /秒');
     expect(text(requireValue(stats(s, it.id).get('ドック')).value)).toContain('瓶がない');
     const bottle = requireValue(place(s, 'bottle', { q: 7, r: -1 }, pose(), 1));
@@ -140,7 +136,6 @@ describe('設備の表示', () => {
       /オーバードライブ ×2 .*瓶 #1 \+2/,
     );
     expect(text(requireValue(st.get('ドック')).value)).toContain('瓶 #1');
-    // 挿した瓶は発電せず、維持費はリアクターが払う
     const bs = stats(s, bottle.id);
     expect(bs.has('反物質生成')).toBe(false);
     expect(text(requireValue(bs.get('維持費')).value)).toContain('0.0');
@@ -181,12 +176,10 @@ describe('設備の表示', () => {
     const { s, x } = line();
     s.buildings.push({ ...x, id: 9001 }, { ...x, id: 9002 });
     s.tech = { parallel: 2 };
-    // 45 × 2³ = 360 → 45 × 1.81³ = 266.8
     expect(costOf(s, 'smallx', null).build).toBeCloseTo(45 * 1.81 ** 3);
     expect(text(buildCostLines(s, 'smallx', null))).toMatch(
       /266\.8 .*設置済み × 3 ×8 .*素早い認可 × 2 −93\.2（−26%）/,
     );
-    // 1台目は割引がない
     expect(buildCostLines(s, 'generator', null)).toBe('');
   });
   it('研究の値段の内訳が、実際の値段と合う', () => {
@@ -202,19 +195,16 @@ describe('設備の表示', () => {
       }
     const node = (id: string) => requireValue(V2_UP.nodes.find((n) => n.id === id));
     const teeth = text(researchTip(s, node('teeth'), '増歯', 1));
-    // (30 + 30×2 + 30) × 1.6² → 次の段は 30×1.6² 高い
     expect(teeth).toMatch(
       /Lv4 .*◈ 308 .*取得済み × 2 \+60 .*先にキューにある × 1 \+30 .*第3世代 ×2.56/,
     );
     expect(teeth).toMatch(/次の段（Lv5） ◈ 384 .*次の世代（Lv1 から） ◈ 123 /);
     const digits = text(researchTip(s, node('digits'), '桁', 0));
     expect(digits).toContain('取得済み × 3 ×8');
-    // 永続で1段だけのものは、値段が動かない
     const tower = text(researchTip(s, node('tower'), '塔', 0));
     expect(tower).toContain('20000');
     expect(tower).not.toContain('次の');
     expect(text(techUpkeepTip(s, node('digits')))).toContain('取得済み × 3 ×3');
-    // 最終世代では次の世代を出さない
     s.gen = 7;
     expect(text(researchTip(s, node('teeth'), '増歯', 0))).not.toContain('次の世代');
   });
@@ -232,7 +222,6 @@ describe('設備の表示', () => {
     it.count = 2;
     const d = derive(s);
     expect(d.linked).toBe(true);
-    // φ_0（値そのもの）：x·10^(0.1n)。それぞれ1秒だけ進める
     const g = requireValue(growthParts(s, d, 0));
     const k = 10 ** 0.2;
     const r = 10 ** 0.05;
@@ -246,7 +235,6 @@ describe('設備の表示', () => {
     expect(t).toMatch(/流量の伸び.*再帰的リアクター（瓶 #1） \+.*特異点の湧き出し \+/);
     expect(t).toContain('同時に進む分');
     expect(t).toContain('リアクターの回る速さ');
-    // 止めると寄与が消え、素通しの理由と、流量が下回っていることが出る
     it.manualStop = true;
     const d2 = derive(s);
     expect(requireValue(growthParts(s, d2, 0)).parts).toHaveLength(1);
@@ -267,7 +255,6 @@ describe('設備の表示', () => {
     it.built = true;
     it.count = 2;
     const d = derive(s);
-    // φ_2 で特異点の寄与（×1.05）は浮動小数の差では測れない
     const g = requireValue(growthParts(s, d, 2));
     expect(g.parts.find((p) => p.tiny)).toEqual({ id: 1, d: 0, tiny: true });
     const t = text(matterTip(s, d, { label: '', title: '' }, 2));
@@ -278,9 +265,7 @@ describe('設備の表示', () => {
     const d = (digits: number) => Math.log10(1 + digits / 5.384e15);
     expect(rateLabel(2, 1.37654e-9 * Math.LOG10E, at)).toMatch(/^×10\^7\.41e6 \/秒$/);
     expect(rateLabel(2, -1.37654e-9 * Math.LOG10E, at)).toMatch(/^÷10\^7\.41e6 \/秒$/);
-    // 桁数の増え方そのものが大きいとき
     expect(rateLabel(2, d(1e13), at)).toBe('×10^10^13.0 /秒');
-    // 累乗として読める速さと、測れない大きさの値は累乗のまま
     expect(rateLabel(2, Math.log10(1.5), at)).toBe('^1.50 /秒');
     expect(rateLabel(2, 1e-3, GRAHAM)).toMatch(/^\^1\.002/);
   });
@@ -294,7 +279,6 @@ describe('設備の表示', () => {
     expect(rateLabel(3, 1 / 600, GRAHAM)).toBe('10分ごとに 塔 +1段');
     expect(rateLabel(3, 2, GRAHAM)).toBe('塔 +2段 /秒');
     expect(rateLabel(OMEGA, 1e-12, GRAHAM)).toBe('3.17e4年ごとに 矢印の入れ子 +1重');
-    // 桁数の増え方が遅いとき
     const at = pow10(num(5.384e15));
     expect(rateLabel(2, Math.LOG10E / 3600 / 5.384e15, at)).toBe('1時間ごとに ×10');
   });
@@ -311,7 +295,6 @@ describe('設備の表示', () => {
     });
     requireValue(place(s, 'bottle', { q: 1, r: 0 }, pose(), 1)).built = true;
     expect(derive(s).linked).toBe(true);
-    // 特異点の累計が1秒で 0.001 から 1.001 になる
     const t = text(matterTip(s, derive(s), { label: '', title: '' }, 2));
     expect(t).toMatch(/流量の伸び（今後1秒） ×.* 桁数の伸び \+3\.0\d 桁（全 2\.00e10 桁）/);
   });

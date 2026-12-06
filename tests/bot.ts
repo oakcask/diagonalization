@@ -1,4 +1,3 @@
-// 検証用のボット：決まった配置で各世代を進め、グラハム数まで到達できるか確かめる。
 import { fmt } from '../src/core/big';
 import { type BType, DEFS, pose } from '../src/core/defs';
 import { type Hex, hexKey } from '../src/core/hex';
@@ -17,7 +16,6 @@ import {
   step,
 } from '../src/core/sim';
 
-// 地形に左右されないよう、まっすぐな検証用の地形に差し替える（主流は r=0 を東へ流れる）
 const LEN = 16;
 const at = (q: number, r = 0): Hex => ({ q, r });
 
@@ -33,7 +31,6 @@ export function fixLayout(s: GameState) {
   }
 }
 
-// ツリーの評価（evaluate.ts）から差し込む。既定では何もしない
 export const hooks: {
   tick?: (s: GameState, d: Derived, dt: number) => void;
   need?: (s: GameState, types: BType[]) => void; // 建てる前に解放を待つ
@@ -69,32 +66,27 @@ function clearPipes(s: GameState, fromX: number) {
   for (let x = fromX; x < LEN - 1; x++) if (s.pipes[hexKey(at(x))]) remove(s, at(x));
 }
 
-// 手前の設備から具現化装置までをつなぐ
 function fillPipes(s: GameState, fromX: number) {
   const path: Hex[] = [];
   for (let x = fromX - 1; x < LEN; x++) path.push(at(x));
   placePath(s, path, 'm');
 }
 
-// x に置くリアクターのドック（上側）に瓶を置く
 function plug(s: GameState, x: number, bottle: number | undefined) {
   must(place(s, 'bottle', at(x + 1, -1), pose(4), bottle ?? null), 'docked bottle');
 }
 
-// 建て終わるまで待ち、つないだまま少し流す（特異点の累計とマイルストンを育てる）
 function settle(s: GameState, maxT = hooks.buildLimit, flow = 5) {
   const r = runUntil(s, () => s.buildings.every((b) => b.built), maxT);
   const w = runUntil(s, () => false, flow);
   return { d: w.d, t: r.t + w.t };
 }
 
-// 設備を実際に置く役。build はいつ置くかだけを決める
 export interface Placer {
   start(s: GameState): void;
   block(s: GameState, bl: Block): void;
 }
 
-// 検証用の地形で、東へまっすぐ並べる
 function stripPlacer(): Placer {
   let x = 1;
   return {
@@ -102,7 +94,6 @@ function stripPlacer(): Placer {
     block(s, bl) {
       clearPipes(s, x);
       if (bl.t === 'gen') {
-        // 対消滅炉どうしが重ならないように1マス空ける
         if (s.buildings.some((b) => b.type === 'generator' && b.q === x - 1)) {
           placePath(s, [at(x - 1), at(x)], 'm');
           x++;
@@ -129,7 +120,6 @@ function stripPlacer(): Placer {
   };
 }
 
-// ブロックを1つずつ建てる。維持費が供給を超えそうなら、電力が育つまで待つ。
 export function build(
   s: GameState,
   blocks: Block[],
@@ -153,8 +143,7 @@ export function build(
             : [bl.type],
     );
     elapsed += s.time - before;
-    if (s.status !== 'play') break; // 研究を待つ間にクリアした（または崩壊した）
-    // 電力の見込み
+    if (s.status !== 'play') break;
     const add =
       hooks.upkeep?.(s, bl) ??
       (bl.t === 'gen'
@@ -203,7 +192,6 @@ export function runUntil(
   return { d, t };
 }
 
-// 世代ごとの配置
 export const STD_PLANS: Block[][] = [
   [
     { t: 'dev', type: 'bigx' },
@@ -251,7 +239,6 @@ export const STD_PLANS: Block[][] = [
 ];
 export const EXTRA_WAIT = [20, 60, 60, 60, 60, 30, 0];
 
-// 世代ごとの置き方。既定では検証用の地形に差し替えて、まっすぐ並べる
 export type Layouter = (s: GameState, blocks: Block[]) => Placer;
 export const strip: Layouter = (s) => {
   fixLayout(s);

@@ -1,7 +1,5 @@
-// 天体から噴き出すジェット
 import * as THREE from 'three';
 
-// 原点から +y へ、長さ 1・太さ 1 の筒。細く出て、先へ行くほど少し広がる
 function column(tip: number): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(tip, 0.45, 1, 32, 24, true);
   g.translate(0, 0.5, 0);
@@ -22,7 +20,6 @@ const vertexShader = `
     gl_Position = projectionMatrix * p;
   }`;
 
-// 筒の縁ほど薄く、根元から先へ節が流れる
 const fragmentShader = `
   uniform float time;
   uniform float strength;
@@ -45,7 +42,6 @@ export class Jet {
   private mats: THREE.ShaderMaterial[] = [];
   private main: THREE.Mesh[];
 
-  // 下向きの本流は top から地面まで、上向きの反対側は短く消えていく
   constructor() {
     this.main = [this.add(1, 1, 0.16, 0, 1), this.add(1, 1, 0.6, 0.45, 0.32)];
     const back = this.add(1.8, 1.4, 0.26, 1, 0.5);

@@ -4,7 +4,9 @@ import {
   hexDisc,
   hexDist,
   hexKey,
+  hexLine,
   hexToXY,
+  mirrorHex,
   neighbor,
   rotateHex,
   turn,
@@ -14,6 +16,23 @@ import {
 const ORIGIN = { q: 0, r: 0 };
 
 describe('hex', () => {
+  it('東西の軸で裏返すと方向dが-dになり、2回で元に戻る', () => {
+    for (let d = 0; d < 6; d++) expect(mirrorHex(HEX_DIRS[d])).toEqual(HEX_DIRS[turn(-d, 0)]);
+    for (const h of hexDisc(4)) expect(mirrorHex(mirrorHex(h))).toEqual(h);
+  });
+
+  it('直線は両端を含み、隣り合うマスを最短距離でたどる', () => {
+    const start = { q: 2, r: -1 };
+    for (const end of hexDisc(4)) {
+      const line = hexLine(start, end);
+      expect(line[0]).toEqual(start);
+      expect(line.at(-1)).toEqual(end);
+      expect(line).toHaveLength(hexDist(start, end) + 1);
+      for (let i = 1; i < line.length; i++) expect(hexDist(line[i - 1], line[i])).toBe(1);
+    }
+    expect(hexLine(start, start)).toEqual([start]);
+  });
+
   it('turns directions and cells the same way', () => {
     for (let d = 0; d < 6; d++)
       for (let n = -6; n <= 6; n++) expect(rotateHex(HEX_DIRS[d], n)).toEqual(HEX_DIRS[turn(d, n)]);

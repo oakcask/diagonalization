@@ -34,7 +34,6 @@ describe('対消滅炉の稼働率と効率', () => {
   it('genInputAt は稼働率の逆', () => {
     for (let g = 1; g <= GENS.length; g++)
       for (const u of [0.25, 0.5, 0.75, 1]) {
-        // 第7世代には対応する値のない区間があり、その上の端になる。要求値なので下回ってはいけない
         const got = genUtilization(g, genInputAt(g, u));
         expect(got, `${g}:${u}`).toBeGreaterThan(u - 1e-3);
         expect(got, `${g}:${u}`).toBeLessThan(u + (g === 7 ? 0.02 : 1e-3));
@@ -46,7 +45,6 @@ describe('対消滅炉の稼働率と効率', () => {
     for (let g = 2; g <= GENS.length; g++) {
       const prev = namedById(GENS[g - 2].target).value;
       expect(genUtilization(g, prev), `${g}`).toBeCloseTo(GEN_START_UTIL, 3);
-      // 瓶なしで作れる程度の物質
       expect(genUtilization(g, num(1e5)), `${g}`).toBeGreaterThan(0.01);
       expect(genUtilization(g, num(1)), `${g}`).toBe(0);
       expect(genUtilization(g, ZERO), `${g}`).toBe(0);
@@ -72,7 +70,6 @@ describe('対消滅炉の稼働率と効率', () => {
   it('足りない量', () => {
     expect(gapText(num(100), num(800))).toBe('×8.00');
     expect(gapText(namedById('googol').value, namedById('centillion').value)).toMatch(/^\^3\.03/);
-    // どの大きさの組でも、上の段で比べて表せる
     const vs = [num(0.5), ...GENS.map((g) => namedById(g.target).value)];
     for (let i = 0; i + 1 < vs.length; i++)
       expect(gapText(vs[i], vs[i + 1])).not.toMatch(/NaN|Infinity|undefined|-/);

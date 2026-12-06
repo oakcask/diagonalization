@@ -62,7 +62,6 @@ const put = (s: GameState, t: Building['type'], h: Hex, rot = 0, mirror = false)
   return b;
 };
 
-// つながっている設備の組
 function links(s: GameState): string[] {
   const d = built(s);
   const type = (i: number) => d.graph.nodes[i].type;
@@ -119,7 +118,7 @@ describe('map', () => {
     const b = put(s, 'bigx', at(5, 1));
     put(s, 'smallx', at(4, 2));
     expect(rotateBuilding(s, b)).toBe(true);
-    expect(b.rot).toBe(3); // 1 と 2 は (4,2) にかかる
+    expect(b.rot).toBe(3);
     expect([b.q, b.r]).toEqual([5, 1]);
   });
 
@@ -252,7 +251,6 @@ describe('materialized matter', () => {
 });
 
 describe('antimatter shortage', () => {
-  // 流れは素通しの1本だけ（毎秒 1）。反物質が払えない設備を流れの外に置く
   const setup = (matter = 0) => {
     const s = game();
     placePath(s, row(0, 15), 'm');
@@ -273,7 +271,6 @@ describe('antimatter shortage', () => {
     run(s, 2);
     expect(s.matter.h).toBeGreaterThan(11.5);
     expect(s.matter.h).toBeLessThan(11.9);
-    // 足りるようになっても、燃えた分は戻らない
     const lost = derive(s).gate.h - s.matter.h;
     short(0);
     run(s, 2);
@@ -347,19 +344,16 @@ describe('antimatter shortage', () => {
     step(s, 0.1);
     const halfway = [item.progress, s.research?.[0].progress ?? 0];
     expect(Math.min(...halfway)).toBeGreaterThan(0);
-    // 余剰がちょうど 0：建設も研究も止まるが、まだ燃えない
     used.upkeep = derive(s).supply;
     step(s, 0.1);
     expect(derive(s).shortage).toBe(0);
     expect([item.progress, s.research?.[0].progress]).toEqual(halfway);
-    // 不足：自動停止しても余剰は生まれない
     used.upkeep *= 2;
     run(s, 2);
     expect(used.autoStop).toBe(true);
     expect(derive(s).surplus).toBe(0);
     expect(derive(s).shortage).toBeGreaterThan(0);
     expect([item.progress, s.research?.[0].progress]).toEqual(halfway);
-    // 手動で止めれば立て直せる
     used.manualStop = true;
     used.autoStop = false;
     run(s, 1);
@@ -380,7 +374,7 @@ describe('antimatter shortage', () => {
       remove(s, at(5));
       if (v !== GRAHAM) s.matter = v;
       else s.matter = { ...GRAHAM, n: 62 };
-      step(s, 0); // 到達したマイルストーンで供給が増える
+      step(s, 0);
       x.upkeep = derive(s).supply * 2;
       let last = s.matter;
       let t = 0;
@@ -414,7 +408,6 @@ describe('wiring', () => {
     expect(b.built).toBe(false);
     remove(s, at(7));
     expect(s.refundPool).toBe(0);
-    // 設備の建設は、パイプを敷いていないときと同じだけ進む
     const bare = game();
     const c = put(bare, 'bigx', at(4, 2));
     step(s, 0.1);
@@ -435,7 +428,7 @@ describe('wiring', () => {
     expect(promoteBuild(s, b.id)).toBe(true);
     expect(promoteBuild(s, c.id)).toBe(true);
     expect(ids()).toEqual([c.id, b.id, a.id]);
-    expect([a, b, c].map((x) => x.order)).toEqual(orders); // 自動停止などの順は変えない
+    expect([a, b, c].map((x) => x.order)).toEqual(orders);
     step(s, 0.1);
     expect(c.progress).toBeGreaterThan(0);
     expect(a.progress).toBe(kept);
@@ -509,7 +502,7 @@ describe('wiring', () => {
 
   it('works the same in every rotation', () => {
     for (let rot = 0; rot < 6; rot++) {
-      const s = newGame(1); // 第1世代は大陸なので、中央のまわりは広い
+      const s = newGame(1);
       s.unlocked = ['splitter', 'bigx', 'smallx'];
       const p1 = neighbor(at(0), rot);
       put(s, 'splitter', p1, rot);
@@ -561,7 +554,6 @@ describe('wiring', () => {
       if (!b) throw new Error(`bottle: ${canPlace(s, 'bottle', h, pose(4), id)}`);
       return b;
     };
-    // 第1世代の工場を瓶にした状態から始める
     function withBottle() {
       const s = game();
       put(s, 'bigx', at(1));
@@ -579,7 +571,7 @@ describe('wiring', () => {
       placePath(s, row(2, 15), 'm');
       built(s);
       step(s, 1);
-      expect(r.count).toBe(0); // 瓶がなければ回らない
+      expect(r.count).toBe(0);
       const b = bottle(s, at(2, -1));
       expect(docksOf(s).get(r.id)).toMatchObject({ bottle: { id: b.id }, live: false });
       built(s);
@@ -595,11 +587,11 @@ describe('wiring', () => {
       s.bottles[0].power = 7;
       s.wellCount = 5;
       const b = requireValue(place(s, 'bottle', at(2), pose(), 1));
-      expect(built(s).breakdown.bottles).toBe(0); // 入力がない
+      expect(built(s).breakdown.bottles).toBe(0);
       placePath(s, row(1, 1), 'm');
       expect(built(s).breakdown.bottles).toBe(7);
       s.wellCount = 0;
-      expect(built(s).breakdown.bottles).toBe(0); // 流れる物質が 0
+      expect(built(s).breakdown.bottles).toBe(0);
       s.wellCount = 5;
       b.manualStop = true;
       expect(built(s).breakdown.bottles).toBe(0);
@@ -617,7 +609,7 @@ describe('wiring', () => {
       expect(built(s).breakdown.bottles).toBe(7);
       const before = built(s).demand;
       const r = put(s, 'iterator', at(1, 1));
-      expect(derive(s).projectedDemand).toBeCloseTo(before + r.upkeep + 7); // 失う発電も見込む
+      expect(derive(s).projectedDemand).toBeCloseTo(before + r.upkeep + 7);
       const d = built(s);
       expect(d.breakdown.bottles).toBe(0);
       expect(upkeepOf(s, b)).toBe(0);
@@ -635,12 +627,12 @@ describe('wiring', () => {
       built(s);
       expect(derive(s).linked).toBe(true);
       expect(derive(s).closed.size).toBe(0);
-      const pos = at(1, 1); // ドックの向かいが瓶
+      const pos = at(1, 1);
       const [spot] = placingDocks(s, 'iterator', pos, pose(), null);
       expect(spot).toMatchObject({ state: 'hit', bottle: { id: b.id } });
       expect(placedCut(s, spot)).toBe(true);
       const r = put(s, 'iterator', pos);
-      expect(derive(s).linked).toBe(true); // 建設中はまだ通す
+      expect(derive(s).linked).toBe(true);
       r.progress = r.cost;
       const events: GameEvent[] = [];
       step(s, 0.1, events);
@@ -654,13 +646,12 @@ describe('wiring', () => {
       ]);
       expect(d.connected.get(`${b.id}:0`)).toBeFalsy();
       remove(s, r);
-      expect(derive(s).linked).toBe(true); // 外すと元どおり通る
+      expect(derive(s).linked).toBe(true);
     });
 
     it('reports a cut only on pipes joined to a closed port', () => {
       const s = withBottle();
       s.bottles[0].size = 1;
-      // 瓶の出口 (4,-1) の前を、特異点から別の設備へ向かうパイプが通る
       const b = requireValue(place(s, 'bottle', at(3, -1), pose(), 1));
       put(s, 'iterator', at(2));
       placePath(
@@ -686,7 +677,7 @@ describe('wiring', () => {
       const s = withBottle();
       const r1 = put(s, 'iterator', at(1, 2));
       const b = bottle(s, at(2, 1));
-      const r2 = put(s, 'iterator', at(4, -1), 3); // 反対側から同じ瓶に接する
+      const r2 = put(s, 'iterator', at(4, -1), 3);
       built(s);
       expect([...docksOf(s)].map(([id, k]) => [id, k.bottle.id])).toEqual([[r1.id, b.id]]);
       remove(s, r1);
@@ -714,7 +705,7 @@ describe('wiring', () => {
       expect(spots(null)).toEqual([]);
       const r = put(s, 'iterator', at(1));
       expect(emptyDock(s, r)).toMatchObject({ cell: at(2, -1), state: 'open' });
-      expect(spots(null)).toEqual([[r.id, 'open']]); // マップの外を指していても出す
+      expect(spots(null)).toEqual([[r.id, 'open']]);
       expect(spots(at(8))).toEqual([[r.id, 'open']]);
       expect(spots(at(2, -1))).toEqual([[r.id, 'hit']]);
       expect(s.buildings).not.toContainEqual(expect.objectContaining({ type: 'bottle' }));

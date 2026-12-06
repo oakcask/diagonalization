@@ -14,7 +14,6 @@ async function populate(page, count = 4) {
     const s = g.s;
     s.unlocked.push('bigx', 'generator', 'merge');
     s.tech = { ...s.tech, 'unlock-bigx': 1, 'unlock-generator': 1 };
-    // 大きなキューも、実際の配置 API で作る。
     s.terrain.cells = {};
     for (let q = 0; q <= 70; q++)
       for (let r = -4; r <= 4; r++) s.terrain.cells[`${q},${r}`] = { terrain: 'plain' };

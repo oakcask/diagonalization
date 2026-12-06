@@ -7,7 +7,6 @@ import { gateAt, type LayoutOpt, layoutPlacer, netTurn, searchLayout } from './l
 
 const TRIES = 8;
 
-// 実際の地形で通しで遊ぶ
 function play(seed: number, opt: LayoutOpt) {
   const gens: { area: number; turns: number; tries: number; mirrored: number }[] = [];
   const s = playthrough(seed, false, (st, plan) => {

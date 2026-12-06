@@ -44,7 +44,6 @@ export function cloudTexture(seed: number): THREE.Texture {
     g.arc(x, y, rad, 0, Math.PI * 2);
     g.fill();
   }
-  // 縁を透明に
   const mask = g.createRadialGradient(256, 256, 120, 256, 256, 256);
   mask.addColorStop(0, 'rgba(0,0,0,1)');
   mask.addColorStop(1, 'rgba(0,0,0,0)');
@@ -65,7 +64,6 @@ export function diskTexture(c1: string, c2: string): THREE.Texture {
   grd.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = grd;
   g.fillRect(0, 0, 256, 256);
-  // 渦の筋
   g.globalCompositeOperation = 'lighter';
   for (let i = 0; i < 40; i++) {
     const a0 = (i / 40) * Math.PI * 2;

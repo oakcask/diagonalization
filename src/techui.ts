@@ -1,4 +1,3 @@
-// 研究パネル：研究キュー、割り当て、取れるテクノロジーと維持費の状態
 import { DEFS, NAMED } from './core/defs';
 import { canPromoteResearch, canQueueResearch, type Derived, type GameState } from './core/sim';
 import {
@@ -65,7 +64,6 @@ function condText(s: GameState, c: Cond): string {
   return `${n ? nodeName(n) : c.id}${(c.level ?? 1) > 1 ? ` Lv${c.level}` : ''}`;
 }
 
-// 次の段での係数の変化。止めているものも、効いている場合の値で見せる
 function effectLines(s: GameState, n: TechNode): string[] {
   const lv = techLevel(s, n.id);
   const full = lv >= (n.max ?? Infinity);
@@ -84,7 +82,6 @@ const RUN_TEXT = {
   on: '<span class="good">効いている</span>',
 };
 
-// キューの i 番目の値段の内訳
 function queueTip(s: GameState, q: { id: string }[], i: number): string {
   const n = nodeById(s, q[i].id);
   if (!n) return '';
@@ -195,11 +192,9 @@ export class TechPanel {
     const shown = (n: TechNode) => techLevel(s, n.id) > 0 || available(s, n);
     const auto = treeOf(s).nodes.filter((n) => n.via === 'auto' && !techLevel(s, n.id));
     const locked = [...nodes.filter((n) => !shown(n)), ...auto];
-    // キューの長さで一覧が動かないよう、キューは高さを固定した別の欄に出す
     const rowsTop = this.queue.querySelector('.tq-rows')?.scrollTop ?? 0;
     this.queue.innerHTML = `<h3>研究キュー<span data-eta></span></h3><div class="tq-rows">${rows || '<span class="dim">（空き）</span>'}</div>`;
     requireValue(this.queue.querySelector('.tq-rows')).scrollTop = rowsTop;
-    // カードが増減しても、ポインタの下のカードは動かさない
     const card = (id: string) => this.list.querySelector(`[data-card="${id}"]`);
     const hover = this.list.querySelector<HTMLElement>('[data-card]:hover')?.dataset.card;
     const before = hover ? card(hover)?.getBoundingClientRect().top : undefined;

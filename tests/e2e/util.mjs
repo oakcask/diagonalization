@@ -1,4 +1,3 @@
-// ブラウザの中で動かす。地形をまっすぐな帯に差し替え、特異点と具現化装置を両端に置く
 export function strip() {
   const s = window.game.s;
   const gate = { q: 15, r: 0 };
@@ -12,7 +11,6 @@ export function strip() {
   }
 }
 
-// 建設をすべて終わらせる
 export function finish() {
   const s = window.game.s;
   for (const b of s.buildings) {

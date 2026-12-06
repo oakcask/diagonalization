@@ -1,4 +1,3 @@
-// 実際の地形に回路を置くボット。置く位置・回転・反転・配管の経路をビームサーチで探す。
 import { type BType, DEFS, orientPort, type PipeKind, type Pose, pose } from '../src/core/defs';
 import { portsOf } from '../src/core/graph';
 import { HEX_DIRS, type Hex, hexAdd, hexKey, neighbor, turn } from '../src/core/hex';
@@ -21,9 +20,9 @@ import { rimOf } from '../src/core/terrain';
 import { type Block, GEN_RATIO, type Placer } from './bot';
 
 export interface LayoutOpt {
-  mirror: boolean; // 反転を使うか
+  mirror: boolean;
   seed?: number;
-  gate?: Hex; // 具現化装置を移す先
+  gate?: Hex;
   beam?: number;
   samples?: number; // 状態ごとに試す置き方の数（反転の有無によらず同じ）
   hand?: -1 | 0 | 1; // 主流をどちら回りに 180° 以上巻かせるか（1 は時計回り）
@@ -56,15 +55,15 @@ export interface Layout {
   gate: Hex;
   steps: Step[];
   starts: Hex[][]; // steps を i 個置いた時点での、先端から具現化装置までの経路
-  area: number; // 設備とパイプのマス数
+  area: number;
   turns: number; // 主流の曲がりの合計（60°単位、時計回りが正）
   mirrored: number;
   flippable: number;
 }
 
-const REACH = 7; // 次の設備までのパイプの長さの上限
-const ROOM = 30; // 先端のまわり（5マス以内）に残しておきたい空き
-const BROOD = 3; // 1つの状態から残す子の数
+const MAX_PIPE_REACH = 7;
+const TARGET_FREE_CELLS_NEAR_TIP = 30;
+const CHILDREN_PER_STATE = 3;
 
 const key = (p: { at: Hex; dir: number }) => `${hexKey(p.at)}:${p.dir}`;
 
@@ -74,7 +73,6 @@ interface Reach {
   n: number;
 }
 
-// from から空きマスを max マスまでたどる
 function flood(free: (h: Hex) => boolean, from: Hex, max: number, goal?: string) {
   const out = new Map<string, Reach>();
   if (!free(from)) return out;
@@ -111,7 +109,6 @@ export function netTurn(cells: Hex[]): number {
   return sum;
 }
 
-// 見つからなければ null
 export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Layout | null {
   const { mirror, seed = 1, beam = 12, samples = 24, hand = 0 } = opt;
   const rand = rng(hashSeed('layout', seed, s.seed, s.gen, hand));
@@ -126,7 +123,6 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
   const free = (used: Set<string>) => (h: Hex) => land.has(hexKey(h)) && !used.has(hexKey(h));
   const mirrors = mirror ? [false, true] : [false];
 
-  // 口どうしが意図せず直結していないか
   const clean = (items: Item[], direct: Set<string>) => {
     const ins = new Map<string, AbsPort<Item>>();
     for (const b of items)
@@ -140,7 +136,6 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
     return true;
   };
 
-  // 置いている途中の一手。置けなければ投げる
   class Draft {
     used: Set<string>;
     items: Item[];
@@ -163,7 +158,6 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
       for (const h of mid) this.used.add(hexKey(h));
       this.step.paths.push({ cells: [a.at, ...mid, b.at], kind: a.kind as PipeKind });
     }
-    // 出口 a に、入口 pi をつないで設備を置く
     attach(a: AbsPort<Item>, type: BType, bottleId: number | null = null): Item {
       const size = sizeOf(type, bottleId);
       const def = portsOf(type, size)[0];
@@ -189,7 +183,7 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
         }
       };
       consider(front, turn(a.dir, 3), []);
-      for (const r of flood(ok, front, REACH).values()) {
+      for (const r of flood(ok, front, MAX_PIPE_REACH).values()) {
         const mid = pathTo(r);
         const end = mid[mid.length - 1];
         for (let d = 0; d < 6; d++) consider(neighbor(end, d), turn(d, 3), mid);
@@ -208,7 +202,6 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
       if (!end) throw new Error('no route');
       this.lay(a, b, pathTo(end));
     }
-    // ドックに瓶を挿す
     plug(reactor: Item, bottleId: number) {
       const dock = absPorts(reactor).find((p) => p.kind === 'b') as AbsPort<Item>;
       const front = portFront(dock);
@@ -251,7 +244,7 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
     if (!direct && !end) return null;
     const exit = direct ? [] : pathTo(end);
     const left = blocks.length - prev.steps.length - 1;
-    const room = left > 0 ? flood(open, portFront(tip), 5).size : ROOM;
+    const room = left > 0 ? flood(open, portFront(tip), 5).size : TARGET_FREE_CELLS_NEAR_TIP;
     const t = netTurn([...d.flow, ...exit, gate.at]);
     const lack = hand ? Math.max(0, 3 - hand * t) : 0;
     return {
@@ -262,7 +255,12 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
       flow: d.flow,
       exit,
       steps: [...prev.steps, d.step],
-      score: d.used.size + exit.length + 4 * lack + Math.max(0, ROOM - room) + rand(),
+      score:
+        d.used.size +
+        exit.length +
+        4 * lack +
+        Math.max(0, TARGET_FREE_CELLS_NEAR_TIP - room) +
+        rand(),
     };
   };
 
@@ -278,7 +276,6 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
         if (bl.type === 'iterator' && id != null) d.plug(it, id);
         return finish(d, out, st);
       }
-      // 分配器。どちらの出口を主流にするかも選ぶ
       const sp = d.attach(st.tip, 'splitter');
       const ps = absPorts(sp);
       const swap = rand() < 0.5;
@@ -328,7 +325,7 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
         if (n) brood.push(n);
       }
       brood.sort((a, b) => a.score - b.score);
-      for (const n of brood.slice(0, BROOD)) {
+      for (const n of brood.slice(0, CHILDREN_PER_STATE)) {
         starts.set(n, [...(starts.get(st) as Hex[][]), n.exit]);
         next.push(n);
       }
@@ -353,7 +350,6 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
   }
 }
 
-// 見つけた配置を、ブロックごとに実際に置く
 export function layoutPlacer(l: Layout): Placer {
   let i = 0;
   let exit: Hex[] = [];
@@ -363,7 +359,6 @@ export function layoutPlacer(l: Layout): Placer {
     exit = l.starts[i];
     placePath(s, [tip, ...exit, gate], 'm');
     const t = buildTopology(s);
-    // 意図した配線だけがつながっているか
     const want = 1 + l.steps.slice(0, i).reduce((n, st) => n + st.paths.length, 0);
     if (t.graph.edges.length !== want || t.badNets.size)
       throw new Error(`wiring: ${t.graph.edges.length} edges, want ${want}`);
@@ -389,7 +384,6 @@ export function layoutPlacer(l: Layout): Placer {
   };
 }
 
-// 一手で主流の先端になった出口のマス
 function tipOf(st: Step, prev: Hex): Hex {
   const head = st.items.find(
     (b) => b.type !== 'splitter' && b.type !== 'generator' && b.type !== 'burner',
@@ -399,7 +393,6 @@ function tipOf(st: Step, prev: Hex): Hex {
   return p.at;
 }
 
-// n 回目に試す具現化装置の位置。0 回目は初期位置のまま
 export function gateAt(s: GameState, n: number): Hex | undefined {
   if (!n) return undefined;
   const rim = rimOf(s.terrain).filter((h) => h.q || h.r);

@@ -21,7 +21,6 @@ export type PipeKind = 'm' | 'r';
 export type PortKind = PipeKind | 'b'; // b は瓶を挿すドック。パイプは通らない
 export const DIR_NAME = ['東', '南東', '南西', '西', '北西', '北東'];
 
-// 占めるマスの数。3 は互いに隣り合う三角形
 export type Size = 1 | 3;
 const CELLS: Record<Size, Hex[]> = {
   1: [{ q: 0, r: 0 }],
@@ -62,7 +61,7 @@ export interface PortDef extends Hex {
 
 export interface BDef {
   name: string;
-  en: string; // 英語名（i18n 用）
+  en: string;
   size: Size;
   build: number;
   upkeep: number;
@@ -229,7 +228,6 @@ export function orientPort(p: PortDef, at: Pose): Hex & { dir: HexDir } {
   return { ...orient(p, at), dir: turn(at.mirror ? -p.dir : p.dir, at.rot) };
 }
 
-// ---- 名前のある数（星座） ----
 export interface Named {
   id: string;
   name: string;
@@ -314,7 +312,6 @@ export function namedById(id: string): Named {
   return requireValue(NAMED.find((x) => x.id === id));
 }
 
-// ---- 世代 ----
 export interface GenDef {
   target: string; // NAMED id
   hint: string;
@@ -353,14 +350,12 @@ export const GENS: GenDef[] = [
 
 export const MAX_GEN = GENS.length;
 
-// 世代ごとの反物質の目盛り（生成の稼働率は、前の目標から今の目標までの級で決まる）
 export function genRange(gen: number): [Big, Big] {
   const lo = gen <= 1 ? num(10) : namedById(GENS[gen - 2].target).value;
   const hi = namedById(GENS[gen - 1].target).value;
   return [lo, hi];
 }
 
-// ---- ブレークスルー ----
 export interface Breakthrough {
   id: string;
   name: string;

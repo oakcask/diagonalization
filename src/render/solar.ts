@@ -111,7 +111,6 @@ const OBLIQUITY = 23.4393; // 地球の赤道傾斜角（度、J2000.0）
 
 const RAD = Math.PI / 180;
 
-// 平均近点角 M から離心近点角を求める（ケプラー方程式）
 export function solveKepler(M: number, e: number): number {
   const m = M % (Math.PI * 2);
   let E = m + e * Math.sin(m);
@@ -135,26 +134,21 @@ export function orbitPoint(p: Planet, E: number, out = new THREE.Vector3()): THR
   );
 }
 
-// J2000.0 から、地球が平均して turn ラジアン公転しただけの時間がたったときの日心位置（au）
 export function planetAt(p: Planet, turn: number, out?: THREE.Vector3): THREE.Vector3 {
   const M = (p.L - p.peri) * RAD + turn * (PLANETS[EARTH].a / p.a) ** 1.5;
   return orbitPoint(p, solveKepler(M, p.e), out);
 }
 
-// 地球の自転軸の北の向き（黄道座標。黄経 90 度の側に傾き、公転しても向きは変わらない）
 export function earthAxis(): THREE.Vector3 {
   return new THREE.Vector3(0, Math.cos(OBLIQUITY * RAD), -Math.sin(OBLIQUITY * RAD));
 }
 
-// 銀経・銀緯（度）の向き。銀河の北を +Y とし、銀河の中心から見て XZ 平面の角度 sunAngle に太陽があるとする
 function galactic(l: number, b: number, sunAngle: number): THREE.Vector3 {
   const a = sunAngle + Math.PI - l * RAD; // 銀経は北から見て反時計回り（+X から -Z へ）
   const c = Math.cos(b * RAD);
   return new THREE.Vector3(c * Math.cos(a), Math.sin(b * RAD), c * Math.sin(a));
 }
 
-// 黄道座標（orbitPoint の座標系）から銀河の座標系への回転。
-// 黄道面は銀河面から約 60 度傾き、黄道の北極はおおよそ太陽系が銀河を公転する向きを向く
 export function eclipticInGalaxy(sunAngle: number): THREE.Quaternion {
   const north = galactic(96.384, 29.811, sunAngle); // 黄道の北極
   const equinox = galactic(96.337, -60.189, sunAngle); // 春分点

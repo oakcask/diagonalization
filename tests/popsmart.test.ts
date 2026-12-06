@@ -1,4 +1,3 @@
-// 既定ツリーで Pop と研究を使い、全7世代をクリアする回帰シナリオ。
 import { expect, it } from 'vitest';
 import { employed, popOf } from '../src/core/pop';
 import { newGame } from '../src/core/sim';
@@ -20,7 +19,6 @@ it('Pop が生まれて設備で働く既定ツリーでグラハム数まで到
     });
     inner?.(st, d, dt);
   };
-  // runGen が設定する研究・発電の判断と一緒に、実際の Pop の活動を観測する。
   Object.defineProperty(hooks, 'tick', {
     configurable: true,
     get: () => observe,
@@ -45,7 +43,6 @@ it('Pop が生まれて設備で働く既定ツリーでグラハム数まで到
                   { t: 'gen' },
                   { t: 'diagblk', type: g === 6 ? 'diag' : 'iterator', bottle: g - 1 },
                 ];
-      // 第6世代は読み取りの級と桁数を研究し、その維持費を追加の発電所で支える。
       if (g === 6) chain.splice(2, 0, { t: 'gen' });
       const list =
         g === 2

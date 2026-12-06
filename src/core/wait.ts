@@ -1,4 +1,3 @@
-// 待ち時間の表記。年で数えきれなくなったら、自然界の長い時間を単位にする
 import { type Big, cmp, fmt, gte, isPlain, log10, mulNum, norm, num, pow10 } from './big';
 
 const YEAR = 365.25 * 86400;
@@ -29,7 +28,6 @@ const count = (x: number) => String(Number(Math.max(1, x).toFixed(2)));
 
 export function fmtWait(sec: Big): Wait {
   if (isPlain(sec)) {
-    // 丸めると次の単位に届く値（60 分など）は、次の単位で表す
     const s = Math.max(1, Math.ceil(sec.h));
     if (s < 60) return { text: `約 ${s} 秒` };
     const m = Math.max(1, Math.round(sec.h / 60));

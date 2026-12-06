@@ -1,4 +1,3 @@
-// 実ブラウザで設備を置き、流れ・全景・アセンション演出を撮る
 import { chromium } from 'playwright';
 
 const [url = 'http://localhost:5179/?seed=3&autostart=1&tree=legacy', out = '.'] =
@@ -14,7 +13,6 @@ page.on('console', (m) => {
 page.on('pageerror', (e) => errs.push(`pageerror: ${e.stack}`));
 await page.goto(url);
 await page.waitForTimeout(1500);
-// 特異点から東へ、大型設備を置いて先をパイプでつなぐ（2 は大型の倍積エンジン）
 const at = async ([q, r], opt) => {
   const p = await page.evaluate(([q, r]) => window.game.screen(q, r), [q, r]);
   await page.mouse.move(p.x, p.y, opt);
@@ -28,7 +26,6 @@ await page.keyboard.press('2');
 await at([1, 0]);
 await page.mouse.down();
 await page.mouse.up();
-// 設備を避けて具現化装置までの道を探し、そのとおりにドラッグする
 const route = await page.evaluate(([gq, gr]) => {
   const s = window.game.s;
   const g = s.buildings.find((b) => b.type === 'gate');
@@ -72,7 +69,6 @@ const st = await page.evaluate(() => ({
 }));
 console.log(JSON.stringify(st));
 if (!st.linked) errs.push('not linked');
-// 選択して詳細
 await at([1, 0]);
 await page.mouse.down();
 await page.mouse.up();

@@ -74,19 +74,18 @@ let placePose = pose();
 let selected: number | null = null;
 let paused = false;
 let speed = 1;
-let busy = true; // タイトル・演出中はシミュレーションを止める
+let simulationSuspended = true;
 let acc = 0;
 let hover: Hex | null = null;
 let dragging = false;
-let dragFrom: Hex | null = null; // ドラッグで最後に通ったマス
+let lastDraggedCell: Hex | null = null;
 let dragMoved = false;
-let stroke: Stroke | null = null; // パイプのドラッグ
+let pipeStroke: Stroke | null = null;
 let lastSave = 0;
 let ended = false;
-// 瓶の中を覗いている間の、凍った状態。シミュレーションは止まり、編集はできない
 let peek: { id: PeekId; s: GameState; d: Derived; zoom: number } | null = null;
-let finalSnap: BottleSnap | null = null; // 終わった時点の世界（墓標・到達から覗く）
-let resultShown = false; // クリアの結果を出したあと（そこから瓶を覗ける）
+let finalWorldSnapshot: BottleSnap | null = null;
+let resultShown = false;
 
 const view = await prepare(
   '世界を組み立てています…',
@@ -138,7 +137,6 @@ const buildPanel = new BuildPanel({
 });
 
 const params = new URLSearchParams(location.search);
-// ?tree= で始めるツリー（タイトルでも選べる）
 let treeId = TREES.some((t) => t.id === params.get('tree'))
   ? (params.get('tree') as string)
   : DEFAULT_TREE.id;
@@ -153,32 +151,33 @@ view.stageChanged = (stage, layer, newLayer) => {
   } else log.push('world', stageLine(stage, layer));
 };
 
-// 表示している状態（覗いている間は瓶の中）
 const shown = () => peek?.s ?? s;
 
 function sel(): Building | null {
   return selected != null ? (shown().buildings.find((b) => b.id === selected) ?? null) : null;
 }
 
-// 編集できる選択中の設備（覗いている間は無い）
 function editSel(): Building | null {
   return peek ? null : sel();
 }
 
-// 終わったあと（クリア・崩壊）は、結果のダイアログから覗ける
 const peekable = () => s.status === 'play' || resultShown;
 
 function enterPeek(id: PeekId) {
-  if (busy || !peekable()) return;
+  if (simulationSuspended || !peekable()) return;
   const b = s.bottles.find((x) => x.id === id);
-  const fs = id === 'final' ? finalSnap && peekSnap(s, finalSnap) : b ? peekState(s, b) : null;
+  const fs =
+    id === 'final'
+      ? finalWorldSnapshot && peekSnap(s, finalWorldSnapshot)
+      : b
+        ? peekState(s, b)
+        : null;
   if (!fs) {
     ui.toast('この瓶には中身の記録がありません', true);
     return;
   }
   peek = { id, s: fs, d: derive(fs), zoom: view.zoomTarget };
-  if (s.status === 'collapsed') view.thawCollapse(); // 呑まれた岩と光を、覗く間だけ戻す
-  // クリア後は空の高みから眺めているので、中を見やすい近さに戻す
+  if (s.status === 'collapsed') view.thawCollapse();
   if (s.status !== 'play') view.zoomTarget = 0;
   ui.peeking = id;
   view.frozen = true;
@@ -186,7 +185,6 @@ function enterPeek(id: PeekId) {
   tool = { kind: 'select' };
 }
 
-// back：クリア後なら結果のダイアログに戻る（別の瓶に乗り換えるときは戻らない）
 function leavePeek(back = true) {
   if (!peek) return;
   if (s.status !== 'play') view.zoomTarget = peek.zoom;
@@ -211,7 +209,6 @@ function setPaused(p: boolean) {
   view.setPaused(p);
 }
 
-// 止めている間は、止めたまま段階だけ変える
 function stepSpeed(by: number) {
   const i = SPEEDS.indexOf(speed) + by;
   speed = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, i))];
@@ -253,7 +250,6 @@ function removeSelected() {
   }
 }
 
-// ---- 保存 ----
 function save() {
   if (ended) return;
   try {
@@ -278,12 +274,9 @@ function loadSave(): GameState | null {
 function clearSave() {
   try {
     localStorage.removeItem(SAVE_KEY);
-  } catch {
-    /* 無視 */
-  }
+  } catch {}
 }
 
-// ---- 開始 ----
 function start(state: GameState) {
   leavePeek(false);
   s = state;
@@ -296,15 +289,15 @@ function start(state: GameState) {
   view.collapsed = false;
   view.cleared = false;
   view.resetWorld();
-  busy = false;
+  simulationSuspended = false;
   ui.closeModal();
   setPaused(false);
-  if (!s.unlocked.length) techPanel.open = true; // まず施設を研究する
+  if (!s.unlocked.length) techPanel.open = true;
   if (s.pendingChoice) showChoice();
 }
 
 function showTitle() {
-  busy = true;
+  simulationSuspended = true;
   const seed = Number(params.get('seed')) || Math.floor(Math.random() * 99999) + 1;
   const saved = loadSave();
   const trees = TREES.map((t) => ({ id: t.id, label: TREE_LABELS[t.id] ?? t.id }));
@@ -330,12 +323,12 @@ function restart(seed: number) {
 }
 
 function showChoice() {
-  busy = true;
+  simulationSuspended = true;
   ui.modal(choiceHtml(s), (act, el) => {
     if (act === 'pick') {
       chooseBreakthrough(s, requireValue(el.dataset.id));
       ui.closeModal();
-      busy = false;
+      simulationSuspended = false;
       save();
     }
   });
@@ -352,12 +345,12 @@ function askSubBottle() {
 }
 
 function openBottleDialog(sub: boolean) {
-  busy = true;
+  simulationSuspended = true;
   const preview = makeBottle(s, sub);
   ui.modal(ascendHtml(s, preview, sub), (act) => {
     if (act === 'cancel') {
       ui.closeModal();
-      busy = false;
+      simulationSuspended = false;
     } else if (act === 'ok') {
       ui.closeModal();
       selected = null;
@@ -365,7 +358,7 @@ function openBottleDialog(sub: boolean) {
       const events: GameEvent[] = [];
       const slot = s.bottles.length;
       view.playAscend(slot, () => {
-        busy = false;
+        simulationSuspended = false;
         if (s.pendingChoice) showChoice();
       });
       ascend(s, sub, events);
@@ -391,7 +384,7 @@ function handleEvents(evs: GameEvent[]) {
       log.push('ascend', rebottleLine(s.gen, e.bottle ?? 0));
     } else if (e.kind === 'collapse') {
       ended = true;
-      finalSnap = snapshotOf(s); // 崩壊の演出の前の、燃え尽きた時点の世界
+      finalWorldSnapshot = snapshotOf(s);
       clearSave();
       ui.banner(e.text, e.sub);
       log.push('warn', collapseLine());
@@ -401,7 +394,7 @@ function handleEvents(evs: GameEvent[]) {
       setTimeout(() => showResult(), 6000);
     } else if (e.kind === 'clear') {
       ended = true;
-      finalSnap = snapshotOf(s);
+      finalWorldSnapshot = snapshotOf(s);
       clearSave();
       ui.banner('グラハム数を超えた', 'CLEAR');
       log.push('milestone', 'グラハム数を超えた。対角線の先へ');
@@ -414,15 +407,15 @@ function handleEvents(evs: GameEvent[]) {
 }
 
 function showResult() {
-  busy = true;
+  simulationSuspended = true;
   resultShown = true;
   const thumbs = new Map(s.bottles.map((b) => [b.id, bottleThumb(b)]));
-  ui.modal(resultHtml(s, thumbs, peekable(), !!finalSnap), (act, el) => {
+  ui.modal(resultHtml(s, thumbs, peekable(), !!finalWorldSnapshot), (act, el) => {
     if (act === 'again') location.href = startUrl(Math.floor(Math.random() * 99999) + 1);
     if (act === 'same') location.href = startUrl(s.seed);
     if (act === 'peek') {
       ui.closeModal();
-      busy = false;
+      simulationSuspended = false;
       const id = el.dataset.id;
       enterPeek(id === 'final' ? 'final' : Number(id));
       if (!peek) showResult();
@@ -430,7 +423,6 @@ function showResult() {
   });
 }
 
-// ---- 入力 ----
 const canvas = view.renderer.domElement;
 
 function applyTool(at: Hex, first: boolean) {
@@ -445,7 +437,7 @@ function applyTool(at: Hex, first: boolean) {
     else place(s, tool.type, at, placePose, tool.bottleId);
   } else if (tool.kind === 'pipe') {
     if (first) placePath(s, [at], tool.pipe);
-    else if (dragFrom) placePath(s, [dragFrom, at], tool.pipe);
+    else if (lastDraggedCell) placePath(s, [lastDraggedCell, at], tool.pipe);
   } else if (tool.kind === 'move' && first) {
     const b = s.buildings.find((o) => o.id === (tool as { id: number }).id);
     if (!b) return setTool({ kind: 'select' });
@@ -466,17 +458,16 @@ function applyTool(at: Hex, first: boolean) {
 
 function dragPipe(x: number, y: number) {
   const p = view.pickPoint(x, y);
-  if (!p || !dragFrom) return;
-  stroke ??= { at: dragFrom, dir: null, point: p };
-  for (const h of moveStroke(stroke, p)) {
-    // マップの外へは出ない。戻ってきたら、出る前のマスから続ける
+  if (!p || !lastDraggedCell) return;
+  pipeStroke ??= { at: lastDraggedCell, dir: null, point: p };
+  for (const h of moveStroke(pipeStroke, p)) {
     if (!hasCell(s.terrain, h)) {
-      stroke = { at: dragFrom, dir: null, point: p };
+      pipeStroke = { at: lastDraggedCell, dir: null, point: p };
       break;
     }
     dragMoved = true;
     applyTool(h, false);
-    dragFrom = h;
+    lastDraggedCell = h;
   }
 }
 
@@ -484,21 +475,20 @@ let mouse = { x: 0, y: 0 };
 canvas.addEventListener('pointermove', (e) => {
   mouse = { x: e.clientX, y: e.clientY };
   hover = view.pick(e.clientX, e.clientY);
-  if (!dragging || !dragFrom || busy) return;
+  if (!dragging || !lastDraggedCell || simulationSuspended) return;
   if (tool.kind === 'pipe') {
     dragPipe(e.clientX, e.clientY);
     return;
   }
   if (!hover) return;
-  // 速く動かしてマスを飛び越えても、間を埋める
-  for (const h of hexLine(dragFrom, hover).slice(1)) {
+  for (const h of hexLine(lastDraggedCell, hover).slice(1)) {
     dragMoved = true;
     applyTool(h, false);
-    dragFrom = h;
+    lastDraggedCell = h;
   }
 });
 canvas.addEventListener('pointerdown', (e) => {
-  if (busy) return;
+  if (simulationSuspended) return;
   if (e.button === 2) {
     if (tool.kind !== 'select') setTool({ kind: 'select' });
     else selected = null;
@@ -521,16 +511,17 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   dragging = tool.kind === 'pipe' || tool.kind === 'remove';
-  dragFrom = c;
+  lastDraggedCell = c;
   dragMoved = false;
   const point = view.pickPoint(e.clientX, e.clientY);
-  stroke = tool.kind === 'pipe' && point ? { at: c, dir: null, point } : null;
+  pipeStroke = tool.kind === 'pipe' && point ? { at: c, dir: null, point } : null;
   applyTool(c, true);
 });
 window.addEventListener('pointerup', () => {
-  if (dragging && !dragMoved && dragFrom && tool.kind === 'pipe') linkLoose(s, dragFrom);
+  if (dragging && !dragMoved && lastDraggedCell && tool.kind === 'pipe')
+    linkLoose(s, lastDraggedCell);
   dragging = false;
-  stroke = null;
+  pipeStroke = null;
 });
 requireValue(document.getElementById('compass')).addEventListener('click', (e) => {
   const r = (e.target as HTMLElement).closest('[data-rot]') as HTMLElement | null;
@@ -560,7 +551,6 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && /^[-+=;]$/.test(k)) return; // ブラウザの拡大・縮小
   if (peek) {
-    // 覗いている間は、視点の操作と選択の解除・戻るだけ
     if (k === 'escape') {
       if (selected != null) selected = null;
       else leavePeek();
@@ -604,9 +594,8 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// マップに出すツールチップ。設備の配置中は操作の説明、パイプ・移動とドラッグ中は出さない
 function mapTip(spots: DockSpot[]): MapTip | null {
-  if (!hover || busy || dragging) return null;
+  if (!hover || simulationSuspended || dragging) return null;
   if (peek) return { html: tooltipHtml(peek.s, peek.d, hover), place: false };
   if (tool.kind === 'build')
     return s.status === 'play' ? { html: placeTipHtml(s, d, tool, spots), place: true } : null;
@@ -615,22 +604,20 @@ function mapTip(spots: DockSpot[]): MapTip | null {
   return null;
 }
 
-// 強調するドック。瓶やリアクターを置こうとしているときと、空のリアクターを選んでいるときに出す
 function dockSpots(): DockSpot[] {
-  if (peek || busy || s.status !== 'play') return [];
+  if (peek || simulationSuspended || s.status !== 'play') return [];
   if (tool.kind === 'build') return placingDocks(s, tool.type, hover, placePose, tool.bottleId);
   const b = sel();
   const spot = tool.kind === 'select' && b ? emptyDock(s, b) : null;
   return spot ? [spot] : [];
 }
 
-// ---- ループ ----
 let last = performance.now();
 function loop(now: number) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   last = now;
   if (s) {
-    const running = !peek && !busy && !paused && s.status === 'play';
+    const running = !peek && !simulationSuspended && !paused && s.status === 'play';
     if (running) {
       acc += dt * speed;
       let n = 0;
@@ -651,8 +638,7 @@ function loop(now: number) {
     view.sync(vs, vd, selected, hp != null ? `${selected}:${hp}` : null);
     const spots = dockSpots();
     view.setDocks(spots);
-    // ゴースト
-    if (hover && !busy && !peek && s.status === 'play') {
+    if (hover && !simulationSuspended && !peek && s.status === 'play') {
       if (tool.kind === 'build')
         view.setGhost(
           s,
@@ -663,8 +649,7 @@ function loop(now: number) {
           tool.bottleId,
         );
       else if (tool.kind === 'pipe') {
-        // ドラッグ中は、ポインタの真下でなく敷いた先端に出す
-        const tip = dragging && dragFrom ? dragFrom : hover;
+        const tip = dragging && lastDraggedCell ? lastDraggedCell : hover;
         const o = occupancy(s).get(hexKey(tip));
         const ok = !o || (dragging && o.p?.kind === tool.pipe);
         view.setGhost(s, tool.pipe === 'm' ? 'pipe-m' : 'pipe-r', tip, pose(), ok, null);
@@ -675,7 +660,7 @@ function loop(now: number) {
           view.setGhost(s, mb.type, hover, pose(gateRot(s, hover)), !canMove(s, mb, hover), null);
       } else view.setGhost(s, null, hover, pose(), true, null);
     } else view.setGhost(vs, null, peek ? hover : null, pose(), true, null);
-    ui.update(vs, vd, tool, sel(), paused || busy || !!peek, speed);
+    ui.update(vs, vd, tool, sel(), paused || simulationSuspended || !!peek, speed);
     techPanel.update(s, d);
     buildPanel.update(s, d, selected);
     ui.compass(view.heading);
@@ -685,11 +670,10 @@ function loop(now: number) {
       save();
     }
   }
-  view.frame(dt, paused || busy || !!peek || !s || s.status !== 'play');
+  view.frame(dt, paused || simulationSuspended || !!peek || !s || s.status !== 'play');
   requestAnimationFrame(loop);
 }
 
-// タイトルの背景用の空の世界。準備が済むまで s に入れず、キー操作も受け付けない
 const blank = newGame(1);
 await prepare('シェーダーを準備しています…', () => view.warmUp(blank, derive(blank)));
 s = blank;
@@ -699,7 +683,6 @@ else showTitle();
 requestAnimationFrame(loop);
 finishLoading();
 
-// デバッグ・ブラウザテスト用（開発時のみ）
 if (import.meta.env.DEV)
   (window as unknown as { game: unknown }).game = {
     get s() {

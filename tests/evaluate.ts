@@ -1,6 +1,3 @@
-import { requireValue } from '../src/required';
-// テクノロジーツリーを bot で比べる。計画（何を建てるか）× 購入方針（何を研究するか）。
-
 import { DEFS } from '../src/core/defs';
 import { OMEGA } from '../src/core/law';
 import {
@@ -20,6 +17,7 @@ import {
   techLevel,
   treeOf,
 } from '../src/core/tech';
+import { requireValue } from '../src/required';
 import { type Block, build, EXTRA_WAIT, fixLayout, hooks, runUntil, STD_PLANS } from './bot';
 
 export const IDLE_LIMIT = 36000; // 放置は 10 時間まで許す
@@ -43,11 +41,9 @@ export interface GenResult {
 
 export const PLANS: Record<string, Block[][]> = {
   std: STD_PLANS,
-  // 時間で回るリアクターを最後に1台足す。カウント口の上限を時間で越えられる
   hybrid: STD_PLANS.map((p, i) =>
     i === 0 ? p : [...p, { t: 'dev', type: 'iterator', bottle: i } as Block],
   ),
-  // デジタイザーを第2世代で先取りする
   rush: STD_PLANS.map((p, i) =>
     i === 1
       ? [
@@ -114,11 +110,9 @@ export function runGen(s: GameState, blocks: Block[], buy: Buy): GenResult {
   hooks.upkeep = upkeepOf;
   hooks.tick = (st, d, dt) => {
     while (list.length && canResearch(st, list[0])) {
-      // 維持費が払えるようになるまでオーバードライブは見送る
       if (list[0] === 'overdrive' && d.surplus < 8 * stat(st, 'costGen') ** (st.gen - 1)) break;
       startResearch(st, list.shift() as string);
     }
-    // 級の維持費は、建て終わってから払う
     const building = st.buildings.some((b) => !b.built);
     if (phase === 'run' && !building)
       for (const id of [...(st.techStop ?? [])]) setTechStop(st, id, false);
@@ -189,7 +183,6 @@ export function runPolicy(tree: TechTree, plan: Block[][], policy: Policy, seed 
   return out;
 }
 
-// 世代ごとに、購入順に1つずつ足して最速を探す（山登り。最適とは限らない）
 export function search(tree: TechTree, plan: Block[][], ban: string[] = [], seed = 1): GenResult[] {
   let s = newGame(seed, tree);
   const out: GenResult[] = [];
@@ -237,8 +230,6 @@ export function search(tree: TechTree, plan: Block[][], ban: string[] = [], seed
   return out;
 }
 
-// 配置も探す。長さ maxLen までの並びを総当たりし、速い順の数個で購入順を探す。
-// 瓶の法則が std と同じ級に届かない配置は、次の世代で行き詰まるので捨てる。
 const LAW_FLOOR = [1, 1, 2, 3, 4, OMEGA];
 
 function layouts(s: GameState, maxLen: number): Block[][] {
@@ -305,11 +296,8 @@ export function searchLayouts(
     type A = ReturnType<typeof attempt>;
     const time = (a: A | null) => (a?.r.ok ? a.r.ready : Infinity);
     const cand = layouts(start, maxLen);
-    // 研究なしの最速
     let pool: A[] = [];
     const cutoff = () => (pool.length >= keep ? time(pool[pool.length - 1]) : limit);
-    // 研究しないと届かない世代のため、読み取りの研究を一通り買う方針も試す。
-    // 配置に要る施設の解放は hooks.need が研究する
     const ids = treeOf(s)
       .nodes.filter(
         (n) =>
@@ -320,7 +308,6 @@ export function searchLayouts(
       .map((n) => n.id);
     const reads = ['digits', 'tower', 'arrow'].filter((id) => ids.includes(id));
     const seeds: string[][] = [[]];
-    // 高さはどの級でも効くので、級を上げる研究にも高さを添える
     if (g >= 3)
       for (const id of reads) {
         const klass = id === 'arrow' ? ['tower', 'arrow'] : id === 'tower' ? ['tower'] : [];

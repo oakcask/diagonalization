@@ -32,7 +32,6 @@ test('- と + で速さの段階を変える', async ({ page }) => {
     await page.keyboard.press(key);
     await expect(speed(page, n)).toHaveClass('on');
   }
-  // 修飾キーつきはブラウザの拡大・縮小に任せる
   await page.keyboard.press('Control+=');
   await page.keyboard.press('+');
   await expect(speed(page, 2)).toHaveClass('on');

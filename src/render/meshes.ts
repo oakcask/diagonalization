@@ -8,7 +8,6 @@ import { boundsOf, centroid, HEX_R, rockGeometry, topGeometry } from './island';
 export const AMBER = 0xffb347;
 export const CYAN = 0x3ddcff;
 export const GLASS = 0xbfe8ff;
-// ドックでつながる・つながったリアクターと瓶（物質の琥珀、カウントのシアンと区別する）
 export const DOCKED = 0x6be07a;
 
 const matCache = new Map<string, THREE.MeshStandardMaterial>();
@@ -70,14 +69,11 @@ export interface BuildingVisual {
   spin?: THREE.Object3D;
   spinAxis?: 'y' | 'z';
   flicker?: THREE.MeshStandardMaterial;
-  // 発光の揺らぎ：base を中心に amp だけ、speed（ラジアン/秒）で揺れる
   pulse?: { base: number; amp: number; speed: number };
   idleGlow?: number; // 動いていないときの発光（未指定なら最後の値のまま）
-  // 瓶の土台を台座に変える（0=土台、1=台座）
   setDocked?: (t: number) => void;
 }
 
-// 設備の土台（占めるマスの形）。重心が原点
 function plate(
   size: Size,
   mirror: boolean,
@@ -103,7 +99,6 @@ function plate(
   return g;
 }
 
-// ドックにつながった瓶を載せる台座（高さ s * 0.5）
 function pedestal(s: number): THREE.Group {
   const g = new THREE.Group();
   const stone = mat(0x3a4252, 0, 0);
@@ -122,7 +117,6 @@ function pedestal(s: number): THREE.Group {
   return g;
 }
 
-// 設備の見た目（占めるマスの重心が原点）
 export function buildingVisual(
   type: BType,
   size: Size,
@@ -290,7 +284,6 @@ export function buildingVisual(
   return res;
 }
 
-// 口（ポート）の三角。dir は外向きの方向。
 export function portMarker(io: 'in' | 'out', kind: PortKind): THREE.Mesh {
   const geo = new THREE.ConeGeometry(0.13, 0.26, 3);
   geo.rotateZ(-Math.PI / 2); // +x 向き
@@ -303,10 +296,8 @@ export function portMarker(io: 'in' | 'out', kind: PortKind): THREE.Mesh {
   return m;
 }
 
-// 岩の形は瓶ごとに1度だけ作る
 const landGeo = new WeakMap<Hex[], { rock: THREE.BufferGeometry; top: THREE.BufferGeometry }>();
 
-// 瓶の中のミニチュア（前の世代の岩と工場）。幅がおよそ 1 に収まる
 export function miniDiorama({ land, mini, pipes }: Pick<Bottle, 'land' | 'mini' | 'pipes'>) {
   const g = new THREE.Group();
   if (!land.length) return g;
@@ -394,7 +385,6 @@ function spaceEnv(): THREE.DataTexture {
 }
 
 let glassMats: { tint: THREE.Material; gloss: THREE.Material } | null = null;
-// 瓶のガラス。ごく薄い色の殻に、反射だけを加算で重ねる（不透明度で反射が薄まらないように）
 function glassShell(geo: THREE.BufferGeometry): THREE.Group {
   glassMats ??= {
     tint: new THREE.MeshBasicMaterial({

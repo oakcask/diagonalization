@@ -9,7 +9,6 @@ const move = async (page, q, r) => {
 };
 const shot = (page, name) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
-// 1世代分の工場を瓶にしておく
 test.beforeEach(async ({ page }) => {
   await page.goto('/?seed=3&autostart=1&tree=legacy');
   await page.waitForFunction(() => window.game?.s);
@@ -55,7 +54,6 @@ test('瓶を置くときに、つながるドックを強調する', async ({ pa
 test('リアクターを置くと、つながる瓶と失うものを見せる', async ({ page }) => {
   await page.evaluate(() => {
     window.game.place('bottle', 7, 0, 0, 1);
-    // 発電を失う警告を確かめるため、瓶に物質を流しておく。
     window.game.s.wellCount = 5;
     window.game.path(Array.from({ length: 6 }, (_, i) => [i + 1, 0]));
   });

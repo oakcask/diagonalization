@@ -1,11 +1,9 @@
-// hex のマスからできた浮遊岩と、マスに沿った図形
 import * as THREE from 'three';
 import { type Hex, hexKey, hexToXY, neighbor, neighbors } from '../core/hex';
 import { hashSeed, rng } from '../core/rng';
 
 export const HEX_R = 1 / Math.sqrt(3); // マスの中心から角まで
 
-// i 番目の角（方向 i と i+1 の間）
 function corner(h: Hex, i: number, r = HEX_R): [number, number] {
   const [x, z] = hexToXY(h);
   const a = ((i + 0.5) * Math.PI) / 3;
@@ -20,7 +18,6 @@ function geometry(pos: number[], color?: number[]): THREE.BufferGeometry {
   return g;
 }
 
-// 上面。マスごとに明るさを少し変える
 export function topGeometry(cells: Hex[]): THREE.BufferGeometry {
   const pos: number[] = [];
   const color: number[] = [];
@@ -47,7 +44,6 @@ interface RockCell {
   ring: Vec3[];
 }
 
-// 縁から遠いほど深い
 function rockCells(cells: Hex[], depth: number): RockCell[] {
   const land = new Map(cells.map((h) => [hexKey(h), h]));
   const dist = new Map<string, number>();
@@ -62,7 +58,6 @@ function rockCells(cells: Hex[], depth: number): RockCell[] {
       queue.push(n);
     }
   }
-  // 角は3つのマスで共有するので、位置を鍵にして同じ点にする
   const point = (x: number, z: number, d: number): Vec3 => {
     const r = rng(hashSeed(x.toFixed(2), z.toFixed(2), 'rock'));
     const y = -(0.5 + depth * d + r() * depth * 0.55);
@@ -87,7 +82,6 @@ function rockCells(cells: Hex[], depth: number): RockCell[] {
   }));
 }
 
-// own に面していない辺には、上面から壁を下ろす
 function rockFaces({ h, c, ring }: RockCell, own: Set<string>): number[] {
   const pos: number[] = [];
   for (let i = 0; i < 6; i++) {
@@ -102,13 +96,11 @@ function rockFaces({ h, c, ring }: RockCell, own: Set<string>): number[] {
   return pos;
 }
 
-// 下側の岩
 export function rockGeometry(cells: Hex[], depth = 1.5): THREE.BufferGeometry {
   const own = new Set(cells.map(hexKey));
   return geometry(rockCells(cells, depth).flatMap((r) => rockFaces(r, own)));
 }
 
-// 下側の岩を、マスの組ごとに割ったもの（割れ目にも壁がある）
 export function rockChunks(cells: Hex[], groups: Hex[][], depth = 1.5): THREE.BufferGeometry[] {
   const rocks = new Map(rockCells(cells, depth).map((r) => [hexKey(r.h), r]));
   return groups.map((g) => {
@@ -122,7 +114,6 @@ export function rockChunks(cells: Hex[], groups: Hex[][], depth = 1.5): THREE.Bu
   });
 }
 
-// マスの境目の線
 export function gridGeometry(cells: Hex[]): THREE.BufferGeometry {
   const seen = new Set<string>();
   const pos: number[] = [];
@@ -138,7 +129,6 @@ export function gridGeometry(cells: Hex[]): THREE.BufferGeometry {
   return geometry(pos);
 }
 
-// マスをまとめて囲む帯（隣り合う辺は描かない）。幅 w だけ内側に入る
 export function outlineGeometry(cells: Hex[], w: number, origin: [number, number] = [0, 0]) {
   const own = new Set(cells.map(hexKey));
   const pos: number[] = [];
@@ -156,7 +146,6 @@ export function outlineGeometry(cells: Hex[], w: number, origin: [number, number
   return geometry(pos);
 }
 
-// 塗りつぶしたマス
 export function fillGeometry(cells: Hex[], r = HEX_R): THREE.BufferGeometry {
   const pos: number[] = [];
   for (const h of cells) {
@@ -170,7 +159,6 @@ export function fillGeometry(cells: Hex[], r = HEX_R): THREE.BufferGeometry {
   return geometry(pos);
 }
 
-// 設備の中心（占めるマスの重心）
 export function centroid(cells: Hex[]): [number, number] {
   let x = 0;
   let z = 0;
@@ -182,7 +170,6 @@ export function centroid(cells: Hex[]): [number, number] {
   return [x, z];
 }
 
-// 建築ビューに収めるための中心と広がり
 export function boundsOf(cells: Hex[]): { x: number; z: number; r: number } {
   const ps = cells.map((h) => hexToXY(h));
   const xs = ps.map((p) => p[0]);

@@ -86,8 +86,7 @@ describe('テクノロジーツリー', () => {
         ).toEqual([]);
     const s = newGame(1, DEFAULT_TREE);
     expect(s.unlocked).toEqual([]);
-    expect(queueResearch(s, 'unlock-iterator')).toBe(false); // アセンション前
-    // 基本の施設は、何も建てなくても基本供給だけで研究できる
+    expect(queueResearch(s, 'unlock-iterator')).toBe(false);
     for (const t of ['bigx', 'splitter', 'generator', 'merge', 'smallx'] as const) {
       expect(queueResearch(s, `unlock-${t}`), t).toBe(true);
       for (let i = 0; i < 60; i++) step(s, 0.25);
@@ -99,14 +98,14 @@ describe('テクノロジーツリー', () => {
     for (let i = 0; i < 400; i++) step(s, 0.25);
     const types = Object.values(UNLOCKS_BY_ASC).flat();
     for (const type of [...types, 'digitcopy'] as const) expect(s.unlocked).not.toContain(type);
-    expect(queueResearch(s, 'unlock-iterator')).toBe(false); // 封印宇宙が先
+    expect(queueResearch(s, 'unlock-iterator')).toBe(false);
     expect(obtainable(s, 'diag')).toBe(true);
     expect(obtainable(newGame(1, DEFAULT_TREE), 'diag')).toBe(false);
     expect(queueResearch(s, 'unlock-bottle')).toBe(true);
     for (let i = 0; i < 4000; i++) step(s, 0.25);
     for (const type of [...types.filter((t) => t !== 'bottle'), 'digitcopy'])
       expect(queueResearch(s, `unlock-${type}`), type).toBe(true);
-    for (let i = 0; i < 12000; i++) step(s, 0.25); // 供給 34/秒で待つ
+    for (let i = 0; i < 12000; i++) step(s, 0.25);
     for (const type of [...types, 'digitcopy'] as const) expect(s.unlocked).toContain(type);
   });
   it('施設はアセンションで失い、研究し直す。詰め直しでは失わない', () => {
@@ -122,12 +121,11 @@ describe('テクノロジーツリー', () => {
     s.tech = { ...s.tech, tower: 1 };
     ascend(s);
     expect(s.unlocked).toEqual([]);
-    expect(s.tech).toEqual({ tower: 1 }); // 永続は残る
+    expect(s.tech).toEqual({ tower: 1 });
     const iter = DEFAULT_TREE.nodes.find((n) => n.id === 'unlock-iterator') as TechNode;
     expect(researchCost(s, iter)).toBeCloseTo(600 * 1.6);
-    expect(queueResearch(s, 'unlock-iterator')).toBe(false); // 封印宇宙も取り直し
+    expect(queueResearch(s, 'unlock-iterator')).toBe(false);
     expect(queueResearch(s, 'unlock-bottle')).toBe(true);
-    // legacy は失わない
     const l = newGame(1);
     l.gen = 2;
     step(l, 0.25);
@@ -138,13 +136,13 @@ describe('テクノロジーツリー', () => {
   it('余剰反物質で研究が進み、値段が上がる', () => {
     const s = newGame(1, V1);
     const teeth = V1.nodes.find((n) => n.id === 'teeth') as TechNode;
-    expect(startResearch(s, 'teeth')).toBe(false); // 倍積エンジンが先
+    expect(startResearch(s, 'teeth')).toBe(false);
     s.tech = { 'unlock-bigx': 1 };
     expect(researchCost(s, teeth)).toBe(30);
     expect(startResearch(s, 'teeth')).toBe(true);
-    expect(startResearch(s, 'teeth')).toBe(false); // 研究中
-    expect(startResearch(s, 'rotation')).toBe(false); // 前提を満たさない
-    for (let i = 0; i < 20; i++) step(s, 0.25); // 10/秒 × 5 秒
+    expect(startResearch(s, 'teeth')).toBe(false);
+    expect(startResearch(s, 'rotation')).toBe(false);
+    for (let i = 0; i < 20; i++) step(s, 0.25);
     expect(techLevel(s, 'teeth')).toBe(1);
     expect(xfactor(s)).toBe(11);
     expect(researchCost(s, teeth)).toBe(60);
@@ -167,21 +165,17 @@ describe('テクノロジーツリー', () => {
   it('維持費のあるテクノロジーは、払っている間だけ効く', () => {
     const s = newGame(1, V2_UP);
     s.gen = 4;
-    // 高さ 1.5：級 1 なら 10^1.5、塔なら 10↑↑1.5 = 10^10^0.5
     s.tech = { ...s.tech, 'unlock-burner': 1, digits: 1, tower: 1 };
     const limit = () => toNumber(requireValue(readLimit(s)));
-    // 供給 22 では維持費 40 を払えない（高さの維持費 8 は払える）
     for (let i = 0; i < 800; i++) step(s, 0.25);
     expect(s.techOff).toContain('tower');
     expect(limit()).toBeCloseTo(10 ** 1.5);
     expect(s.status).toBe('play');
-    // 入れ直しても、払えなければ一瞬も効かない
     setTechStop(s, 'tower', true);
     setTechStop(s, 'tower', false);
     expect(limit()).toBeCloseTo(10 ** 1.5);
     step(s, 0.25);
     expect(limit()).toBeCloseTo(10 ** 1.5);
-    // 供給を足すとすぐに効く
     s.breakthroughs = [];
     s.milestones = NAMED.map((n) => n.id);
     for (let i = 0; i < 2; i++) step(s, 0.25);
@@ -203,7 +197,7 @@ describe('テクノロジーツリー', () => {
     const full = newGame(1, V1);
     full.tech = { ...full.tech, 'unlock-iterator': 1 };
     expect(queueResearch(full, 'overdrive')).toBe(true);
-    expect(queueResearch(full, 'overdrive')).toBe(false); // 1回まで
+    expect(queueResearch(full, 'overdrive')).toBe(false);
   });
   it('キューの研究を最優先にできる。同じ研究は段の順を保つ', () => {
     const s = newGame(1, V1);
@@ -214,12 +208,12 @@ describe('テクノロジーツリー', () => {
     expect(s.research?.map((r) => [r.id, r.cost, r.progress])).toEqual([
       ['teeth', 30, 0],
       ['teeth', 60, 0],
-      ['core', 60, 5], // 進みは残る
+      ['core', 60, 5],
       ['core', 150, 0],
       ['teeth', 90, 0],
     ]);
     expect(promoteResearch(s, 0)).toBe(false);
-    expect(promoteResearch(s, 1)).toBe(false); // 前に並ぶのは同じ研究だけ
+    expect(promoteResearch(s, 1)).toBe(false);
     expect(promoteResearch(s, 9)).toBe(false);
   });
   it('オーバードライブは維持費がなくても手で止められる', () => {

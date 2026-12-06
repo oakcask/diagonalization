@@ -1,4 +1,3 @@
-// ゲーム内ガイド：状態から次にやることを示し、ツールチップに仕組みの解説を添える。設定で丸ごと消せる
 import { DEFS, GENS, MAX_GEN } from './core/defs';
 import { canAscend, currentTarget, type Derived, type GameState } from './core/sim';
 import { esc } from './html';
@@ -28,7 +27,6 @@ export function setGuide(v: boolean) {
   }
 }
 
-// ツールチップに添える解説。ガイドを切っていれば何も出さない
 export function guideNote(text: string): string {
   return on ? `<div class="tg">${esc(text)}</div>` : '';
 }
@@ -41,7 +39,6 @@ export interface GuideStep {
 
 const kbd = (k: string) => `<kbd>${esc(k)}</kbd>`;
 
-// 今の状態で次にやること。上から順に、先に片付けるべきものを選ぶ
 export function guideStep(s: GameState, d: Derived): GuideStep | null {
   if (s.status !== 'play') return null;
   const placed = s.buildings.filter((b) => !DEFS[b.type].fixed);
@@ -95,7 +92,6 @@ export function guideStep(s: GameState, d: Derived): GuideStep | null {
   return { title: `第${s.gen}世代`, body: esc(GENS[s.gen - 1].hint) };
 }
 
-// 今のツールで使える操作
 export function toolKeys(
   tool: 'select' | 'build' | 'pipe' | 'remove' | 'move',
   selected: { type: string; fixed: boolean; rimOnly: boolean } | null,

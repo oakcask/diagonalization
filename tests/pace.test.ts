@@ -5,7 +5,6 @@ import { measurePace, PaceMeter, type Sample, waitFor } from '../src/core/pace';
 import { derive, newGame, turningGrows } from '../src/core/sim';
 import { requireValue } from '../src/required';
 
-// 桁数が y(t) の物質を、t の手前 6 秒で測る
 function measure(y: (t: number) => number, t: number, turning = true) {
   const at = (u: number): Sample => ({ t: u, v: pow10(num(y(u))) });
   const p = measurePace([at(t - 6), at(t - 3), at(t)], t, turning);
@@ -22,7 +21,6 @@ describe('pace', () => {
 
   it('counts the remaining time of a power of t down', () => {
     const y = (t: number) => 300 + 101 * Math.log10(t);
-    // 同じ時刻に着くので、見込みは経った分だけ縮む
     for (const t of [30, 60, 600])
       for (const turning of [false, true])
         expect(
@@ -57,7 +55,6 @@ describe('pace', () => {
   });
 
   it('stays steady when the growth is close to the precision', () => {
-    // 10^175271 倍の瓶を、桁数で回る再帰的リアクター2台と直列につないだ工場（10^10^15.7）
     const law = { kind: 'shift', j: 1, d: 175271 } as const;
     const f = (t: number) => {
       let x = applyLaw(law, num(4 * t), num(1));

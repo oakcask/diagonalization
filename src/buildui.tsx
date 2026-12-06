@@ -1,4 +1,3 @@
-// 可変のゲーム状態から、DOM UI 専用の値を取り出して React に渡す。
 import { type CSSProperties, memo } from 'react';
 import { createRoot } from 'react-dom/client';
 import styles from './buildui.module.css';
@@ -155,7 +154,6 @@ export class BuildPanel {
 
   update(s: GameState, d: Derived, selected: number | null) {
     const q = buildQueue(s);
-    // Building や GameState の参照を React 側に持ち込まない。
     const rows = q.map(
       (b, i): BuildRowProps => ({
         id: b.id,
@@ -168,8 +166,6 @@ export class BuildPanel {
         handlers: this.handlers,
       }),
     );
-    // DOM の同一性だけでは、先頭の完成によるボタンの移動は防げない。
-    // 押下中は並びを固定し、既存の行の進捗だけ更新する。
     if (this.pressed) {
       const live = new Map(rows.map((row) => [row.id, row]));
       this.displayedRows = this.displayedRows.map((row) => {

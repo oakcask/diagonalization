@@ -21,7 +21,6 @@ test('巨大数の用語は説明が出て、説明の中の用語をたどれ�
   await expect(tip).toBeVisible();
   await expect(tip).toContainText('10^10^100');
 
-  // ツールチップに移っても閉じず、中の用語でもう一段開く
   const inner = tip.locator('[data-term="googol"]').first();
   p = await center(inner);
   await page.mouse.move(p.x, p.y, { steps: 4 });
@@ -31,7 +30,6 @@ test('巨大数の用語は説明が出て、説明の中の用語をたどれ�
   await expect(tip).toContainText('10^10^100');
   await page.screenshot({ path: test.info().outputPath('nested.png') });
 
-  // 子に移っても親ごと残り、離れると全部閉じる
   // CI の遅い描画と同じく、保持時間より長くかけて親の本文と隙間を渡る
   const parentBox = await tip.boundingBox();
   const childBox = await sub.boundingBox();
@@ -57,7 +55,6 @@ test('巨大数の用語は説明が出て、説明の中の用語をたどれ�
 
 test('深い層の説明ほど上に重なる', async ({ page }) => {
   await page.locator('[data-act="milestones"]').click();
-  // グラハム数 → ヘキセーション → ペンテーション と 3 段開く
   const chain = [
     page.locator('#milestones [data-term="graham"]').first(),
     page.locator('#tooltip [data-term="hexation"]').first(),
@@ -71,7 +68,6 @@ test('深い層の説明ほど上に重なる', async ({ page }) => {
   const subs = page.locator('.tooltip.sub');
   await expect(subs).toHaveCount(2);
   await expect(subs.nth(1)).toContainText('テトレーションのくり返し');
-  // 各層の真ん中を指すと、その層かそれより深い層に当たる（浅い層の下に隠れていない）
   const hidden = await page.evaluate(() => {
     const layers = [
       document.getElementById('tooltip'),

@@ -1,7 +1,6 @@
 import { chromium } from 'playwright';
 import { strip } from './util.mjs';
 
-// 手ぶれのあるドラッグでも、パイプがまっすぐ敷けるかを確かめる
 const [url = 'http://localhost:5179/?seed=3&autostart=1&tree=legacy', out = '.'] =
   process.argv.slice(2);
 const browser = await chromium.launch({

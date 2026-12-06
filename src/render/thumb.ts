@@ -1,4 +1,3 @@
-// 瓶の絵（結果のダイアログ用）。棚と同じガラスとジオラマを、専用の小さな描画器で描いて画像にする。
 // 崩壊のあとはメインの描画器の露出が落ちているので、それとは別に持つ。
 // ジオラマの材質と形状は棚と共有しているので、描いたあとも破棄しない（瓶ごとに一度だけ描く）
 import * as THREE from 'three';
@@ -36,7 +35,6 @@ function draw(b: Bottle): string {
   return url;
 }
 
-// 瓶の絵の data URL。描けなければ空文字（呼ぶ側は従来の玉で代える）
 export function bottleThumb(b: Bottle): string {
   const hit = cache.get(b.id);
   if (hit != null) return hit;

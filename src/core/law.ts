@@ -43,7 +43,6 @@ export function phiInv(j: number, y: Big): Big {
   return hyper(j - 1, y);
 }
 
-// 普通の数で測れる、最も低い座標
 export function lowestCoord(x: Big, from = 0): number {
   for (let j = from; j < OMEGA; j++) if (isPlain(phi(j, x))) return j;
   return OMEGA;
@@ -90,7 +89,6 @@ export function ebbMatter(e: Ebb): Big {
   return phiInv(lowestCoord(e.peak), num(e.y));
 }
 
-// 流量が from から to へ伸びた分を加える
 export function ebbGrow(e: Ebb, from: Big, to: Big): Ebb {
   if (cmp(to, from) <= 0) return e;
   const peak = max(e.peak, to);
@@ -124,7 +122,6 @@ function shift(j: number, d: number, x: Big, n: Big): Big {
   return phiInv(j, add(phi(j, x), delta));
 }
 
-// f^n(x)
 export function applyLaw(law: Law, x: Big, n: Big): Big {
   if (law.kind === 'const') return isPlain(n) && n.h <= 0 ? x : law.v;
   if (isPlain(n) && n.h <= 0) return x;

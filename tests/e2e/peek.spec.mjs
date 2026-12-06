@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test';
 import { finish, strip } from './util.mjs';
 
 const at = (page, q, r) => page.evaluate(([q, r]) => window.game.screen(q, r), [q, r]);
-// 棚の瓶のツールチップから覗く
 const peekFromTip = async (page) => {
   await page.locator('#palette [data-tool="bottle:1"]').hover();
   await page.locator('#tooltip [data-peek="1"]').click();
@@ -28,15 +27,12 @@ test('詰めた瓶の中を、労働者の配置ごと覗ける', async ({ page 
   await page.click('[data-act="sub"]');
   await page.click('[data-act="ok"]');
   await page.waitForFunction(() => window.game.s.bottles.length === 1);
-  // 研究前の瓶は置けないが、並んでいて覗ける
   await expect(page.locator('#palette [data-tool="bottle:1"]')).toHaveClass(/locked/);
   const bar = page.locator('#peekbar');
-  // 瓶詰めの演出が終わるまでは覗けない
   await expect(async () => {
     await peekFromTip(page);
     await expect(bar).toBeVisible({ timeout: 500 });
   }).toPass({ timeout: 15_000 });
-  // 研究パネルを開いてから覗き直す
   await page.keyboard.press('Escape');
   await expect(bar).toBeHidden();
   if (await page.locator('#tech').isHidden()) await page.keyboard.press('t');
@@ -45,22 +41,18 @@ test('詰めた瓶の中を、労働者の配置ごと覗ける', async ({ page 
   await expect(bar).toBeVisible();
   const time = await page.evaluate(() => window.game.s.time);
   await expect(bar).toContainText('瓶 #1 の中');
-  // 特異点は詰めた時点の色で出る
   expect(await page.evaluate(() => window.game.s.wellType)).not.toBe(sealed);
   expect(await hole()).toBe(sealed);
   await expect(bar).toContainText('Pop 3 人');
   await expect(page.locator('#palette')).toBeHidden();
   await expect(page.locator('#tech')).toBeHidden();
-  // 中の設備を選ぶと、詰めた時点の労働者が見える
   const p = await at(page, 3, 0);
   await page.mouse.click(p.x, p.y);
   await expect(page.locator('#inspector')).toContainText('労働者');
   await expect(page.locator('#inspector [data-act="remove"]')).toBeHidden();
-  // 労働者は、設備のマスの上に光の粒で出る（戻ると消える）
   const workers = () => page.evaluate(() => window.game.view.workersG.children.length);
   expect(await workers()).toBe(3);
   await shot(page, 'peek');
-  // 覗いている間は時間が止まる
   await page.waitForTimeout(500);
   expect(await page.evaluate(() => window.game.s.time)).toBe(time);
 
@@ -109,7 +101,6 @@ test('クリア後の結果に瓶の絵が並び、押すと中を覗いて結�
   await page.keyboard.press('Escape');
   await expect(bar).toBeHidden();
   await expect(jar).toBeVisible();
-  // 到達からは、クリアした時点の世界を覗ける
   await page.locator('#modal [data-act="peek"][data-id="final"]').click();
   await expect(bar).toContainText('到達');
   await expect(bar).toContainText('グラハム数を超えた時点');
@@ -166,7 +157,6 @@ test('崩壊後の結果からも覗けて、戻ると崩壊した姿に戻る',
   expect(await light()).toEqual(dark);
   expect(await page.evaluate(() => window.game.view.vis.size)).toBe(0);
   await shot(page, 'collapse-back');
-  // 墓標からは、燃え尽きた時点の世界を覗ける
   await page.locator('#modal [data-act="peek"][data-id="final"]').click();
   await expect(page.locator('#peekbar')).toContainText('墓標');
   expect((await light()).exposure).toBe(1);

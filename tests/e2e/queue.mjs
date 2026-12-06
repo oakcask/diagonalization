@@ -1,4 +1,3 @@
-// 建設と研究のキュー：表示、最優先への並べ替え、マップでの選択
 import { chromium } from 'playwright';
 import { strip } from './util.mjs';
 
@@ -37,7 +36,6 @@ const first = await names('#build');
 check('置いた順に並ぶ', first.length === 4);
 check('先頭は押せない', await page.locator('[data-build="promote"]').first().isDisabled());
 await page.locator('[data-build="promote"]').nth(2).click();
-// 描画が遅い環境でも、次のフレームで描き直されるまで待つ
 const after = [first[2], first[0], first[1], first[3]];
 let got = [];
 for (let i = 0; i < 50 && got.join() !== after.join(); i++) {
