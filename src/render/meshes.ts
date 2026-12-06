@@ -235,19 +235,7 @@ export function buildingVisual(
         upper.position.y = s * 0.42 * t;
       };
       res.setDocked(0);
-      const glass = new THREE.Mesh(
-        new THREE.SphereGeometry(s * 0.46, 32, 16),
-        new THREE.MeshPhysicalMaterial({
-          color: 0xcfefff,
-          roughness: 0.05,
-          transmission: 0.0,
-          transparent: true,
-          opacity: 0.22,
-          emissive: 0x335577,
-          emissiveIntensity: 0.4,
-          depthWrite: false,
-        }),
-      );
+      const glass = glassShell(new THREE.SphereGeometry(s * 0.46, 32, 16));
       glass.position.y = s * 0.55;
       upper.add(glass);
       const cork = cyl(s * 0.1, s * 0.12, 0.16, mat(0x8a6a40, 0, 0), 12, s * 1.02);
@@ -359,25 +347,90 @@ export function miniDiorama({ land, mini, pipes }: Pick<Bottle, 'land' | 'mini' 
   return g;
 }
 
-export function glassBottle(radius: number): THREE.Group {
-  const g = new THREE.Group();
-  const glass = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 32, 16),
-    new THREE.MeshPhysicalMaterial({
-      color: 0xcfefff,
-      roughness: 0.05,
+// ガラスの映り込みに使う環境。宇宙なので部屋ではなく、太陽側の窓と縁取りの光の板を数枚だけ置く。
+// 正距円筒の HDR テクスチャにしておくと、描画器ごとに three.js が反射用に変換してくれる
+// （メインの描画器と瓶の絵の描画器の両方で同じ材質を使える）
+function spaceEnv(): THREE.DataTexture {
+  const W = 256;
+  const H = 128;
+  const bg = new THREE.Color(0x0a0618);
+  // 中心の向き、板の幅と高さ（中心から見た tan）、色、強さ
+  const panels = [
+    { at: [-8, 8, 6], w: 0.234, h: 0.39, c: 0xfff0dd, i: 6 }, // 太陽側の窓
+    { at: [9, 2, 4], w: 0.149, h: 0.6, c: 0xbfe8ff, i: 3 }, // 反対側の細い縁取り
+    { at: [0, 12, -6], w: 0.75, h: 0.15, c: 0x9a8cff, i: 1.2 }, // 上の紫
+    { at: [0, -10, 0], w: 1, h: 0.2, c: 0x301830, i: 1 }, // 下の照り返し
+  ].map((p) => {
+    const z = new THREE.Vector3().fromArray(p.at).normalize();
+    const up = Math.abs(z.y) > 0.99 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+    const x = new THREE.Vector3().crossVectors(up, z).normalize();
+    const y = new THREE.Vector3().crossVectors(z, x);
+    return { ...p, x, y, z, col: new THREE.Color(p.c).multiplyScalar(p.i) };
+  });
+  const data = new Float32Array(W * H * 4);
+  const d = new THREE.Vector3();
+  for (let j = 0; j < H; j++) {
+    const th = ((j + 0.5) / H - 0.5) * Math.PI;
+    for (let i = 0; i < W; i++) {
+      const ph = ((i + 0.5) / W - 0.5) * Math.PI * 2;
+      d.set(Math.cos(th) * Math.cos(ph), Math.sin(th), Math.cos(th) * Math.sin(ph));
+      const c = bg.clone();
+      for (const p of panels) {
+        const z = d.dot(p.z);
+        if (z <= 0) continue;
+        const u = Math.abs(d.dot(p.x) / z) / p.w;
+        const v = Math.abs(d.dot(p.y) / z) / p.h;
+        const k = THREE.MathUtils.smoothstep(1.1, 0.9, Math.max(u, v));
+        if (k > 0) c.lerp(p.col, k);
+      }
+      data.set([c.r, c.g, c.b, 1], (j * W + i) * 4);
+    }
+  }
+  const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+let glassMats: { tint: THREE.Material; gloss: THREE.Material } | null = null;
+// 瓶のガラス。ごく薄い色の殻に、反射だけを加算で重ねる（不透明度で反射が薄まらないように）
+function glassShell(geo: THREE.BufferGeometry): THREE.Group {
+  glassMats ??= {
+    tint: new THREE.MeshBasicMaterial({
+      color: 0x6f93b8,
       transparent: true,
-      opacity: 0.18,
-      emissive: 0x335577,
-      emissiveIntensity: 0.35,
+      opacity: 0.08,
+      depthWrite: false,
+    }),
+    gloss: new THREE.MeshPhysicalMaterial({
+      color: 0x000000,
+      roughness: 0.03,
+      metalness: 0,
+      envMap: spaceEnv(),
+      envMapIntensity: 2.2,
+      clearcoat: 1,
+      clearcoatRoughness: 0.02,
+      iridescence: 0.5,
+      iridescenceIOR: 1.3,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
     }),
-  );
-  g.add(glass);
-  const neck = new THREE.Mesh(
+  };
+  const g = new THREE.Group();
+  const gloss = new THREE.Mesh(geo, glassMats.gloss);
+  gloss.renderOrder = 2;
+  g.add(new THREE.Mesh(geo, glassMats.tint), gloss);
+  return g;
+}
+
+export function glassBottle(radius: number): THREE.Group {
+  const g = new THREE.Group();
+  g.add(glassShell(new THREE.SphereGeometry(radius, 32, 16)));
+  const neck = glassShell(
     new THREE.CylinderGeometry(radius * 0.18, radius * 0.24, radius * 0.4, 16),
-    glass.material,
   );
   neck.position.y = radius * 1.05;
   g.add(neck);
