@@ -31,12 +31,12 @@ import {
 } from './defs';
 import {
   canFlip,
-  type EvalCtx,
-  type EvalResult,
+  type EvaluationContext,
   evalGraph,
-  type GEdge,
-  type GNode,
   type Graph,
+  type GraphEdge,
+  type GraphEvaluation,
+  type GraphNode,
   topoOrder,
 } from './graph';
 import {
@@ -80,8 +80,8 @@ import {
 import { hashSeed, rng } from './rng';
 import { hasCell, makeTerrain, rimOf, type Terrain } from './terrain';
 import {
-  type AbsPort,
-  absPorts,
+  type AbsolutePort,
+  absolutePorts,
   cellsOf,
   linkPipes,
   type Pipe,
@@ -89,7 +89,7 @@ import {
   resolveWiring,
 } from './wiring';
 
-export { type AbsPort, absPorts, cellsOf, type Pipe, portFront };
+export { type AbsolutePort, absolutePorts, cellsOf, type Pipe, portFront };
 
 import {
   applyUnlocks,
@@ -217,7 +217,7 @@ export interface GameState {
 export interface Derived {
   graph: Graph;
   nodeIds: number[]; // graph node index -> building id
-  values: EvalResult;
+  values: GraphEvaluation;
   gate: Big; // 具現化装置に今届いている流量（反物質の生成は、これを入力とした対消滅炉と同じ）
   matter: Big; // 世界に残っている物質（目標・マイルストーン・世界の段階はこれで決まる）
   linked: boolean; // 特異点から具現化装置まで配線がつながっているか
@@ -612,7 +612,7 @@ export interface Dock {
 }
 
 export function bottleAtDock(s: GameState, b: Building): Building | null {
-  const p = absPorts(b).find((x) => x.kind === 'b');
+  const p = absolutePorts(b).find((x) => x.kind === 'b');
   if (!p) return null;
   const front = hexKey(portFront(p));
   return (
@@ -635,14 +635,14 @@ export function docksOf(s: GameState): Map<number, Dock> {
 
 export interface DockSpot {
   reactor: Building;
-  port: AbsPort<Building>;
+  port: AbsolutePort<Building>;
   cell: Hex;
   state: 'open' | 'hit' | 'blocked';
   bottle: Building | null;
 }
 
 function dockSpot(s: GameState, docks: Map<number, Dock>, reactor: Building): DockSpot | null {
-  const port = absPorts(reactor).find((p) => p.kind === 'b');
+  const port = absolutePorts(reactor).find((p) => p.kind === 'b');
   if (!port) return null;
   const cell = portFront(port);
   const bottle = docks.get(reactor.id)?.bottle ?? null;
@@ -700,7 +700,7 @@ export function placedCut(s: GameState, { reactor, bottle }: DockSpot): boolean 
   const pipes = { ...s.pipes };
   for (const b of [reactor, bottle]) for (const h of cellsOf(b)) delete pipes[hexKey(h)];
   const { closed } = buildTopology({ ...s, buildings, pipes });
-  return absPorts(bottle).some((p) => closed.get(`${bottle.id}:${p.pi}`));
+  return absolutePorts(bottle).some((p) => closed.get(`${bottle.id}:${p.portIndex}`));
 }
 
 export function emptyDock(s: GameState, b: Building): DockSpot | null {
@@ -743,8 +743,8 @@ export function iterRateOf(s: GameState, d: Derived, id: number): number {
   return evalTerms(iterRateTerms(s, d.speed)) * laborFactor('iterator', d.labor.get(id));
 }
 
-export function isTurning(nd: GNode): boolean {
-  return nd.type === 'iterator' && nd.active && nd.bottleId != null && !nd.rotWired;
+export function isTurning(node: GraphNode): boolean {
+  return node.type === 'iterator' && node.active && node.bottleId != null && !node.hasCountInput;
 }
 
 // 時間で回るリアクターの回転が、具現化装置の流量を伸ばすか（読み取りの上限などで効かないこともある）。
@@ -752,10 +752,10 @@ export function isTurning(nd: GNode): boolean {
 export function turningGrows(s: GameState, d: Derived): boolean {
   if (!d.graph.nodes.some(isTurning)) return false;
   const turns = iterRate(s) * 3600;
-  const nodes = d.graph.nodes.map((nd) =>
-    isTurning(nd) ? { ...nd, count: nd.count + turns } : nd,
+  const nodes = d.graph.nodes.map((node) =>
+    isTurning(node) ? { ...node, count: node.count + turns } : node,
   );
-  const gate = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evalCtx(s)).gate;
+  const gate = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evaluationContext(s)).gate;
   return cmp(gate, d.gate) > 0;
 }
 
@@ -783,16 +783,16 @@ export function growthParts(
   const well = s.buildings.find((b) => b.type === 'well');
   const y0 = growthCoord(j, d.gate);
   if (!gate || !well || !d.linked || y0 === null) return null;
-  const ctx = evalCtx(s);
+  const context = evaluationContext(s);
   const up = upstreamOf(d, gate.id);
   const after = (moved: (id: number) => boolean): number | null => {
-    const nodes = d.graph.nodes.map((nd, i) =>
-      isTurning(nd) && moved(d.nodeIds[i])
-        ? { ...nd, count: nd.count + iterRateOf(s, d, d.nodeIds[i]) }
-        : nd,
+    const nodes = d.graph.nodes.map((node, i) =>
+      isTurning(node) && moved(d.nodeIds[i])
+        ? { ...node, count: node.count + iterRateOf(s, d, d.nodeIds[i]) }
+        : node,
     );
     const x = num(s.wellCount + (moved(well.id) ? wellRate(s) : 0));
-    const y = growthCoord(j, evalGraph({ ...d.graph, nodes }, x, ctx).gate);
+    const y = growthCoord(j, evalGraph({ ...d.graph, nodes }, x, context).gate);
     return y === null ? null : y - y0;
   };
   const tiny = (g: number) => Math.abs(g) <= Math.abs(y0) * GROWTH_RESOLUTION;
@@ -800,9 +800,9 @@ export function growthParts(
   if (all === null) return null;
   const total = tiny(all) ? 0 : all;
   const parts: GrowthPart[] = [];
-  d.graph.nodes.forEach((nd, i) => {
+  d.graph.nodes.forEach((node, i) => {
     const id = d.nodeIds[i];
-    if (!up.has(i) || (id !== well.id && !isTurning(nd))) return;
+    if (!up.has(i) || (id !== well.id && !isTurning(node))) return;
     const g = after((x) => x === id);
     if (g !== null) parts.push(tiny(g) ? { id, d: 0, tiny: true } : { id, d: g });
   });
@@ -814,8 +814,8 @@ export function stalledUpstream(s: GameState, d: Derived, id: number): Building[
   return s.buildings.filter((b) => {
     const i = d.nodeIds.indexOf(b.id);
     if (b.id === id || DEFS[b.type].fixed || !seen.has(i)) return false;
-    const nd = d.graph.nodes[i];
-    return !nd.active || ((b.type === 'iterator' || b.type === 'diag') && nd.bottleId == null);
+    const node = d.graph.nodes[i];
+    return !node.active || ((b.type === 'iterator' || b.type === 'diag') && node.bottleId == null);
   });
 }
 
@@ -1069,21 +1069,22 @@ function resolveConnections(s: GameState): Connections {
   live.forEach((b, i) => {
     idx.set(b.id, i);
   });
-  const portIn = new Map<string, AbsPort<Building>>();
+  const portIn = new Map<string, AbsolutePort<Building>>();
   for (const b of live)
-    for (const p of absPorts(b))
+    for (const p of absolutePorts(b))
       if (p.io === 'in') portIn.set(`${hexKey(p.at)}:${p.dir}:${p.kind}`, p);
   const wiring = resolveWiring(s.pipes, live);
-  const edges: GEdge[] = [];
+  const edges: GraphEdge[] = [];
   const connected = new Map<string, boolean>();
   const routes = new Map<string, Hex[]>();
   const docks = docksOf(s);
   const docked = liveBottles(docks);
   const closed = new Map<string, boolean>();
   for (const b of live)
-    if (docked.has(b.id)) for (const p of absPorts(b)) closed.set(`${b.id}:${p.pi}`, false);
-  const connect = (a: AbsPort<Building>, c: AbsPort<Building>, route: Hex[]) => {
-    const ends = [a, c].map((p) => `${p.b.id}:${p.pi}`);
+    if (docked.has(b.id))
+      for (const p of absolutePorts(b)) closed.set(`${b.id}:${p.portIndex}`, false);
+  const connect = (a: AbsolutePort<Building>, c: AbsolutePort<Building>, route: Hex[]) => {
+    const ends = [a, c].map((p) => `${p.b.id}:${p.portIndex}`);
     if (ends.some((k) => closed.has(k))) {
       for (const k of ends)
         if (closed.has(k)) closed.set(k, true);
@@ -1091,13 +1092,13 @@ function resolveConnections(s: GameState): Connections {
       return;
     }
     const to = idx.get(c.b.id) as number;
-    edges.push({ from: idx.get(a.b.id) as number, fromPort: a.pi, to, toPort: c.pi });
-    routes.set(`${to}:${c.pi}`, route);
-    connected.set(`${a.b.id}:${a.pi}`, true);
-    connected.set(`${c.b.id}:${c.pi}`, true);
+    edges.push({ from: idx.get(a.b.id) as number, fromPort: a.portIndex, to, toPort: c.portIndex });
+    routes.set(`${to}:${c.portIndex}`, route);
+    connected.set(`${a.b.id}:${a.portIndex}`, true);
+    connected.set(`${c.b.id}:${c.portIndex}`, true);
   };
   for (const b of live)
-    for (const p of absPorts(b)) {
+    for (const p of absolutePorts(b)) {
       if (p.io !== 'out') continue;
       const op = portIn.get(`${hexKey(portFront(p))}:${turn(p.dir, 3)}:${p.kind}`);
       if (op) connect(p, op, []);
@@ -1114,11 +1115,12 @@ function resolveConnections(s: GameState): Connections {
       const first = hexKey(portFront(out)) === hexKey(net.cells[0]);
       connect(out, into, first ? net.cells : [...net.cells].reverse());
     } else if (net.ports.length < 2)
-      for (const p of net.ports) if (!docked.has(p.b.id)) connected.set(`${p.b.id}:${p.pi}`, true);
+      for (const p of net.ports)
+        if (!docked.has(p.b.id)) connected.set(`${p.b.id}:${p.portIndex}`, true);
   }
   const netOf = wiring.netOf;
   const seen = new Set<string>();
-  const dedup: GEdge[] = [];
+  const dedup: GraphEdge[] = [];
   for (const e of edges) {
     const k = `${e.to}:${e.toPort}`;
     const k2 = `o${e.from}:${e.fromPort}`;
@@ -1130,7 +1132,7 @@ function resolveConnections(s: GameState): Connections {
   for (const [id, k] of docks)
     if (k.live) {
       const b = live.find((x) => x.id === id) as Building;
-      connected.set(`${id}:${absPorts(b).find((p) => p.kind === 'b')?.pi}`, true);
+      connected.set(`${id}:${absolutePorts(b).find((p) => p.kind === 'b')?.portIndex}`, true);
     }
   const { order, cyclic } = topoOrder(live.length, dedup);
   return {
@@ -1159,31 +1161,32 @@ export function buildTopology(s: GameState): Topology {
   };
   const workers = workersOf(s, docked);
   const labor = laborOf(s, docked, workers);
-  const nodes: GNode[] = live.map((b) => {
-    const nd: GNode = {
+  const nodes: GraphNode[] = live.map((b) => {
+    const node: GraphNode = {
       type: b.type,
       active: b.built && !b.manualStop && !b.autoStop && !docked.has(b.id),
       ratio: b.ratio,
       bottleId: bottleOf(b),
       count: b.count,
       size: b.size,
-      rotWired: false,
+      hasCountInput: false,
     };
     const boost =
       b.type === 'bigx' || b.type === 'smallx' ? laborFactor(b.type, labor.get(b.id)) : 1;
-    if (boost !== 1) nd.boost = boost;
-    return nd;
+    if (boost !== 1) node.boost = boost;
+    return node;
   });
   for (const e of edges) {
-    const nd = nodes[e.to];
-    if ((nd.type === 'iterator' || nd.type === 'diag') && e.toPort === 2) nd.rotWired = true;
+    const node = nodes[e.to];
+    if ((node.type === 'iterator' || node.type === 'diag') && e.toPort === 2)
+      node.hasCountInput = true;
   }
   if (BALANCE.countMode !== 'time') {
     const [lo, hi] = genRange(s.gen);
     const a = mindex(lo);
     const b = mindex(hi);
-    nodes.forEach((nd, i) => {
-      if (nd.rotWired) nd.cap = a + (b - a) * (live[i].charge ?? 0);
+    nodes.forEach((node, i) => {
+      if (node.hasCountInput) node.cap = a + (b - a) * (live[i].charge ?? 0);
     });
   }
   const readCap = stat(s, 'readCap');
@@ -1192,8 +1195,8 @@ export function buildTopology(s: GameState): Topology {
     const [lo, hi] = genRange(s.gen);
     const a = mindex(lo);
     const b = mindex(hi);
-    for (const nd of nodes)
-      if (nd.rotWired) nd.cap = Math.min(nd.cap ?? Infinity, a + (b - a) * readCap);
+    for (const node of nodes)
+      if (node.hasCountInput) node.cap = Math.min(node.cap ?? Infinity, a + (b - a) * readCap);
   }
   return { ...connections, labor, workers, graph: { nodes, edges, order, cyclic } };
 }
@@ -1204,12 +1207,13 @@ export function pipeFlow(s: GameState, d: Derived, cell: Hex): { flow: Big | nul
   let flow: Big | null = null;
   let cut = false;
   for (const b of s.buildings)
-    for (const p of absPorts(b)) {
+    for (const p of absolutePorts(b)) {
       const front = hexKey(portFront(p));
       if (p.kind !== kind || d.netOf.get(front) !== net) continue;
       if (!d.pipeEnds.get(front)?.includes(turn(p.dir, 3))) continue;
-      if (d.closed.has(`${b.id}:${p.pi}`)) cut = true;
-      else if (p.io === 'out') flow = d.values.outs[d.nodeIds.indexOf(b.id)]?.[p.pi] ?? null;
+      if (d.closed.has(`${b.id}:${p.portIndex}`)) cut = true;
+      else if (p.io === 'out')
+        flow = d.values.outputs[d.nodeIds.indexOf(b.id)]?.[p.portIndex] ?? null;
     }
   return { flow, cut };
 }
@@ -1324,14 +1328,14 @@ function wellLinked(g: Graph): boolean {
   return false;
 }
 
-function evalCtx(s: GameState): EvalCtx {
+function evaluationContext(s: GameState): EvaluationContext {
   return { laws: lawMap(s), xfactor: xfactor(s), progress: mindex, readLimit: readLimit(s) };
 }
 
 export function derive(s: GameState): Derived {
   const topo = buildTopology(s);
-  const ctx = evalCtx(s);
-  const values = evalGraph(topo.graph, num(s.wellCount), ctx);
+  const context = evaluationContext(s);
+  const values = evalGraph(topo.graph, num(s.wellCount), context);
   const gate = values.gate;
   const matter = s.ebb ? ebbMatter(ebbGrow(s.ebb, s.ebb.peak, gate)) : max(s.matter, gate);
   const linked = wellLinked(topo.graph);
@@ -1342,21 +1346,21 @@ export function derive(s: GameState): Derived {
   const genPower = new Map<number, number>();
   const docked = liveBottles(topo.docks);
   const labor = topo.labor;
-  topo.graph.nodes.forEach((nd, i) => {
+  topo.graph.nodes.forEach((node, i) => {
     const b = requireValue(byId.get(topo.nodeIds[i]));
     const l = labor.get(b.id);
-    if (nd.type === 'generator' && b.built && !b.manualStop) {
-      const u = genUtilization(s.gen, values.ins[i][0]);
+    if (node.type === 'generator' && b.built && !b.manualStop) {
+      const u = genUtilization(s.gen, values.inputs[i][0]);
       const p = Math.max(0, evalTerms(generatorTerms(s, u)) + laborPower(s, 'generator', l, u));
       genPower.set(b.id, p);
       genP += p;
     }
     if (
-      nd.type === 'bottle' &&
+      node.type === 'bottle' &&
       b.built &&
       !b.manualStop &&
       !docked.has(b.id) &&
-      cmp(values.ins[i][0], ZERO) > 0
+      cmp(values.inputs[i][0], ZERO) > 0
     ) {
       const bt = s.bottles.find((x) => x.id === b.bottleId);
       if (bt) {
@@ -1365,8 +1369,8 @@ export function derive(s: GameState): Derived {
         bottleP += p;
       }
     }
-    if (nd.type === 'accel' && nd.active) {
-      const r = values.ins[i][0];
+    if (node.type === 'accel' && node.active) {
+      const r = values.inputs[i][0];
       const add = isPlain(r) ? Math.log10(1 + Math.max(0, r.h)) : 1e9;
       accelAdd.set(b.id, add * laborFactor('accel', l));
     }
@@ -1453,8 +1457,8 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   s.genTime += dt;
   if (d.linked) s.wellCount += wellRate(s) * dt;
   if (BALANCE.countMode !== 'buy')
-    d.graph.nodes.forEach((nd, i) => {
-      if (isTurning(nd)) {
+    d.graph.nodes.forEach((node, i) => {
+      if (isTurning(node)) {
         const b = requireValue(s.buildings.find((x) => x.id === d.nodeIds[i]));
         b.count += iterRateOf(s, d, b.id) * dt;
       }
@@ -1463,11 +1467,11 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   // 配線や停止の切り替えで跳ねた分を数えないよう、回路を固定したまま測る
   if (d.linked && cmp(d.gate, s.ebb?.peak ?? s.matter) < 0) {
     const counts = new Map(s.buildings.map((b) => [b.id, b.count]));
-    const nodes = d.graph.nodes.map((nd, i) => ({
-      ...nd,
-      count: counts.get(d.nodeIds[i]) ?? nd.count,
+    const nodes = d.graph.nodes.map((node, i) => ({
+      ...node,
+      count: counts.get(d.nodeIds[i]) ?? node.count,
     }));
-    const grown = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evalCtx(s)).gate;
+    const grown = evalGraph({ ...d.graph, nodes }, num(s.wellCount), evaluationContext(s)).gate;
     if (!s.ebb) s.matter = accrue(s.matter, d.gate, grown);
     else s.ebb = ebbGrow(s.ebb, d.gate, cmp(grown, s.ebb.peak) > 0 ? s.ebb.peak : grown);
   }
@@ -1559,23 +1563,24 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     // 回数を買う：瓶を使う設備（時間で回るリアクターと、カウント口をつないだもの）に等分する
     spend += budget;
     const users = d.graph.nodes
-      .map((nd, i) => [nd, i] as const)
+      .map((node, i) => [node, i] as const)
       .filter(
-        ([nd]) => nd.active && nd.bottleId != null && (nd.rotWired || nd.type === 'iterator'),
+        ([node]) =>
+          node.active && node.bottleId != null && (node.hasCountInput || node.type === 'iterator'),
       );
-    for (const [nd, i] of users) {
+    for (const [node, i] of users) {
       const b = requireValue(s.buildings.find((x) => x.id === d.nodeIds[i]));
       const share = spend / users.length;
       const k = 1.6 ** (s.gen - 1);
-      if (nd.rotWired) b.charge = (b.charge ?? 0) + share / (BALANCE.rangePrice * k);
+      if (node.hasCountInput) b.charge = (b.charge ?? 0) + share / (BALANCE.rangePrice * k);
       else b.count += (share / (BALANCE.countPrice * k)) * d.speed;
     }
   }
   const closedBefore = d.closed;
   d = derive(s);
   const cut = s.buildings.find((b) =>
-    absPorts(b).some(
-      (p) => d.closed.get(`${b.id}:${p.pi}`) && !closedBefore.has(`${b.id}:${p.pi}`),
+    absolutePorts(b).some(
+      (p) => d.closed.get(`${b.id}:${p.portIndex}`) && !closedBefore.has(`${b.id}:${p.portIndex}`),
     ),
   );
   if (cut)
@@ -1630,8 +1635,8 @@ export function makeBottle(s: GameState, sub: boolean): Bottle {
   const t = buildTopology(s);
   const graph = t.graph;
   graph.nodes = graph.nodes.map((n) => ({ ...n, cap: undefined }));
-  const ctx = { laws: lawMap(s), xfactor: xfactor(s), progress: mindex };
-  const law = measureLaw((x) => evalGraph(graph, x, ctx).gate);
+  const context = { laws: lawMap(s), xfactor: xfactor(s), progress: mindex };
+  const law = measureLaw((x) => evalGraph(graph, x, context).gate);
   let build = 0;
   let upkeep = 0;
   for (const b of s.buildings) {

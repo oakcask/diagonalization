@@ -27,7 +27,7 @@ function circuitKey(s: GameState, d: Derived): string {
     readLimit(s),
     stat(s, 'readCap'),
     iterRate(s),
-    d.graph.nodes.map((n, i) => [d.nodeIds[i], n.active, n.ratio, n.bottleId, n.rotWired]),
+    d.graph.nodes.map((n, i) => [d.nodeIds[i], n.active, n.ratio, n.bottleId, n.hasCountInput]),
     d.graph.edges,
   ]);
 }

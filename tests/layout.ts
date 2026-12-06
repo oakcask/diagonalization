@@ -3,8 +3,8 @@ import { portsOf } from '../src/core/graph';
 import { HEX_DIRS, type Hex, hexAdd, hexKey, neighbor, turn } from '../src/core/hex';
 import { hashSeed, rng } from '../src/core/rng';
 import {
-  type AbsPort,
-  absPorts,
+  type AbsolutePort,
+  absolutePorts,
   buildTopology,
   cellsOf,
   type GameState,
@@ -45,7 +45,7 @@ interface State {
   items: Item[];
   steps: Step[];
   direct: Set<string>; // 直結してよい口の組
-  tip: AbsPort<Item>; // 主流の先端
+  tip: AbsolutePort<Item>; // 主流の先端
   flow: Hex[]; // 主流が通るマス
   exit: Hex[]; // 先端から具現化装置まで
   score: number;
@@ -117,20 +117,20 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
     b.type === 'gate' && opt.gate ? { ...b, ...opt.gate, rot: gateRot(s, opt.gate) } : { ...b },
   );
   const well = fixed.find((b) => b.type === 'well') as Item;
-  const gate = absPorts(fixed.find((b) => b.type === 'gate') as Item)[0];
+  const gate = absolutePorts(fixed.find((b) => b.type === 'gate') as Item)[0];
   const sizeOf = (t: BType, id: number | null) =>
     t === 'bottle' ? (s.bottles.find((b) => b.id === id)?.size ?? 1) : DEFS[t].size;
   const free = (used: Set<string>) => (h: Hex) => land.has(hexKey(h)) && !used.has(hexKey(h));
   const mirrors = mirror ? [false, true] : [false];
 
   const clean = (items: Item[], direct: Set<string>) => {
-    const ins = new Map<string, AbsPort<Item>>();
+    const inputs = new Map<string, AbsolutePort<Item>>();
     for (const b of items)
-      for (const p of absPorts(b)) if (p.io === 'in') ins.set(`${key(p)}:${p.kind}`, p);
+      for (const p of absolutePorts(b)) if (p.io === 'in') inputs.set(`${key(p)}:${p.kind}`, p);
     for (const b of items)
-      for (const p of absPorts(b)) {
+      for (const p of absolutePorts(b)) {
         if (p.io !== 'out') continue;
-        const q = ins.get(`${hexKey(portFront(p))}:${turn(p.dir, 3)}:${p.kind}`);
+        const q = inputs.get(`${hexKey(portFront(p))}:${turn(p.dir, 3)}:${p.kind}`);
         if (q && !direct.has(`${key(p)}>${key(q)}`)) return false;
       }
     return true;
@@ -153,12 +153,12 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
       this.items.push(it);
       this.step.items.push(it);
     }
-    lay(a: AbsPort<Item>, b: AbsPort<Item>, mid: Hex[]) {
+    lay(a: AbsolutePort<Item>, b: AbsolutePort<Item>, mid: Hex[]) {
       if (!mid.length) this.direct.add(`${key(a)}>${key(b)}`);
       for (const h of mid) this.used.add(hexKey(h));
       this.step.paths.push({ cells: [a.at, ...mid, b.at], kind: a.kind as PipeKind });
     }
-    attach(a: AbsPort<Item>, type: BType, bottleId: number | null = null): Item {
+    attach(a: AbsolutePort<Item>, type: BType, bottleId: number | null = null): Item {
       const size = sizeOf(type, bottleId);
       const def = portsOf(type, size)[0];
       const ok = free(this.used);
@@ -191,10 +191,10 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
       if (!cand.length) throw new Error('no room');
       const best = cand.reduce((x, y) => (y.cost < x.cost ? y : x));
       this.add(best.it);
-      this.lay(a, absPorts(best.it)[0], best.mid);
+      this.lay(a, absolutePorts(best.it)[0], best.mid);
       return best.it;
     }
-    route(a: AbsPort<Item>, b: AbsPort<Item>) {
+    route(a: AbsolutePort<Item>, b: AbsolutePort<Item>) {
       if (hexKey(portFront(a)) === hexKey(b.at) && a.dir === turn(b.dir, 3))
         return this.lay(a, b, []);
       const goal = hexKey(portFront(b));
@@ -203,7 +203,7 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
       this.lay(a, b, pathTo(end));
     }
     plug(reactor: Item, bottleId: number) {
-      const dock = absPorts(reactor).find((p) => p.kind === 'b') as AbsPort<Item>;
+      const dock = absolutePorts(reactor).find((p) => p.kind === 'b') as AbsolutePort<Item>;
       const front = portFront(dock);
       const size = sizeOf('bottle', bottleId);
       const cand: Item[] = [];
@@ -226,7 +226,7 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
       if (!ok.length) throw new Error('no dock');
       this.add(ok[Math.floor(rand() * ok.length)]);
     }
-    through(it: Item, inPort: AbsPort<Item>, out: AbsPort<Item>) {
+    through(it: Item, inPort: AbsolutePort<Item>, out: AbsolutePort<Item>) {
       const last = this.step.paths.find(
         (p) => hexKey(p.cells[p.cells.length - 1]) === hexKey(inPort.at) && p.kind === 'm',
       );
@@ -235,7 +235,7 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
     }
   }
 
-  const finish = (d: Draft, tip: AbsPort<Item>, prev: State): State | null => {
+  const finish = (d: Draft, tip: AbsolutePort<Item>, prev: State): State | null => {
     if (!clean(d.items, d.direct)) return null;
     const goal = hexKey(portFront(gate));
     const direct = hexKey(portFront(tip)) === hexKey(gate.at) && tip.dir === turn(gate.dir, 3);
@@ -267,17 +267,17 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
   const expand = (st: State, bl: Block): State | null => {
     const d = new Draft(st);
     try {
-      if (bl.t === 'dev') {
+      if (bl.t === 'building') {
         const id = bl.bottle ?? null;
         const it = d.attach(st.tip, bl.type, bl.type === 'bottle' ? id : null);
-        const ps = absPorts(it);
-        const out = ps.find((p) => p.io === 'out') as AbsPort<Item>;
+        const ps = absolutePorts(it);
+        const out = ps.find((p) => p.io === 'out') as AbsolutePort<Item>;
         d.through(it, ps[0], out);
         if (bl.type === 'iterator' && id != null) d.plug(it, id);
         return finish(d, out, st);
       }
       const sp = d.attach(st.tip, 'splitter');
-      const ps = absPorts(sp);
+      const ps = absolutePorts(sp);
       const swap = rand() < 0.5;
       const [main, side] = swap ? [ps[2], ps[1]] : [ps[1], ps[2]];
       const keep = bl.t === 'gen' ? GEN_RATIO : (bl.ratio ?? 0.5);
@@ -289,8 +289,8 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
       }
       const burner = d.attach(side, 'burner');
       const it = d.attach(main, bl.type);
-      const ip = absPorts(it);
-      d.route(absPorts(burner)[1], ip[2]);
+      const ip = absolutePorts(it);
+      d.route(absolutePorts(burner)[1], ip[2]);
       d.through(it, ip[0], ip[1]);
       d.plug(it, bl.bottle);
       return finish(d, ip[1], st);
@@ -301,7 +301,7 @@ export function searchLayout(s: GameState, blocks: Block[], opt: LayoutOpt): Lay
 
   const used = new Set(fixed.map((b) => hexKey(b)));
   let states: State[] = [];
-  for (const tip of absPorts(well)) {
+  for (const tip of absolutePorts(well)) {
     const none: State = {
       used,
       items: fixed,
@@ -389,7 +389,7 @@ function tipOf(st: Step, prev: Hex): Hex {
     (b) => b.type !== 'splitter' && b.type !== 'generator' && b.type !== 'burner',
   );
   if (!head) return st.items[0] ?? prev;
-  const p = absPorts(head).find((x) => x.io === 'out') as AbsPort<Item>;
+  const p = absolutePorts(head).find((x) => x.io === 'out') as AbsolutePort<Item>;
   return p.at;
 }
 

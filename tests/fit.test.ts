@@ -12,8 +12,8 @@ import { STD_PLANS } from './bot';
 import { findLayout, type Node, powerRoom } from './smart';
 
 const G: Block = { t: 'gen' };
-const I = (b: number): Block => ({ t: 'dev', type: 'iterator', bottle: b });
-const B = (b: number): Block => ({ t: 'dev', type: 'bottle', bottle: b });
+const I = (b: number): Block => ({ t: 'building', type: 'iterator', bottle: b });
+const B = (b: number): Block => ({ t: 'building', type: 'bottle', bottle: b });
 const D = (b: number): Block => ({ t: 'diagblk', type: 'iterator', bottle: b });
 const X = (b: number): Block => ({ t: 'diagblk', type: 'diag', bottle: b });
 const parse = (code: string, b: number): Block[] =>

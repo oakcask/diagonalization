@@ -117,7 +117,7 @@ function pedestal(s: number): THREE.Group {
   return g;
 }
 
-export function buildingVisual(
+export function createBuildingVisual(
   type: BType,
   size: Size,
   mirror: boolean,
@@ -126,7 +126,7 @@ export function buildingVisual(
   const g = new THREE.Group();
   const c = DEFS[type].color;
   const s = size === 1 ? 0.8 : 1.35;
-  const res: BuildingVisual = { group: g };
+  const visual: BuildingVisual = { group: g };
   switch (type) {
     case 'well': {
       const ring = new THREE.Mesh(
@@ -137,8 +137,8 @@ export function buildingVisual(
       ring.position.y = 0.08;
       const hole = cyl(0.3, 0.3, 0.05, mat(0x000000, 0x000000, 0), 24, 0.04);
       g.add(ring, hole);
-      res.spin = ring;
-      res.spinAxis = 'z';
+      visual.spin = ring;
+      visual.spinAxis = 'z';
       break;
     }
     case 'gate': {
@@ -150,8 +150,8 @@ export function buildingVisual(
       top.rotation.x = Math.PI / 2;
       top.position.y = 1.6;
       g.add(top);
-      res.flicker = top.material as THREE.MeshStandardMaterial;
-      res.idleGlow = 0.4;
+      visual.flicker = top.material as THREE.MeshStandardMaterial;
+      visual.idleGlow = 0.4;
       break;
     }
     case 'merge':
@@ -167,8 +167,8 @@ export function buildingVisual(
       g.add(cyl(0.34, 0.38, 0.3, mat(0x5a5030, 0, 0), 6));
       const fin = box(0.08, 0.3, 0.6, mat(0x2a2010, c, 1.2), 0.45);
       g.add(fin);
-      res.spin = fin;
-      res.spinAxis = 'y';
+      visual.spin = fin;
+      visual.spinAxis = 'y';
       break;
     }
     case 'generator': {
@@ -180,10 +180,10 @@ export function buildingVisual(
       );
       coil.position.y = 0.8;
       g.add(coil);
-      res.spin = coil;
-      res.spinAxis = 'y';
-      res.flicker = coil.material as THREE.MeshStandardMaterial;
-      res.pulse = { base: 0.7, amp: 0.12, speed: 1.3 };
+      visual.spin = coil;
+      visual.spinAxis = 'y';
+      visual.flicker = coil.material as THREE.MeshStandardMaterial;
+      visual.pulse = { base: 0.7, amp: 0.12, speed: 1.3 };
       break;
     }
     case 'iterator':
@@ -212,8 +212,8 @@ export function buildingVisual(
         g.add(mini);
       }
       g.add(vortex);
-      res.spin = vortex;
-      res.spinAxis = 'y';
+      visual.spin = vortex;
+      visual.spinAxis = 'y';
       break;
     }
     case 'bottle': {
@@ -221,14 +221,14 @@ export function buildingVisual(
       const stand = pedestal(s);
       const upper = new THREE.Group(); // 台座の上に載る部分
       g.add(base, stand, upper);
-      res.setDocked = (t) => {
+      visual.setDocked = (t) => {
         base.visible = t < 0.99;
         base.scale.set(1 - 0.5 * t, Math.max(0.01, 1 - t), 1 - 0.5 * t);
         stand.visible = t > 0.01;
         stand.scale.y = Math.max(0.01, t);
         upper.position.y = s * 0.42 * t;
       };
-      res.setDocked(0);
+      visual.setDocked(0);
       const glass = glassShell(new THREE.SphereGeometry(s * 0.46, 32, 16));
       glass.position.y = s * 0.55;
       upper.add(glass);
@@ -238,8 +238,8 @@ export function buildingVisual(
         mini.position.y = s * 0.5;
         mini.scale.setScalar(s * 0.55);
         upper.add(mini);
-        res.spin = mini;
-        res.spinAxis = 'y';
+        visual.spin = mini;
+        visual.spinAxis = 'y';
       }
       break;
     }
@@ -248,7 +248,7 @@ export function buildingVisual(
       const f = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.5, 8), mat(0x400010, c, 2.2).clone());
       f.position.y = 0.65;
       g.add(f);
-      res.flicker = f.material as THREE.MeshStandardMaterial;
+      visual.flicker = f.material as THREE.MeshStandardMaterial;
       break;
     }
     case 'accel': {
@@ -262,8 +262,8 @@ export function buildingVisual(
       b.position.y = 0.5;
       hg.add(a, b);
       g.add(hg);
-      res.spin = hg;
-      res.spinAxis = 'y';
+      visual.spin = hg;
+      visual.spinAxis = 'y';
       break;
     }
     case 'digitcopy': {
@@ -273,15 +273,15 @@ export function buildingVisual(
       p1.position.set(-0.3, 0.75, 0);
       const p2 = new THREE.Mesh(new THREE.TetrahedronGeometry(0.3), m);
       p2.position.set(0.3, 0.75, 0);
-      const grp = new THREE.Group();
-      grp.add(p1, p2);
-      g.add(grp);
-      res.spin = grp;
-      res.spinAxis = 'y';
+      const group = new THREE.Group();
+      group.add(p1, p2);
+      g.add(group);
+      visual.spin = group;
+      visual.spinAxis = 'y';
       break;
     }
   }
-  return res;
+  return visual;
 }
 
 export function portMarker(io: 'in' | 'out', kind: PortKind): THREE.Mesh {

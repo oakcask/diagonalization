@@ -42,12 +42,12 @@ export interface GenResult {
 export const PLANS: Record<string, Block[][]> = {
   std: STD_PLANS,
   hybrid: STD_PLANS.map((p, i) =>
-    i === 0 ? p : [...p, { t: 'dev', type: 'iterator', bottle: i } as Block],
+    i === 0 ? p : [...p, { t: 'building', type: 'iterator', bottle: i } as Block],
   ),
   rush: STD_PLANS.map((p, i) =>
     i === 1
       ? [
-          { t: 'dev', type: 'iterator', bottle: 1 },
+          { t: 'building', type: 'iterator', bottle: 1 },
           { t: 'gen' },
           { t: 'diagblk', type: 'iterator', bottle: 1 },
           { t: 'gen' },
@@ -237,8 +237,8 @@ function layouts(s: GameState, maxLen: number): Block[][] {
   const last = s.bottles[s.bottles.length - 1].id;
   const alpha: Block[] = [
     { t: 'gen' },
-    { t: 'dev', type: 'iterator', bottle: last },
-    { t: 'dev', type: 'bottle', bottle: last },
+    { t: 'building', type: 'iterator', bottle: last },
+    { t: 'building', type: 'bottle', bottle: last },
   ];
   if (obtainable(s, 'burner')) alpha.push({ t: 'diagblk', type: 'iterator', bottle: last });
   if (obtainable(s, 'diag')) alpha.push({ t: 'diagblk', type: 'diag', bottle: last });

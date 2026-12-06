@@ -3,19 +3,19 @@ import { add, type Big, cmp, isPlain, log10, mulNum, num, pow10, ZERO } from './
 import { type BType, DEFS, type PortDef, type Size } from './defs';
 import { applyLaw, applyLifted, type Law } from './law';
 
-export interface GNode {
+export interface GraphNode {
   type: BType;
   active: boolean;
   ratio: number;
   bottleId: number | null;
   count: number; // 時間で回った回数（瓶の中では固定）
   size: Size;
-  rotWired: boolean;
+  hasCountInput: boolean;
   cap?: number; // カウント口を通した出力の上限（進み具合の目盛り）。買った分だけ進める
   boost?: number; // 労働者による倍率のバフ（倍積の倍率に掛ける）
 }
 
-export interface GEdge {
+export interface GraphEdge {
   from: number;
   fromPort: number;
   to: number;
@@ -23,22 +23,22 @@ export interface GEdge {
 }
 
 export interface Graph {
-  nodes: GNode[];
-  edges: GEdge[];
+  nodes: GraphNode[];
+  edges: GraphEdge[];
   order: number[]; // 評価順（閉路に入ったものは含まない）
   cyclic: boolean[];
 }
 
-export interface EvalCtx {
+export interface EvaluationContext {
   laws: Map<number, Law>;
   xfactor: number;
   readLimit?: Big; // デジタイザーのカウントの上限
   progress?: (v: Big) => number; // cap を測る目盛り
 }
 
-export interface EvalResult {
-  ins: Big[][];
-  outs: Big[][];
+export interface GraphEvaluation {
+  inputs: Big[][];
+  outputs: Big[][];
   gate: Big;
 }
 
@@ -52,20 +52,20 @@ export function canFlip(type: BType, size: Size): boolean {
   return size > 1 || portsOf(type, size).some((p) => p.dir % 3 !== 0);
 }
 
-export function topoOrder(n: number, edges: GEdge[]): { order: number[]; cyclic: boolean[] } {
-  const indeg = new Array(n).fill(0);
-  const adj: number[][] = Array.from({ length: n }, () => []);
+export function topoOrder(n: number, edges: GraphEdge[]): { order: number[]; cyclic: boolean[] } {
+  const incomingEdgeCounts = new Array(n).fill(0);
+  const outgoingNodes: number[][] = Array.from({ length: n }, () => []);
   for (const e of edges) {
-    adj[e.from].push(e.to);
-    indeg[e.to]++;
+    outgoingNodes[e.from].push(e.to);
+    incomingEdgeCounts[e.to]++;
   }
   const q: number[] = [];
-  for (let i = 0; i < n; i++) if (indeg[i] === 0) q.push(i);
+  for (let i = 0; i < n; i++) if (incomingEdgeCounts[i] === 0) q.push(i);
   const order: number[] = [];
   while (q.length) {
     const v = requireValue(q.shift());
     order.push(v);
-    for (const w of adj[v]) if (--indeg[w] === 0) q.push(w);
+    for (const w of outgoingNodes[v]) if (--incomingEdgeCounts[w] === 0) q.push(w);
   }
   const cyclic = new Array(n).fill(true);
   for (const v of order) cyclic[v] = false;
@@ -101,32 +101,32 @@ function digits(x: Big, limit: Big | undefined): Big {
   return limit && cmp(d, limit) > 0 ? limit : d;
 }
 
-export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
-  const N = g.nodes.length;
-  const ins: Big[][] = g.nodes.map((nd) => portsOf(nd.type, nd.size).map(() => ZERO));
-  const outs: Big[][] = g.nodes.map((nd) => portsOf(nd.type, nd.size).map(() => ZERO));
-  const inEdges: GEdge[][] = Array.from({ length: N }, () => []);
-  for (const e of g.edges) inEdges[e.to].push(e);
+export function evalGraph(graph: Graph, input: Big, context: EvaluationContext): GraphEvaluation {
+  const nodeCount = graph.nodes.length;
+  const inputs: Big[][] = graph.nodes.map((node) => portsOf(node.type, node.size).map(() => ZERO));
+  const outputs: Big[][] = graph.nodes.map((node) => portsOf(node.type, node.size).map(() => ZERO));
+  const inEdges: GraphEdge[][] = Array.from({ length: nodeCount }, () => []);
+  for (const e of graph.edges) inEdges[e.to].push(e);
   let gate: Big = ZERO;
-  for (const i of g.order) {
-    const nd = g.nodes[i];
-    for (const e of inEdges[i]) ins[i][e.toPort] = outs[e.from][e.fromPort];
-    const ports = portsOf(nd.type, nd.size);
-    const inp = ins[i];
-    const o = outs[i];
-    const x = inp[0] ?? ZERO;
-    if (!nd.active && nd.type !== 'well' && nd.type !== 'gate') {
+  for (const i of graph.order) {
+    const node = graph.nodes[i];
+    for (const e of inEdges[i]) inputs[i][e.toPort] = outputs[e.from][e.fromPort];
+    const ports = portsOf(node.type, node.size);
+    const nodeInputs = inputs[i];
+    const nodeOutputs = outputs[i];
+    const x = nodeInputs[0] ?? ZERO;
+    if (!node.active && node.type !== 'well' && node.type !== 'gate') {
       const first = ports.findIndex((p) => p.io === 'out' && p.kind === 'm');
-      if (first >= 0 && ports[0].kind === 'm') o[first] = x;
+      if (first >= 0 && ports[0].kind === 'm') nodeOutputs[first] = x;
       continue;
     }
-    const law = nd.bottleId != null ? ctx.laws.get(nd.bottleId) : undefined;
-    switch (nd.type) {
+    const law = node.bottleId != null ? context.laws.get(node.bottleId) : undefined;
+    switch (node.type) {
       case 'well': {
-        const used = new Set(g.edges.filter((e) => e.from === i).map((e) => e.fromPort));
+        const used = new Set(graph.edges.filter((e) => e.from === i).map((e) => e.fromPort));
         const share = used.size > 1 ? mulNum(input, 1 / used.size) : input;
-        ports.forEach((_, pi) => {
-          o[pi] = !used.size || used.has(pi) ? share : ZERO;
+        ports.forEach((_, portIndex) => {
+          nodeOutputs[portIndex] = !used.size || used.has(portIndex) ? share : ZERO;
         });
         break;
       }
@@ -134,43 +134,47 @@ export function evalGraph(g: Graph, input: Big, ctx: EvalCtx): EvalResult {
         gate = x;
         break;
       case 'merge':
-        o[2] = add(inp[0], inp[1]);
+        nodeOutputs[2] = add(nodeInputs[0], nodeInputs[1]);
         break;
       case 'bigx':
       case 'smallx':
-        o[1] = mulNum(x, ctx.xfactor * (nd.boost ?? 1));
+        nodeOutputs[1] = mulNum(x, context.xfactor * (node.boost ?? 1));
         break;
       case 'splitter':
-        o[1] = mulNum(x, nd.ratio);
-        o[2] = mulNum(x, 1 - nd.ratio);
+        nodeOutputs[1] = mulNum(x, node.ratio);
+        nodeOutputs[2] = mulNum(x, 1 - node.ratio);
         break;
       case 'iterator': {
-        if (!law) o[1] = x;
-        else if (nd.rotWired)
-          o[1] = nonneg(capped((n) => applyLaw(law, x, n), inp[2], nd.cap, ctx.progress));
-        else o[1] = nonneg(applyLaw(law, x, num(nd.count)));
+        if (!law) nodeOutputs[1] = x;
+        else if (node.hasCountInput)
+          nodeOutputs[1] = nonneg(
+            capped((n) => applyLaw(law, x, n), nodeInputs[2], node.cap, context.progress),
+          );
+        else nodeOutputs[1] = nonneg(applyLaw(law, x, num(node.count)));
         break;
       }
       case 'bottle':
-        o[1] = law ? nonneg(applyLaw(law, x, num(1))) : x;
+        nodeOutputs[1] = law ? nonneg(applyLaw(law, x, num(1))) : x;
         break;
       case 'diag': {
-        if (!law) o[1] = x;
-        else if (nd.rotWired)
-          o[1] = nonneg(capped((m) => applyLifted(law, x, m), inp[2], nd.cap, ctx.progress));
-        else o[1] = nonneg(applyLaw(law, x, num(1)));
+        if (!law) nodeOutputs[1] = x;
+        else if (node.hasCountInput)
+          nodeOutputs[1] = nonneg(
+            capped((m) => applyLifted(law, x, m), nodeInputs[2], node.cap, context.progress),
+          );
+        else nodeOutputs[1] = nonneg(applyLaw(law, x, num(1)));
         break;
       }
       case 'burner':
-        o[1] = digits(x, ctx.readLimit);
+        nodeOutputs[1] = digits(x, context.readLimit);
         break;
       case 'digitcopy':
-        o[1] = x;
-        o[2] = digits(x, ctx.readLimit);
+        nodeOutputs[1] = x;
+        nodeOutputs[2] = digits(x, context.readLimit);
         break;
       default:
         break;
     }
   }
-  return { ins, outs, gate };
+  return { inputs, outputs, gate };
 }

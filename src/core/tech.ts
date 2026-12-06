@@ -248,14 +248,14 @@ export function upkeepNodes(s: TechState): TechNode[] {
   );
 }
 
-export function stat(s: TechState, st: Stat, level?: (n: TechNode) => number): number {
+export function stat(s: TechState, statName: Stat, level?: (n: TechNode) => number): number {
   const tree = treeOf(s);
-  let value = tree.base?.[st] ?? STAT_BASE[st];
+  let value = tree.base?.[statName] ?? STAT_BASE[statName];
   const muls: number[] = [];
   // 計算だけの経路では表示用のラベルや内訳を作らない。加算→乗算の順は内訳と同じ。
   for (const n of tree.nodes)
     for (const e of n.effects) {
-      if (e.kind === 'unlock' || e.stat !== st) continue;
+      if (e.kind === 'unlock' || e.stat !== statName) continue;
       const lv = level ? level(n) : activeLevel(s, n);
       if (!lv) continue;
       if (e.kind === 'add') value += e.by * lv;
@@ -267,7 +267,7 @@ export function stat(s: TechState, st: Stat, level?: (n: TechNode) => number): n
 
 export function statTerms(
   s: TechState,
-  st: Stat,
+  statName: Stat,
   level = (n: TechNode) => activeLevel(s, n),
 ): Term[] {
   const tree = treeOf(s);
@@ -275,19 +275,24 @@ export function statTerms(
   const muls: Term[] = [];
   for (const n of tree.nodes)
     for (const e of n.effects) {
-      if (e.kind === 'unlock' || e.stat !== st) continue;
+      if (e.kind === 'unlock' || e.stat !== statName) continue;
       const lv = level(n);
       if (!lv) continue;
       const label = n.max === 1 ? n.name : `${n.name} × ${lv}`;
       if (e.kind === 'add') adds.push({ label, op: 'add', value: e.by * lv });
       else muls.push({ label, op: 'mul', value: e.by ** lv });
     }
-  return [{ label: '基本', op: 'base', value: tree.base?.[st] ?? STAT_BASE[st] }, ...adds, ...muls];
+  return [
+    { label: '基本', op: 'base', value: tree.base?.[statName] ?? STAT_BASE[statName] },
+    ...adds,
+    ...muls,
+  ];
 }
 
-export function statFactors(s: TechState, st: Stat, op: 'add' | 'mul'): Term[] {
-  const [base, ...mods] = statTerms(s, st);
-  if (mods.some((m) => m.op !== op)) return [{ label: 'テクノロジー', op, value: stat(s, st) }];
+export function statFactors(s: TechState, statName: Stat, op: 'add' | 'mul'): Term[] {
+  const [base, ...mods] = statTerms(s, statName);
+  if (mods.some((m) => m.op !== op))
+    return [{ label: 'テクノロジー', op, value: stat(s, statName) }];
   return base.value === (op === 'mul' ? 1 : 0) ? mods : [{ ...base, op }, ...mods];
 }
 
@@ -298,12 +303,12 @@ export function runState(s: TechState, n: TechNode): 'stop' | 'off' | 'wait' | '
   return 'on';
 }
 
-export function idleNodes(s: TechState, st: Stat): TechNode[] {
+export function idleNodes(s: TechState, statName: Stat): TechNode[] {
   return treeOf(s).nodes.filter(
     (n) =>
       techLevel(s, n.id) > 0 &&
       runState(s, n) !== 'on' &&
-      n.effects.some((e) => e.kind !== 'unlock' && e.stat === st),
+      n.effects.some((e) => e.kind !== 'unlock' && e.stat === statName),
   );
 }
 

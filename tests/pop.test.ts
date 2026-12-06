@@ -106,14 +106,14 @@ describe('雇用', () => {
     expect(slotCount(s)).toBe(4);
     popOf(s).count = 2;
     popStep(s, 100, 1, false);
-    expect(laborOf(s).get(a.id)).toEqual({ work: 2, dev: 0 });
+    expect(laborOf(s).get(a.id)).toEqual({ workingCount: 2, deviantCount: 0 });
     expect(laborOf(s).has(b.id)).toBe(false);
     popOf(s).count = 4;
     popStep(s, 100, 1, false);
-    expect(laborOf(s).get(b.id)).toEqual({ work: 1, dev: 0 });
+    expect(laborOf(s).get(b.id)).toEqual({ workingCount: 1, deviantCount: 0 });
     remove(s, at(3, 2));
     popStep(s, 100, 1, false);
-    expect(laborOf(s).get(b.id)).toEqual({ work: 1, dev: 0 });
+    expect(laborOf(s).get(b.id)).toEqual({ workingCount: 1, deviantCount: 0 });
     expect(laborOf(s).has(a.id)).toBe(false);
   });
 
@@ -122,14 +122,14 @@ describe('雇用', () => {
     const sp = put(s, 'splitter', at(3, 2));
     popOf(s).count = 2;
     popStep(s, 100, 1, false);
-    expect(laborOf(s).get(sp.id)).toEqual({ work: 1, dev: 0 });
+    expect(laborOf(s).get(sp.id)).toEqual({ workingCount: 1, deviantCount: 0 });
     const x = put(s, 'smallx', at(8, 2));
     popStep(s, 100, 1, false);
-    expect(laborOf(s).get(x.id)).toEqual({ work: 1, dev: 0 });
-    expect(laborOf(s).get(sp.id)).toEqual({ work: 1, dev: 0 });
+    expect(laborOf(s).get(x.id)).toEqual({ workingCount: 1, deviantCount: 0 });
+    expect(laborOf(s).get(sp.id)).toEqual({ workingCount: 1, deviantCount: 0 });
     popOf(s).count = 1;
     popStep(s, 100, 1, false);
-    expect(laborOf(s).get(x.id)).toEqual({ work: 1, dev: 0 });
+    expect(laborOf(s).get(x.id)).toEqual({ workingCount: 1, deviantCount: 0 });
     expect(laborOf(s).has(sp.id)).toBe(false);
   });
 
@@ -147,9 +147,9 @@ describe('雇用', () => {
     popStep(s, 100, 1, true);
     const d = derive(s);
     expect(d.graph.nodes[i].boost).toBeCloseTo(1 + 3 * requireValue(POP_BUFF.bigx));
-    const ctx = { laws: lawMap(s), xfactor: xfactor(s) };
-    expect(evalGraph(d.graph, num(100), ctx).gate.h).toBeGreaterThan(
-      evalGraph(before.graph, num(100), ctx).gate.h,
+    const context = { laws: lawMap(s), xfactor: xfactor(s) };
+    expect(evalGraph(d.graph, num(100), context).gate.h).toBeGreaterThan(
+      evalGraph(before.graph, num(100), context).gate.h,
     );
   });
 
@@ -158,7 +158,7 @@ describe('雇用', () => {
     s.gen = gen;
     const netConsumption = popCost(s) * (1 - POP.taxRate);
     for (const type of ['generator', 'bottle'] as const) {
-      const addedPower = laborPower(s, type, { work: 1, dev: 0 }, 1);
+      const addedPower = laborPower(s, type, { workingCount: 1, deviantCount: 0 }, 1);
       expect(addedPower).toBeGreaterThan(0);
       expect(addedPower).toBeLessThan(netConsumption);
     }
@@ -182,9 +182,9 @@ describe('反物質の受け取りと飢え', () => {
     popOf(s).count = 5;
     popStep(s, 2 * popCost(s), 1, false);
     expect(popOf(s).fed).toBe(2);
-    expect(laborOf(s).get(b.id)).toEqual({ work: 2, dev: 1 });
+    expect(laborOf(s).get(b.id)).toEqual({ workingCount: 2, deviantCount: 1 });
     popStep(s, 5 * popCost(s), 1, false);
-    expect(laborOf(s).get(b.id)).toEqual({ work: 3, dev: 0 });
+    expect(laborOf(s).get(b.id)).toEqual({ workingCount: 3, deviantCount: 0 });
   });
 
   it('マスごとの労働者：異端者は後ろのスロットから、後ろほど早く飢える', () => {
@@ -195,15 +195,15 @@ describe('反物質の受け取りと飢え', () => {
     popStep(s, popCost(s), 1, false);
     popOf(s).hungry = [20, 15, 12, 6];
     const ws = workersOf(s);
-    expect(ws.map((w) => w.id)).toEqual([b.id, b.id, b.id]);
-    expect(new Set(ws.map((w) => w.key)).size).toBe(3);
-    expect(ws.map((w) => w.dev)).toEqual([false, true, true]);
-    expect(ws.map((w) => w.hunger)).toEqual([
+    expect(ws.map((w) => w.buildingId)).toEqual([b.id, b.id, b.id]);
+    expect(new Set(ws.map((w) => w.cellKey)).size).toBe(3);
+    expect(ws.map((w) => w.isDeviant)).toEqual([false, true, true]);
+    expect(ws.map((w) => w.starvationProgress)).toEqual([
       0,
       6 / POP.starvationSeconds,
       12 / POP.starvationSeconds,
     ]);
-    expect(laborOf(s, undefined, ws).get(b.id)).toEqual({ work: 1, dev: 2 });
+    expect(laborOf(s, undefined, ws).get(b.id)).toEqual({ workingCount: 1, deviantCount: 2 });
   });
 
   it('飢餓の制限時間まで受け取れないと飢えて消え、その間プールはたまらない', () => {

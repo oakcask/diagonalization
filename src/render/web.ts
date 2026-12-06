@@ -23,7 +23,7 @@ const FILAMENT_BEND_RATIO = 0.045;
 
 type Near = [THREE.Vector3, THREE.Vector3, THREE.Vector3, THREE.Vector3];
 
-export function voidCenters(s: WebShape, rnd: () => number): THREE.Vector3[] {
+export function voidCenters(s: WebShape, random: () => number): THREE.Vector3[] {
   const r0 = s.cell * 0.62;
   const out = [
     [1, 1, 1],
@@ -35,7 +35,7 @@ export function voidCenters(s: WebShape, rnd: () => number): THREE.Vector3[] {
   const R = s.radius + s.cell;
   const H = s.half + s.cell;
   for (let miss = 0; miss < 400; ) {
-    const v = new THREE.Vector3(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1);
+    const v = new THREE.Vector3(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1);
     v.multiply(new THREE.Vector3(R, H, R));
     if (v.length() < r0 * 1.15 || out.some((c) => c.distanceTo(v) < s.cell * 0.75)) miss++;
     else {
@@ -92,8 +92,8 @@ function gap(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, n: THREE.Vect
   return (b.lengthSq() - a.lengthSq()) / 2 - n.dot(p);
 }
 
-export function makeWeb(s: WebShape, rnd: () => number): Web {
-  const centers = voidCenters(s, rnd);
+export function makeWeb(s: WebShape, random: () => number): Web {
+  const centers = voidCenters(s, random);
   const galaxiesPerFilament = new Map<string, number>();
   const web: Web = {
     from: new Float32Array(s.n * 3),
@@ -101,7 +101,7 @@ export function makeWeb(s: WebShape, rnd: () => number): Web {
     node: new Float32Array(s.n),
     field: new Float32Array(s.n),
   };
-  const gauss = () => rnd() + rnd() + rnd() - 1.5;
+  const gaussianOffset = () => random() + random() + random() - 1.5;
   const p = new THREE.Vector3();
   const x = new THREE.Vector3();
   const a = new THREE.Vector3();
@@ -132,11 +132,11 @@ export function makeWeb(s: WebShape, rnd: () => number): Web {
   };
 
   for (let i = 0; i < s.n; ) {
-    const r = Math.sqrt(rnd()) * s.radius;
-    const t = rnd() * Math.PI * 2;
-    p.set(Math.cos(t) * r, (rnd() * 2 - 1) * s.half, Math.sin(t) * r);
+    const r = Math.sqrt(random()) * s.radius;
+    const t = random() * Math.PI * 2;
+    p.set(Math.cos(t) * r, (random() * 2 - 1) * s.half, Math.sin(t) * r);
     x.copy(p);
-    const field = i > 0 && rnd() < FIELD_GALAXY_FRACTION;
+    const field = i > 0 && random() < FIELD_GALAXY_FRACTION;
     let node = 0;
     if (i === 0) {
       p.set(0, 0, 0);
@@ -151,25 +151,25 @@ export function makeWeb(s: WebShape, rnd: () => number): Web {
         .join();
       let keep = galaxiesPerFilament.get(key);
       if (keep === undefined) {
-        keep = 0.12 + 0.88 * rnd();
+        keep = 0.12 + 0.88 * random();
         galaxiesPerFilament.set(key, keep);
       }
-      if (rnd() > keep) continue;
+      if (random() > keep) continue;
       a.subVectors(v[1], v[0]);
       b.subVectors(v[2], v[0]);
       c.subVectors(v[3], v[0]);
       d.crossVectors(a, b).normalize();
       const along = gap(x, v[0], v[3], c) / (c.dot(d) || 1e-9);
       if (Math.abs(along) < s.cell * 0.5) {
-        const pull = rnd() ** 3 * 0.95;
+        const pull = random() ** 3 * 0.95;
         x.addScaledVector(d, along * pull);
         node = Math.max(0, 1 - (Math.abs(along) * (1 - pull)) / (s.cell * 0.12));
       }
       bend(x, s.cell);
       const thick = s.cell * FILAMENT_THICKNESS_RATIO * (1 + node * 0.8);
-      x.x += gauss() * thick;
-      x.y += gauss() * thick;
-      x.z += gauss() * thick;
+      x.x += gaussianOffset() * thick;
+      x.y += gaussianOffset() * thick;
+      x.z += gaussianOffset() * thick;
     }
     p.toArray(web.from, i * 3);
     x.toArray(web.to, i * 3);

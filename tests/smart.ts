@@ -193,7 +193,7 @@ function powerTick(s: GameState, pay: number, first: boolean, log: PowerLog, mos
 }
 
 const usesBottle = (bl: Block) =>
-  bl.t === 'diagblk' || (bl.t === 'dev' && 'bottle' in bl && bl.bottle != null);
+  bl.t === 'diagblk' || (bl.t === 'building' && 'bottle' in bl && bl.bottle != null);
 
 export interface GenRun {
   gen: number;
@@ -339,8 +339,8 @@ function chains(s: GameState, maxLen: number): Block[][] {
   const last = s.bottles.filter((b) => !b.sub).at(-1)?.id ?? 1;
   const alpha: Block[] = [
     { t: 'gen' },
-    { t: 'dev', type: 'iterator', bottle: last },
-    { t: 'dev', type: 'bottle', bottle: last },
+    { t: 'building', type: 'iterator', bottle: last },
+    { t: 'building', type: 'bottle', bottle: last },
   ];
   if (obtainable(s, 'burner')) alpha.push({ t: 'diagblk', type: 'iterator', bottle: last });
   if (obtainable(s, 'diag')) alpha.push({ t: 'diagblk', type: 'diag', bottle: last });
@@ -482,17 +482,17 @@ export function smartSearch(tree: TechTree, opt: SearchOpt = {}): Node[] {
   let nodes: Node[] = opt.start ?? [{ s: newGame(seed, tree), total: 0, runs: [] }];
   for (let g = nodes[0].s.gen; g <= 7; g++) {
     const next: Node[] = [];
-    for (const nd of nodes) {
-      const found = searchGen(nd.s, opt);
+    for (const node of nodes) {
+      const found = searchGen(node.s, opt);
       if (!found.length) {
         next.push({
-          ...nd,
+          ...node,
           total: Infinity,
           runs: [
-            ...nd.runs,
+            ...node.runs,
             {
               ...runGen(
-                structuredClone(nd.s),
+                structuredClone(node.s),
                 {
                   chain: [],
                   buy: { list: [], share: 0.5 },
@@ -511,7 +511,7 @@ export function smartSearch(tree: TechTree, opt: SearchOpt = {}): Node[] {
       }
       for (const a of found) {
         if (g === 7) {
-          next.push({ s: a.end, total: nd.total + a.r.ready, runs: [...nd.runs, a.r] });
+          next.push({ s: a.end, total: node.total + a.r.ready, runs: [...node.runs, a.r] });
           continue;
         }
         for (const drop of a.r.bottles.length ? [false, true] : [false]) {
@@ -521,8 +521,8 @@ export function smartSearch(tree: TechTree, opt: SearchOpt = {}): Node[] {
           const bottle = `#${b.id} ${describeLaw(b.law)} power=${b.power.toFixed(1)} upkeep=${b.upkeep.toFixed(1)} build=${b.build.toFixed(0)}`;
           next.push({
             s,
-            total: nd.total + a.r.ready,
-            runs: [...nd.runs, { ...a.r, drop, bottle }],
+            total: node.total + a.r.ready,
+            runs: [...node.runs, { ...a.r, drop, bottle }],
           });
         }
       }

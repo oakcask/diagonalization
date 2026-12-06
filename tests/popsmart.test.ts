@@ -33,13 +33,13 @@ it('Pop が生まれて設備で働く既定ツリーでグラハム数まで到
           ? STD_PLANS[0]
           : g === 2
             ? [
-                { t: 'dev', type: 'iterator', bottle: 1 },
-                { t: 'dev', type: 'iterator', bottle: 1 },
+                { t: 'building', type: 'iterator', bottle: 1 },
+                { t: 'building', type: 'iterator', bottle: 1 },
               ]
             : g === 7
               ? STD_PLANS[6]
               : [
-                  { t: 'dev', type: 'iterator', bottle: g - 1 },
+                  { t: 'building', type: 'iterator', bottle: g - 1 },
                   { t: 'gen' },
                   { t: 'diagblk', type: g === 6 ? 'diag' : 'iterator', bottle: g - 1 },
                 ];

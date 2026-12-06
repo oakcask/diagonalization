@@ -81,11 +81,11 @@ const bad = (text: string) => `<span class="bad">${text}</span>`;
 
 export function termLines(
   terms: Term[],
-  opt: { cost?: boolean; pct?: boolean; fmt?: (x: number) => string } = {},
+  options: { cost?: boolean; pct?: boolean; fmt?: (x: number) => string } = {},
 ): string[] {
   const num = (t: Term) =>
-    t.pct || (opt.pct && t.op !== 'mul') ? fmtPct(t.value) : (opt.fmt ?? sig)(t.value);
-  const tone = (up: boolean): Tone => (up === !opt.cost ? 'good' : 'bad');
+    t.pct || (options.pct && t.op !== 'mul') ? fmtPct(t.value) : (options.fmt ?? sig)(t.value);
+  const tone = (up: boolean): Tone => (up === !options.cost ? 'good' : 'bad');
   return terms.flatMap((t, i) => {
     if (t.op === 'base') return [line(esc(t.label), num(t))];
     if (t.op === 'cap') {
@@ -109,8 +109,8 @@ export function termLines(
 
 const omitSingleLineBreakdown = (lines: string[]) => (lines.length > 1 ? lines : []);
 
-function idleLines(s: GameState, st: TechStat): string[] {
-  return idleNodes(s, st).map((n) => {
+function idleLines(s: GameState, statName: TechStat): string[] {
+  return idleNodes(s, statName).map((n) => {
     const r = runState(s, n);
     const why = { wait: '支払い待ち', off: '反物質不足で停止中', stop: '手動で停止中', on: '' }[r];
     return line(esc(n.name), why, 'bad');
@@ -183,8 +183,8 @@ export function rateLabel(j: number, d: number, at: Big): string {
   return isSlowRate(d) ? formatInterval(d, unit(`${sign}1`)) : `${unit(signed(d))} /秒`;
 }
 
-export function portLabel(ports: PortDef[], pi: number): string {
-  const p = ports[pi];
+export function portLabel(ports: PortDef[], portIndex: number): string {
+  const p = ports[portIndex];
   if (p.kind === 'b') return 'ドック';
   const same = ports.filter((q) => q.io === p.io && q.kind !== 'b');
   const io = p.io === 'in' ? '入力' : '出力';
@@ -210,10 +210,10 @@ function stopReason(b: Building): string {
 
 function dockText(s: GameState, d: Derived, b: Building): string {
   const k = d.docks.get(b.id);
-  const bt = k && s.bottles.find((x) => x.id === k.bottle.bottleId);
-  if (bt) {
+  const bottle = k && s.bottles.find((x) => x.id === k.bottle.bottleId);
+  if (bottle) {
     const note = k.live ? '' : !b.built || !k.bottle.built ? '（建設中）' : '（瓶を停止中）';
-    return `瓶 #${bt.id} ${esc(describeLaw(bt.law))}${note}`;
+    return `瓶 #${bottle.id} ${esc(describeLaw(bottle.law))}${note}`;
   }
   return bad(bottleAtDock(s, b) ? '瓶は別のリアクターが使用中' : '瓶がない（素通し）');
 }
@@ -230,17 +230,17 @@ function dockedBy(s: GameState, d: Derived, b: Building): string | null {
 function stateStat(s: GameState, d: Derived, b: Building): Stat {
   const through = portsOf(b.type, b.size).some((p) => p.io === 'out' && p.kind === 'm');
   const pass = through ? '・素通し' : '';
-  const st = (value: string, lines: string[] = []) => ({ label: '状態', value, lines });
+  const statusStat = (value: string, lines: string[] = []) => ({ label: '状態', value, lines });
   if (!b.built)
-    return st(`建設中 ${withIcon('a', `${b.progress.toFixed(0)} / ${b.cost.toFixed(0)}`)}`);
-  if (b.manualStop) return st(`手動停止${pass}`);
+    return statusStat(`建設中 ${withIcon('a', `${b.progress.toFixed(0)} / ${b.cost.toFixed(0)}`)}`);
+  if (b.manualStop) return statusStat(`手動停止${pass}`);
   if (!b.autoStop && dockedBy(s, d, b))
-    return st('<span class="part">リアクターの部品</span>', [
+    return statusStat('<span class="part">リアクターの部品</span>', [
       line('発電', 'なし', 'bad'),
       line('入出力の口', '閉鎖', 'bad'),
     ]);
-  if (!b.autoStop) return st('<span class="good">稼働中</span>');
-  return st(bad(`自動停止（反物質不足${pass}）`), [
+  if (!b.autoStop) return statusStat('<span class="good">稼働中</span>');
+  return statusStat(bad(`自動停止（反物質不足${pass}）`), [
     line('今の供給', antimatter(d.supply)),
     line('再開に要る供給', antimatter((d.demand + upkeepOf(s, b, d.docks)) / 0.98), 'bad'),
   ]);
@@ -314,10 +314,10 @@ function genScaleLines(gen: number): string[] {
   return lines;
 }
 
-function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
+function powerStats(s: GameState, d: Derived, b: Building, nodeIndex: number): Stat[] {
   const isGate = b.type === 'gate';
-  const gp = isGate ? d.breakdown.gate : d.genPower.get(b.id);
-  if (gp == null && b.type === 'bottle' && b.built && !b.manualStop && ni >= 0) {
+  const generatedPower = isGate ? d.breakdown.gate : d.genPower.get(b.id);
+  if (generatedPower == null && b.type === 'bottle' && b.built && !b.manualStop && nodeIndex >= 0) {
     const docked = [...d.docks.values()].some((k) => k.live && k.bottle.id === b.id);
     if (!docked)
       return [
@@ -331,10 +331,10 @@ function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
         },
       ];
   }
-  if (gp == null) return [];
-  const out: Stat = { label: '反物質生成', value: antimatter(gp), lines: [] };
+  if (generatedPower == null) return [];
+  const out: Stat = { label: '反物質生成', value: antimatter(generatedPower), lines: [] };
   if (isGate || b.type === 'generator') {
-    const v = isGate ? d.gate : d.values.ins[ni][0];
+    const v = isGate ? d.gate : d.values.inputs[nodeIndex][0];
     const rated = genRatedInput(s.gen);
     const u = genUtilization(s.gen, v);
     const at = (x: number) => genInputAt(s.gen, x);
@@ -346,7 +346,7 @@ function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
     if (u < 1) out.lines.push(line('稼働率 100% なら', antimatter(full)));
     const [util, eff] = generatorRates(s.gen, v);
     const over = cmp(v, rated) > 0;
-    const utilStat: Stat = {
+    const utilizationStat: Stat = {
       label: util[0],
       value: util[1],
       lines: [
@@ -362,10 +362,10 @@ function powerStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
         ...(isGate ? [note('対消滅炉と同じ。届いた物質は消費せず、世界へ出る')] : []),
       ],
     };
-    if (isGate) return [out, utilStat];
+    if (isGate) return [out, utilizationStat];
     return [
       out,
-      utilStat,
+      utilizationStat,
       {
         label: eff[0],
         value: eff[1],
@@ -432,14 +432,14 @@ function readLimitStat(s: GameState, out: Big): Stat | null {
   };
 }
 
-function workStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
+function workStats(s: GameState, d: Derived, b: Building, nodeIndex: number): Stat[] {
   const stats: Stat[] = [];
   const add = (label: string, value: string, lines: string[] = []) =>
     stats.push({ label, value, lines });
-  const nd = d.graph.nodes[ni];
-  const ins = d.values.ins[ni];
-  const outs = d.values.outs[ni];
-  const bt = nd.bottleId != null ? s.bottles.find((q) => q.id === nd.bottleId) : null;
+  const node = d.graph.nodes[nodeIndex];
+  const inputs = d.values.inputs[nodeIndex];
+  const outputs = d.values.outputs[nodeIndex];
+  const bottle = node.bottleId != null ? s.bottles.find((q) => q.id === node.bottleId) : null;
   if (b.type === 'well')
     add('湧き出し', withIcon('m', `+${d.linked ? wellRate(s) : 0} /秒`), [
       line(`第${s.gen}世代`, String(wellRate(s))),
@@ -449,25 +449,25 @@ function workStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
     const terms = [...statTerms(s, 'xfactor'), ...laborTerms(s, b.type, d.labor.get(b.id))];
     add(
       '倍率',
-      nd.active ? `×${sig(evalTerms(terms))}` : bad('×1'),
-      nd.active ? omitSingleLineBreakdown(termLines(terms)) : [line('停止中', '素通し', 'bad')],
+      node.active ? `×${sig(evalTerms(terms))}` : bad('×1'),
+      node.active ? omitSingleLineBreakdown(termLines(terms)) : [line('停止中', '素通し', 'bad')],
     );
   }
-  if (bt && b.type === 'bottle') add('増え方', esc(describeLaw(bt.law)));
+  if (bottle && b.type === 'bottle') add('増え方', esc(describeLaw(bottle.law)));
   const user = dockedBy(s, d, b);
   if (user) add('ドック', `${user}が使用中`);
-  if (b.type === 'splitter' && !nd.active) add('分配比', bad('出力 1 へ 100%（素通し）'));
+  if (b.type === 'splitter' && !node.active) add('分配比', bad('出力 1 へ 100%（素通し）'));
   else if (b.type === 'splitter')
     add(
       '分配比',
       `出力 1 ${Math.round(b.ratio * 100)}% / 出力 2 ${Math.round((1 - b.ratio) * 100)}%`,
     );
-  if (b.type === 'iterator' && nd.rotWired)
-    add('回数', `入力 2 ${withIcon('r', esc(fmt(ins[2])))}`);
+  if (b.type === 'iterator' && node.hasCountInput)
+    add('回数', `入力 2 ${withIcon('r', esc(fmt(inputs[2])))}`);
   else if (b.type === 'iterator') {
     add('回数（時間）', withIcon('r', b.count.toFixed(1)));
     const rate = [...iterRateTerms(s, d.speed), ...laborTerms(s, b.type, d.labor.get(b.id))];
-    const turning = nd.active && nd.bottleId != null;
+    const turning = node.active && node.bottleId != null;
     add('回る速さ', withIcon('r', `+${turning ? sig(evalTerms(rate)) : 0} /秒`), [
       ...omitSingleLineBreakdown(termLines(rate)),
       ...idleLines(s, 'iterRate'),
@@ -475,9 +475,12 @@ function workStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
     ]);
   }
   if (b.type === 'diag')
-    add('段上げ m', nd.rotWired ? withIcon('r', esc(fmt(ins[2]))) : '未接続（瓶を1回だけ適用）');
-  if (nd.cap != null && nd.active && bt) {
-    const hit = mindex(outs[1]) >= nd.cap - 1e-6;
+    add(
+      '段上げ m',
+      node.hasCountInput ? withIcon('r', esc(fmt(inputs[2]))) : '未接続（瓶を1回だけ適用）',
+    );
+  if (node.cap != null && node.active && bottle) {
+    const hit = mindex(outputs[1]) >= node.cap - 1e-6;
     const [lo, hi] = genRange(s.gen);
     add('出力の上限', hit ? bad('達している') : '余裕あり', [
       ...termLines(statTerms(s, 'readCap'), { pct: true }),
@@ -487,14 +490,14 @@ function workStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
     ]);
   }
   if (b.type === 'burner' || b.type === 'digitcopy') {
-    const st = readLimitStat(s, outs[b.type === 'burner' ? 1 : 2]);
-    if (st) stats.push(st);
+    const facilityStat = readLimitStat(s, outputs[b.type === 'burner' ? 1 : 2]);
+    if (facilityStat) stats.push(facilityStat);
   }
   if (b.type === 'accel') {
     const mine = d.accelAdd.get(b.id) ?? 0;
     const labor = laborTerms(s, b.type, d.labor.get(b.id));
-    add('速さへの上乗せ', nd.active ? `+${sig(mine)}` : bad('+0'), [
-      line('カウント', withIcon('r', esc(fmt(ins[0])))),
+    add('速さへの上乗せ', node.active ? `+${sig(mine)}` : bad('+0'), [
+      line('カウント', withIcon('r', esc(fmt(inputs[0])))),
       note('log₁₀(1 + カウント)'),
       ...(labor.length
         ? termLines([
@@ -513,53 +516,61 @@ function workStats(s: GameState, d: Derived, b: Building, ni: number): Stat[] {
   return stats;
 }
 
-function outputLines(s: GameState, d: Derived, b: Building, ni: number, pi: number): string[] {
-  const nd = d.graph.nodes[ni];
-  const ins = d.values.ins[ni];
+function outputLines(
+  s: GameState,
+  d: Derived,
+  b: Building,
+  nodeIndex: number,
+  portIndex: number,
+): string[] {
+  const node = d.graph.nodes[nodeIndex];
+  const inputs = d.values.inputs[nodeIndex];
   const m = (v: Big) => withIcon('m', esc(fmt(v)));
   const r = (v: Big) => withIcon('r', esc(fmt(v)));
   if (b.type === 'well') {
-    const used = d.graph.edges.filter((e) => e.from === ni).length;
+    const used = d.graph.edges.filter((e) => e.from === nodeIndex).length;
     return used > 1
       ? [line('累計', m({ ...ZERO, h: s.wellCount })), line('口で等分', `÷${used}`)]
       : [];
   }
-  if (d.graph.cyclic[ni]) return [line('閉路の中にあるため流れない', '', 'bad')];
-  if (!nd.active) return pi === 1 ? [line('素通し', m(ins[0]), 'bad')] : [];
-  const law = s.bottles.find((q) => q.id === nd.bottleId)?.law;
+  if (d.graph.cyclic[nodeIndex]) return [line('閉路の中にあるため流れない', '', 'bad')];
+  if (!node.active) return portIndex === 1 ? [line('素通し', m(inputs[0]), 'bad')] : [];
+  const law = s.bottles.find((q) => q.id === node.bottleId)?.law;
   switch (b.type) {
     case 'merge':
-      return [line('入力 1', m(ins[0])), line('入力 2', `+ ${m(ins[1])}`)];
+      return [line('入力 1', m(inputs[0])), line('入力 2', `+ ${m(inputs[1])}`)];
     case 'bigx':
     case 'smallx':
       return [
-        line('入力', m(ins[0])),
-        line('倍率', `×${sig(evalTerms(statTerms(s, 'xfactor')) * (nd.boost ?? 1))}`, 'good'),
+        line('入力', m(inputs[0])),
+        line('倍率', `×${sig(evalTerms(statTerms(s, 'xfactor')) * (node.boost ?? 1))}`, 'good'),
       ];
     case 'splitter':
       return [
-        line('入力', m(ins[0])),
-        line('分配比', `×${Math.round((pi === 1 ? b.ratio : 1 - b.ratio) * 100)}%`, 'bad'),
+        line('入力', m(inputs[0])),
+        line('分配比', `×${Math.round((portIndex === 1 ? b.ratio : 1 - b.ratio) * 100)}%`, 'bad'),
       ];
     case 'iterator':
     case 'diag':
     case 'bottle': {
       if (!law) return [line('瓶がない', '素通し', 'bad')];
-      const lines = [line('入力 x', m(ins[0])), line('f = 瓶の増え方', esc(describeLaw(law)))];
+      const lines = [line('入力 x', m(inputs[0])), line('f = 瓶の増え方', esc(describeLaw(law)))];
       if (b.type === 'iterator') {
-        const n = nd.rotWired ? r(ins[2]) : withIcon('r', nd.count.toFixed(1));
+        const n = node.hasCountInput ? r(inputs[2]) : withIcon('r', node.count.toFixed(1));
         lines.push(line('fⁿ(x) の n', n));
-      } else if (b.type === 'diag' && nd.rotWired) lines.push(line('f を段上げする m', r(ins[2])));
+      } else if (b.type === 'diag' && node.hasCountInput)
+        lines.push(line('f を段上げする m', r(inputs[2])));
       else lines.push(line('f(x)', '1回適用'));
       return lines;
     }
     case 'burner':
     case 'digitcopy': {
-      if (portsOf(b.type, b.size)[pi].kind === 'm') return [line('入力のまま', m(ins[0]))];
+      if (portsOf(b.type, b.size)[portIndex].kind === 'm')
+        return [line('入力のまま', m(inputs[0]))];
       const limit = readLimit(s);
-      const hit = limit && cmp(d.values.outs[ni][pi], limit) >= 0;
+      const hit = limit && cmp(d.values.outputs[nodeIndex][portIndex], limit) >= 0;
       return [
-        line('log₁₀ 入力', m(ins[0])),
+        line('log₁₀ 入力', m(inputs[0])),
         ...(hit ? [line('読み取りの上限', `${r(limit)} で頭打ち`, 'bad')] : []),
       ];
     }
@@ -578,11 +589,11 @@ function stalledLines(stalled: Building[]): string[] {
 
 function laborStat(s: GameState, d: Derived, b: Building): Stat | null {
   if (DEFS[b.type].fixed || !b.built) return null;
-  const l: Labor = d.labor.get(b.id) ?? { work: 0, dev: 0 };
+  const l: Labor = d.labor.get(b.id) ?? { workingCount: 0, deviantCount: 0 };
   const slots = b.size * POP.slotsPerCell;
-  const value = `${l.work + l.dev} / ${slots} 人${l.dev ? ` ${bad(`異端者 ${l.dev}`)}` : ''}`;
-  const lines = [line('働いている', `${l.work} 人`)];
-  if (l.dev) lines.push(line('異端者（労働を拒否）', `${l.dev} 人`, 'bad'));
+  const value = `${l.workingCount + l.deviantCount} / ${slots} 人${l.deviantCount ? ` ${bad(`異端者 ${l.deviantCount}`)}` : ''}`;
+  const lines = [line('働いている', `${l.workingCount} 人`)];
+  if (l.deviantCount) lines.push(line('異端者（労働を拒否）', `${l.deviantCount} 人`, 'bad'));
   const k = POP_BUFF[b.type];
   if (!k) lines.push(note('この設備には、まだ労働者のバフがない'));
   else
@@ -594,7 +605,7 @@ function laborStat(s: GameState, d: Derived, b: Building): Stat | null {
           : `×${(1 + k).toFixed(2)}`,
       ),
     );
-  if (l.dev)
+  if (l.deviantCount)
     lines.push(
       note(`異端者はバフを生まず、1人あたり ${fmtPct(POP.deviantPenalty)} 分のマイナスになる`),
     );
@@ -602,13 +613,13 @@ function laborStat(s: GameState, d: Derived, b: Building): Stat | null {
 }
 
 export function facilityStats(s: GameState, d: Derived, b: Building): Stat[] {
-  const ni = d.nodeIds.indexOf(b.id);
+  const nodeIndex = d.nodeIds.indexOf(b.id);
   const stats = [stateStat(s, d, b)];
   if (!DEFS[b.type].fixed) stats.push(upkeepStat(s, d, b));
   const ls = laborStat(s, d, b);
   if (ls) stats.push(ls);
-  if (ni < 0) return stats;
-  stats.push(...powerStats(s, d, b, ni), ...workStats(s, d, b, ni));
+  if (nodeIndex < 0) return stats;
+  stats.push(...powerStats(s, d, b, nodeIndex), ...workStats(s, d, b, nodeIndex));
   const stalled = stalledUpstream(s, d, b.id);
   if (stalled.length)
     stats.push({
@@ -617,31 +628,39 @@ export function facilityStats(s: GameState, d: Derived, b: Building): Stat[] {
       lines: stalledLines(stalled),
     });
   const ports = portsOf(b.type, b.size);
-  ports.forEach((p, pi) => {
+  ports.forEach((p, portIndex) => {
     if (p.kind === 'b') {
       const value = dockText(s, d, b);
-      stats.push({ label: `${portMark(p)}${portLabel(ports, pi)}`, value, lines: [], port: pi });
+      stats.push({
+        label: `${portMark(p)}${portLabel(ports, portIndex)}`,
+        value,
+        lines: [],
+        port: portIndex,
+      });
       return;
     }
-    const v = p.io === 'in' ? d.values.ins[ni][pi] : d.values.outs[ni][pi];
-    const conn = d.connected.get(`${b.id}:${pi}`);
-    const cut = d.closed.get(`${b.id}:${pi}`);
+    const v =
+      p.io === 'in'
+        ? d.values.inputs[nodeIndex][portIndex]
+        : d.values.outputs[nodeIndex][portIndex];
+    const isConnected = d.connected.get(`${b.id}:${portIndex}`);
+    const cut = d.closed.get(`${b.id}:${portIndex}`);
     stats.push({
-      label: `${portMark(p)}${portLabel(ports, pi)}（${p.kind === 'm' ? '物質' : 'カウント'}）`,
-      value: conn
+      label: `${portMark(p)}${portLabel(ports, portIndex)}（${p.kind === 'm' ? '物質' : 'カウント'}）`,
+      value: isConnected
         ? withIcon(p.kind, esc(fmt(v)))
         : cut
           ? bad('閉鎖（流れが切れている）')
           : `<span class="dim">${cut == null ? '未接続' : '閉鎖'}</span>`,
-      lines: p.io === 'out' && conn ? outputLines(s, d, b, ni, pi) : [],
-      port: pi,
+      lines: p.io === 'out' && isConnected ? outputLines(s, d, b, nodeIndex, portIndex) : [],
+      port: portIndex,
     });
   });
   return stats;
 }
 
-export function statTip(st: Stat): string {
-  return `<div class="tn">${st.label}</div>${row('今の値', st.value)}${st.lines.join('')}`;
+export function statTip(facilityStat: Stat): string {
+  return `<div class="tn">${facilityStat.label}</div>${row('今の値', facilityStat.value)}${facilityStat.lines.join('')}`;
 }
 
 export function buildCostLines(s: GameState, type: BType, bottleId: number | null): string {
@@ -688,7 +707,7 @@ export function techUpkeepTip(s: GameState, n: TechNode): string {
 }
 
 export function powerTip(s: GameState, d: Derived): string {
-  const bd = d.breakdown;
+  const powerBreakdown = d.breakdown;
   const u = genUtilization(s.gen, d.gate);
   const gens = [...d.genPower.keys()].filter(
     (id) => s.buildings.find((b) => b.id === id)?.type === 'generator',
@@ -696,18 +715,22 @@ export function powerTip(s: GameState, d: Derived): string {
   const genFull = evalTerms(generatorTerms(s, 1)) * gens.length;
   const bottles = d.genPower.size - gens.length;
   const supply = [
-    row('基本供給', bd.base.toFixed(1)),
+    row('基本供給', powerBreakdown.base.toFixed(1)),
     ...omitSingleLineBreakdown(termLines(baseSupplyTerms(s))),
-    row(`マイルストーン × ${s.milestones.length}`, `+${bd.milestones.toFixed(1)}`),
-    row('具現化装置', `+${bd.gate.toFixed(1)}`),
+    row(`マイルストーン × ${s.milestones.length}`, `+${powerBreakdown.milestones.toFixed(1)}`),
+    row('具現化装置', `+${powerBreakdown.gate.toFixed(1)}`),
     ...termLines(generatorTerms(s, u)),
   ];
   if (gens.length)
     supply.push(
-      row(`対消滅炉 × ${gens.length}`, `+${bd.generators.toFixed(1)}`),
-      line('平均の稼働率', fmtPct(bd.generators / genFull), bd.generators < genFull ? 'bad' : ''),
+      row(`対消滅炉 × ${gens.length}`, `+${powerBreakdown.generators.toFixed(1)}`),
+      line(
+        '平均の稼働率',
+        fmtPct(powerBreakdown.generators / genFull),
+        powerBreakdown.generators < genFull ? 'bad' : '',
+      ),
     );
-  if (bottles) supply.push(row(`封印宇宙 × ${bottles}`, `+${bd.bottles.toFixed(1)}`));
+  if (bottles) supply.push(row(`封印宇宙 × ${bottles}`, `+${powerBreakdown.bottles.toFixed(1)}`));
   if (d.popTax > 0)
     supply.push(
       row('税収（Pop の購入）', `+${d.popTax.toFixed(1)}`),
@@ -737,8 +760,8 @@ export function powerTip(s: GameState, d: Derived): string {
 
 export function popLines(s: GameState, d: Derived): string[] {
   const p = popOf(s);
-  const work = employed(p);
-  const dev = deviants(p);
+  const employedCount = employed(p);
+  const deviantCount = deviants(p);
   const hungry = p.count - Math.min(p.fed, p.count);
   const rows = [
     `<div class="tn">Pop ${p.count} 人 ・ 消費 ${d.popDemand.toFixed(1)} /秒</div>`,
@@ -748,10 +771,10 @@ export function popLines(s: GameState, d: Derived): string[] {
           line('正味の消費', `${(d.popDemand - d.popTax).toFixed(1)} /秒`),
         ]
       : []),
-    line('働いている', `${work - dev} 人（スロット ${slotCount(s)}）`),
-    line('暇', `${p.count - work} 人`),
+    line('働いている', `${employedCount - deviantCount} 人（スロット ${slotCount(s)}）`),
+    line('暇', `${p.count - employedCount} 人`),
   ];
-  if (dev) rows.push(line('異端者（労働を拒否）', `${dev} 人`, 'bad'));
+  if (deviantCount) rows.push(line('異端者（労働を拒否）', `${deviantCount} 人`, 'bad'));
   if (hungry)
     rows.push(
       line('反物質を受け取れていない', `${hungry} 人`, 'bad'),
@@ -773,32 +796,32 @@ export function popLines(s: GameState, d: Derived): string[] {
 }
 
 function flowEffect(s: GameState, d: Derived, b: Building): string | null {
-  const ni = d.nodeIds.indexOf(b.id);
-  const nd = d.graph.nodes[ni];
-  const ins = d.values.ins[ni];
-  if (!nd.active || d.graph.cyclic[ni]) return null;
-  const law = s.bottles.find((x) => x.id === nd.bottleId)?.law;
+  const nodeIndex = d.nodeIds.indexOf(b.id);
+  const node = d.graph.nodes[nodeIndex];
+  const inputs = d.values.inputs[nodeIndex];
+  if (!node.active || d.graph.cyclic[nodeIndex]) return null;
+  const law = s.bottles.find((x) => x.id === node.bottleId)?.law;
   const f = law ? esc(describeLaw(law)) : '';
   switch (b.type) {
     case 'bigx':
     case 'smallx':
-      return `×${sig(evalTerms(statTerms(s, 'xfactor')) * (nd.boost ?? 1))}`;
+      return `×${sig(evalTerms(statTerms(s, 'xfactor')) * (node.boost ?? 1))}`;
     case 'splitter':
       return `${Math.round(b.ratio * 100)}% / ${Math.round((1 - b.ratio) * 100)}%`;
     case 'merge':
       return '2本を足す';
     case 'iterator':
       if (!law) return null;
-      return `${f} を ${withIcon('r', nd.rotWired ? esc(fmt(ins[2])) : nd.count.toFixed(1))} 回`;
+      return `${f} を ${withIcon('r', node.hasCountInput ? esc(fmt(inputs[2])) : node.count.toFixed(1))} 回`;
     case 'diag':
       if (!law) return null;
-      return nd.rotWired ? `${f} を ${withIcon('r', esc(fmt(ins[2])))} 段上げ` : f;
+      return node.hasCountInput ? `${f} を ${withIcon('r', esc(fmt(inputs[2])))} 段上げ` : f;
     case 'bottle':
       return f || null;
     case 'burner':
-      return `カウント ${withIcon('r', esc(fmt(d.values.outs[ni][1])))}`;
+      return `カウント ${withIcon('r', esc(fmt(d.values.outputs[nodeIndex][1])))}`;
     case 'digitcopy':
-      return `カウント ${withIcon('r', esc(fmt(d.values.outs[ni][2])))}`;
+      return `カウント ${withIcon('r', esc(fmt(d.values.outputs[nodeIndex][2])))}`;
     default:
       return null;
   }
@@ -877,8 +900,10 @@ export function matterTip(
     const limit = readLimit(s);
     if (limit) {
       const over = up.some((b) => {
-        const pi = b.type === 'burner' ? 1 : b.type === 'digitcopy' ? 2 : -1;
-        return pi >= 0 && cmp(d.values.outs[d.nodeIds.indexOf(b.id)][pi], limit) >= 0;
+        const portIndex = b.type === 'burner' ? 1 : b.type === 'digitcopy' ? 2 : -1;
+        return (
+          portIndex >= 0 && cmp(d.values.outputs[d.nodeIds.indexOf(b.id)][portIndex], limit) >= 0
+        );
       });
       rows.push(
         row(
@@ -891,9 +916,11 @@ export function matterTip(
     }
   }
   const capped = up.filter((b) => {
-    const nd = nodeOf(b);
-    const out = d.values.outs[d.nodeIds.indexOf(b.id)][1];
-    return nd.active && nd.bottleId != null && nd.cap != null && mindex(out) >= nd.cap - 1e-6;
+    const node = nodeOf(b);
+    const out = d.values.outputs[d.nodeIds.indexOf(b.id)][1];
+    return (
+      node.active && node.bottleId != null && node.cap != null && mindex(out) >= node.cap - 1e-6
+    );
   });
   if (capped.length)
     rows.push(line(`出力の上限に達したリアクター × ${capped.length}`, '頭打ち', 'bad'));

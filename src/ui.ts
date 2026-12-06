@@ -187,8 +187,8 @@ function hudSource(target: HTMLElement): TipSource | null {
     key: term ? `term:${term}` : 'tip',
     html,
     anchor: r,
-    nest: true,
-    pos: (w, h) => {
+    allowsNestedTerms: true,
+    positionForSize: (w, h) => {
       const side = target.closest('#palette, #tech')?.getBoundingClientRect();
       const insp = target.closest('#inspector')?.getBoundingClientRect();
       const box = (target.closest('.tb') ?? target).getBoundingClientRect();
@@ -210,9 +210,9 @@ function mapSource(map: MapTip, mx: number, my: number): TipSource | null {
     key: 'map',
     html: map.html,
     anchor: new DOMRect(mx, my, 0, 0),
-    nest: false,
-    cls: map.place ? 'place' : undefined,
-    pos: (w, h) => {
+    allowsNestedTerms: false,
+    className: map.place ? 'place' : undefined,
+    positionForSize: (w, h) => {
       const [right, left, down] = map.place ? [64, 64, 44] : [18, 14, 16];
       const x = mx + right + w > window.innerWidth ? mx - left - w : mx + right;
       return [x, Math.min(window.innerHeight - h - 8, my + down)];
@@ -357,15 +357,15 @@ export class UI {
     if (sig === this.peekSig) return;
     this.peekSig = sig;
     const p = popOf(s);
-    let work = 0;
-    let dev = 0;
+    let workingCount = 0;
+    let deviantCount = 0;
     for (const l of d.labor.values()) {
-      work += l.work;
-      dev += l.dev;
+      workingCount += l.workingCount;
+      deviantCount += l.deviantCount;
     }
     const sites = d.labor.size;
     const pop = p.count
-      ? `Pop ${p.count} 人 ・ 働く ${work} 人（${sites} 台）${dev ? ` ・ <span class="warn">異端 ${dev}</span>` : ''} ・ 暇 ${p.count - work - dev}`
+      ? `Pop ${p.count} 人 ・ 働く ${workingCount} 人（${sites} 台）${deviantCount ? ` ・ <span class="warn">異端 ${deviantCount}</span>` : ''} ・ 暇 ${p.count - workingCount - deviantCount}`
       : 'Pop はいない';
     const cleared = s.status === 'cleared';
     const head = b
@@ -454,14 +454,14 @@ export class UI {
     const at = this.chaseGoal(s, goal, ratio);
     const state = this.rewinding ? 'back' : this.stuck ? 'stall' : this.rate ? 'up' : '';
     const fell = peak - ratio > 0.003;
-    const cls = [
+    const classNames = [
       'gauge',
       'goal-bar',
       state,
       fell && 'fell',
       (paused || s.status !== 'play') && 'still',
     ];
-    const name = cls.filter(Boolean).join(' ');
+    const name = classNames.filter(Boolean).join(' ');
     if (el.className !== name) el.className = name;
     el.style.setProperty('--at', `${at * 100}%`);
     el.style.setProperty('--peak', `${peak * 100}%`);
@@ -524,10 +524,10 @@ export class UI {
     this.rate = measurePace(span, clock, turningGrows(s, d));
     if (this.rate) {
       const { j, d: rate } = this.rate;
-      const cls = lawClass({ kind: 'shift', j, d: rate });
+      const growthClass = lawClass({ kind: 'shift', j, d: rate });
       return {
         label: rateLabel(j, rate, c.v),
-        title: `増え方：${cls}級（値の大きさの目安 ${strength(d.matter)}）`,
+        title: `増え方：${growthClass}級（値の大きさの目安 ${strength(d.matter)}）`,
       };
     }
     return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
@@ -572,12 +572,12 @@ export class UI {
         wait = f.text;
         if (f.years) tip = tipText(f.years);
       }
-      const cls = [
+      const classNames = [
         reached ? 'reached' : '',
         n === next ? 'next' : '',
         g === s.gen ? 'cur' : '',
       ].join(' ');
-      return `<div class="ms-row ${cls}"><span class="ic">${reached ? '✓' : n === next ? '▸' : '・'}</span><span class="nm">${esc(n.name)} <span class="note">${esc(n.note)}</span>${tag ? ` <span class="tag">${tag}</span>` : ''}</span><span class="wait" ${tip || `${tipText(wait)} data-tip-clipped`}>${esc(wait)}</span></div>`;
+      return `<div class="ms-row ${classNames}"><span class="ic">${reached ? '✓' : n === next ? '▸' : '・'}</span><span class="nm">${esc(n.name)} <span class="note">${esc(n.note)}</span>${tag ? ` <span class="tag">${tag}</span>` : ''}</span><span class="wait" ${tip || `${tipText(wait)} data-tip-clipped`}>${esc(wait)}</span></div>`;
     }).join('');
     const head = this.rate
       ? '今の増え方のまま待った場合の見込み'
@@ -753,11 +753,11 @@ export class UI {
         </div>`);
     }
     const hot = this.hoveredPort();
-    const rows = facilityStats(s, d, b).map((st) => {
-      const port = st.port != null ? `data-port="${st.port}"` : '';
-      const cls = `${port ? ' port' : ''}${port && hot === st.port ? ' hot' : ''}${st.lines.length ? ' has-tip' : ''}`;
-      const tip = st.lines.length ? tipAttr(statTip(st)) : '';
-      return `<div class="row${cls}" ${port} ${tip}><span class="k">${st.label}</span><span class="v">${st.value}</span></div>`;
+    const rows = facilityStats(s, d, b).map((facilityStat) => {
+      const port = facilityStat.port != null ? `data-port="${facilityStat.port}"` : '';
+      const classNames = `${port ? ' port' : ''}${port && hot === facilityStat.port ? ' hot' : ''}${facilityStat.lines.length ? ' has-tip' : ''}`;
+      const tip = facilityStat.lines.length ? tipAttr(statTip(facilityStat)) : '';
+      return `<div class="row${classNames}" ${port} ${tip}><span class="k">${facilityStat.label}</span><span class="v">${facilityStat.value}</span></div>`;
     });
     $('insp-dyn').innerHTML = termify(rows.join(''));
     const rv = document.getElementById('ratiov');
@@ -846,7 +846,7 @@ export function placeTipHtml(
   return (
     keys.map(([k, label]) => `<kbd>${k}</kbd><span>${label}</span>`).join('') +
     dockNotes(s, d, tool.type, spots)
-      .map(([cls, text]) => `<span class="dock ${cls}">${text}</span>`)
+      .map(([classNames, text]) => `<span class="dock ${classNames}">${text}</span>`)
       .join('')
   );
 }
@@ -921,17 +921,23 @@ export function tooltipHtml(s: GameState, d: Derived, cell: Hex): string {
       (d.connected.get(`${b.id}:${port}`) &&
         (ports[port].io === 'out' || ports.every((q) => q.io === 'in'))),
   );
-  const rows = shown.map((st) => row(st.label, st.value) + st.lines.join(''));
+  const rows = shown.map(
+    (facilityStat) => row(facilityStat.label, facilityStat.value) + facilityStat.lines.join(''),
+  );
   return `<div class="tn">${def.name}</div><div class="te">${esc(def.en)}</div>${rows.join('')}`;
 }
 
 function popBar(s: GameState): string {
   const p = popOf(s);
-  const dev = deviants(p);
+  const deviantCount = deviants(p);
   const hungry = p.count - Math.min(p.fed, p.count);
-  const work = employed(p);
-  const parts = [`Pop ${p.count}`, `働く ${work - dev}`, `暇 ${p.count - work}`];
-  if (dev) parts.push(`<span class="warn">異端 ${dev}</span>`);
+  const employedCount = employed(p);
+  const parts = [
+    `Pop ${p.count}`,
+    `働く ${employedCount - deviantCount}`,
+    `暇 ${p.count - employedCount}`,
+  ];
+  if (deviantCount) parts.push(`<span class="warn">異端 ${deviantCount}</span>`);
   if (hungry) parts.push(`<span class="warn">飢え ${hungry}</span>`);
   parts.push(`次 ${fmtPct(p.pool / poolSize(s))}`);
   return `<div class="lab pop">${parts.join(' ・ ')}</div>`;

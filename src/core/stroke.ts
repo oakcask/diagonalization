@@ -13,22 +13,22 @@ const STRAIGHT_MAX_LATERAL_DRIFT = 0.6;
 const STRAIGHT_ADVANCE_DISTANCE = 0.6;
 const MAX_SAMPLE_DISTANCE = 0.1;
 
-export function moveStroke(st: Stroke, to: Point): Hex[] {
-  const [x0, y0] = st.point;
+export function moveStroke(stroke: Stroke, to: Point): Hex[] {
+  const [x0, y0] = stroke.point;
   const n = Math.max(1, Math.ceil(Math.hypot(to[0] - x0, to[1] - y0) / MAX_SAMPLE_DISTANCE));
   const out: Hex[] = [];
   for (let i = 1; i <= n; i++) {
     const p: Point = [x0 + ((to[0] - x0) * i) / n, y0 + ((to[1] - y0) * i) / n];
-    const target = nextCell(st, p);
+    const target = nextCell(stroke, p);
     if (!target) continue;
-    const cells = hexLine(st.at, target).slice(1);
+    const cells = hexLine(stroke.at, target).slice(1);
     for (const h of cells) {
-      st.dir = dirBetween(st.at, h);
-      st.at = h;
+      stroke.dir = dirBetween(stroke.at, h);
+      stroke.at = h;
     }
     out.push(...cells);
   }
-  st.point = to;
+  stroke.point = to;
   return out;
 }
 
