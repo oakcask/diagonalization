@@ -66,6 +66,7 @@ const SUN = 1.6;
 const ROCK = 0x3a3048;
 const HOLE_DIM = 0.38;
 const HOLE_FLOOR = 0.4; // 崩壊で天体が降りてくる高さ（原点の真上）
+const SHELF_BOTTLE_R = 1.1; // 棚に浮かぶ瓶の半径
 const RADIUS = 11; // 岩のおよその半径（まわりの物の配置に使う）
 export const cellCenter = (h: Hex) => {
   const [x, z] = hexToXY(h);
@@ -945,7 +946,7 @@ export class GameView {
     this.shelfCount = bottles.length;
     this.shelf.clear();
     bottles.forEach((b, i) => {
-      const g = glassBottle(1.1);
+      const g = glassBottle(SHELF_BOTTLE_R);
       const mini = miniDiorama(b);
       mini.scale.setScalar(1.3);
       mini.position.y = -0.1;
@@ -958,9 +959,16 @@ export class GameView {
       lab.scale.set(4, 1, 1);
       lab.position.y = -1.7;
       g.add(lab);
-      g.position.copy(this.shelfSlot(i));
+      g.position.copy(this.shelfPos(i));
       this.shelf.add(g);
     });
+  }
+
+  // 浮遊している棚の瓶の、いまの位置
+  shelfPos(i: number): THREE.Vector3 {
+    const p = this.shelfSlot(i);
+    p.y += Math.sin(this.time * 0.8 + i) * 0.25;
+    return p;
   }
 
   shelfSlot(i: number): THREE.Vector3 {
@@ -1324,7 +1332,7 @@ export class GameView {
     this.updateWorld(dt, paused);
     this.shelf.children.forEach((g, i) => {
       g.rotation.y += dt * 0.3;
-      g.position.y = this.shelfSlot(i).y + Math.sin(this.time * 0.8 + i) * 0.25;
+      g.position.copy(this.shelfPos(i));
     });
     this.hole.children.forEach((c) => {
       if ((c as THREE.Sprite).isSprite)
@@ -1458,17 +1466,23 @@ export class GameView {
     const glass = glassBottle(this.bounds.r + 3);
     glass.position.set(this.bounds.x, -3, this.bounds.z);
     glass.scale.setScalar(0.001);
+    // 瓶の中心を anim の原点に合わせ、縮んだ先で棚の瓶とぴったり重なるようにする
+    const start = glass.position.clone();
+    const body = new THREE.Group();
+    body.position.copy(start).negate();
     const anim = new THREE.Group();
+    anim.position.copy(start);
     this.scene.remove(old);
-    anim.add(old, glass);
+    body.add(old, glass);
+    anim.add(body);
     this.scene.add(anim);
+    const endScale = SHELF_BOTTLE_R / (this.bounds.r + 3);
     const cork = requireValue(glass.getObjectByName('cork'));
     const corkY = cork.position.y;
     this.zoomTarget = 1;
     this.bang.cancel(); // 層の変わり目の演出が始まっていても、昇格のほうを優先する
     this.worldHeld = true;
     let banged = false;
-    const slot = this.shelfSlot(slotIndex);
     this.anims.push({
       t: 0,
       dur: 6.5,
@@ -1482,9 +1496,10 @@ export class GameView {
         if (T > 3.2) {
           const u = Math.min(1, (T - 3.2) / 1.5);
           const e = u * u * (3 - 2 * u);
-          anim.scale.setScalar(1 - e * 0.94);
-          anim.position.lerpVectors(new THREE.Vector3(), slot, e);
-          anim.rotation.y = e * 3;
+          anim.scale.setScalar(THREE.MathUtils.lerp(1, endScale, e));
+          anim.position.lerpVectors(start, this.shelfPos(slotIndex), e);
+          // 一回りして、作り直した棚の瓶（向き 0）と同じ向きで止まる
+          anim.rotation.y = e * Math.PI * 2;
         }
         if (T > 4.4) {
           const u = Math.min(1, (T - 4.4) / 1.6);
