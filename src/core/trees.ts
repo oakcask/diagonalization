@@ -185,8 +185,3 @@ export const DEFAULT_TREE = patchTree(RESEARCH_BASE, {
 });
 export const TREES = [LEGACY, DEFAULT_TREE];
 for (const t of TREES) registerTree(t);
-
-export const TREE_LABELS: Record<string, string> = {
-  legacy: '研究なし（これまでの挙動）',
-  'v2-upkeep': 'v2：読み取りの級＋維持費',
-};

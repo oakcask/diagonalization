@@ -947,12 +947,7 @@ function burnText(s: GameState, d: Derived): string | null {
   return `燃え尽きるまで <b class="left">${left}</b>${cut}`;
 }
 
-export function titleHtml(
-  saveNote: string | null,
-  seed: number,
-  trees: { id: string; label: string }[],
-  tree: string,
-): string {
+export function titleHtml(saveNote: string | null, seed: number): string {
   return `<h1>DIAGONALIZATION<small>Beyond Graham</small></h1>
   <p>虚無に開いた特異点から、毎秒ひと粒の物質が湧く。世界の外側に浮かぶ岩の上に工場を建て、物質を増幅して煙突から下の世界へ撒こう。<br>
   世代の大目標に届いたら、工場ごと<b>瓶に詰めて</b>（アセンション）次の世代の部品にする。瓶を回し、数え上げ、対角化して、増え方の段を一つずつ駆け上がる。</p>
@@ -962,7 +957,6 @@ export function titleHtml(
     ${saveNote != null ? `<button class="btn" data-act="continue" ${tipText(saveNote)}>続きから</button>` : ''}
     <label style="align-self:center;color:var(--dim)" ${tipText('次にやることと操作を画面の下に示し、ツールチップに仕組みの解説を添える（H で切り替え）')}><input type="checkbox" id="guide" ${guideOn() ? 'checked' : ''}> ガイド</label>
     <span style="align-self:center;color:var(--dim)">条件（シード） <input class="seed" id="seed" value="${seed}"></span>
-    <span style="align-self:center;color:var(--dim)">テクノロジー <select id="tree">${trees.map((t) => `<option value="${t.id}" ${t.id === tree ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></span>
   </div>`;
 }
 

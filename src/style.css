@@ -1350,14 +1350,6 @@ input.seed {
   color: #d4ccf0;
   margin-top: 2px;
 }
-#tree {
-  background: #1a1230;
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 5px;
-}
-
 #log {
   position: absolute;
   right: 14px;

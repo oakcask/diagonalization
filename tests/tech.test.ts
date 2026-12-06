@@ -27,7 +27,7 @@ import {
   validateTree,
 } from '../src/core/tech';
 import { evalTerms } from '../src/core/terms';
-import { DEFAULT_TREE, TREE_LABELS, TREES } from '../src/core/trees';
+import { DEFAULT_TREE, TREES } from '../src/core/trees';
 import { requireValue } from '../src/required';
 
 const node = (id: string, rest: Partial<TechNode> = {}): TechNode => ({
@@ -220,9 +220,6 @@ describe('テクノロジーツリー', () => {
     expect(iterRate(s)).toBe(0.5);
     setTechStop(s, 'overdrive', false);
     expect(iterRate(s)).toBe(1);
-  });
-  it('ツリーにはすべて呼び名がある', () => {
-    for (const t of TREES) expect(TREE_LABELS[t.id], t.id).toBeTruthy();
   });
   it('legacy には読み取りの上限がない', () => {
     expect(readLimit(newGame(1))).toBeUndefined();

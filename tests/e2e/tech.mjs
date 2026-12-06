@@ -14,7 +14,7 @@ const check = (name, ok) => {
 };
 await page.goto(`${base}?seed=3`);
 await page.waitForTimeout(1200);
-check('既定は v2-upkeep', (await page.inputValue('#tree')) === 'v2-upkeep');
+check('ツリーを選ぶ欄がない', (await page.locator('#tree').count()) === 0);
 await page.screenshot({ path: `${out}/tech-0-title.png` });
 await page.click('[data-act="new"]');
 check('ツリー', (await page.evaluate(() => window.game.s.treeId)) === 'v2-upkeep');

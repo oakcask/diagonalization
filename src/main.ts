@@ -42,7 +42,7 @@ import {
 import { moveStroke, type Stroke } from './core/stroke';
 import { setTechStop, treeOf } from './core/tech';
 import { hasCell } from './core/terrain';
-import { DEFAULT_TREE, TREE_LABELS, TREES } from './core/trees';
+import { DEFAULT_TREE, TREES } from './core/trees';
 import { guideOn, setGuide } from './guide';
 import { finishLoading, prepare } from './loading';
 import { ascendLine, collapseLine, LogPanel, layerLine, rebottleLine, stageLine } from './log';
@@ -302,12 +302,10 @@ function showTitle() {
   simulationSuspended = true;
   const seed = Number(params.get('seed')) || Math.floor(Math.random() * 99999) + 1;
   const saved = loadSave();
-  const trees = TREES.map((t) => ({ id: t.id, label: TREE_LABELS[t.id] ?? t.id }));
-  const note = saved ? `第${saved.gen}世代 ・ ${TREE_LABELS[treeOf(saved).id]}` : null;
-  ui.modal(titleHtml(note, seed, trees, treeId), (act) => {
+  const note = saved ? `第${saved.gen}世代` : null;
+  ui.modal(titleHtml(note, seed), (act) => {
     if (act === 'new') {
       const v = Number((document.getElementById('seed') as HTMLInputElement).value) || seed;
-      treeId = (document.getElementById('tree') as HTMLSelectElement).value;
       restart(v);
     } else if (act === 'continue' && saved) start(saved);
   });
