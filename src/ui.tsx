@@ -14,7 +14,7 @@ import { canFlip, portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
 import { describeLaw, lawClass, lowestCoord, phi } from './core/law';
 import { measurePace, type Pace, PaceMeter, waitFor } from './core/pace';
-import { birthPoolCapacity, deviants, employed, popOf } from './core/pop';
+import { birthPoolCapacity, deviants, distractedWorkers, employed, popOf } from './core/pop';
 import {
   type Bottle,
   type Building,
@@ -55,6 +55,7 @@ import {
   facilityStats,
   generatorLines,
   matterTip,
+  PrizeList,
   powerTip,
   rateLabel,
   statTip,
@@ -120,6 +121,8 @@ const tipDef = (name: string, en: string, desc: string, extra: ReactNode = null)
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 export const PALETTE_ORDER: BType[] = [
+  'lab',
+  'kiosk',
   'merge',
   'bigx',
   'smallx',
@@ -1171,6 +1174,7 @@ export class UI {
             </div>
           ))}
         </div>
+        {b.type === 'kiosk' && b.built && <PrizeList s={s} />}
         {b.type === 'splitter' && (
           <>
             <div className="row">
@@ -1512,11 +1516,19 @@ function popBar(s: GameState): ReactNode {
     `働く ${employedCount - deviantCount}`,
     `暇 ${p.count - employedCount}`,
   ];
-  if (deviantCount)
+  const distracted = distractedWorkers(p);
+  if (deviantCount - distracted)
     parts.push(
       <span className="warn">
         {'異端 '}
-        {deviantCount}
+        {deviantCount - distracted}
+      </span>,
+    );
+  if (distracted)
+    parts.push(
+      <span className="warn">
+        {'上の空 '}
+        {distracted}
       </span>,
     );
   if (hungry)

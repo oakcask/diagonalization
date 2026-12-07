@@ -39,6 +39,7 @@ import { hasCell, rimOf } from '../src/core/terrain';
 import { DEFAULT_TREE } from '../src/core/trees';
 import { requireValue } from '../src/required';
 import { fixLayout } from './bot';
+import { builtLab } from './lab';
 
 const at = (q: number, r = 0): Hex => ({ q, r });
 const row = (a: number, b: number, r = 0) =>
@@ -354,12 +355,13 @@ describe('antimatter shortage', () => {
     const used = spot('bigx');
     used.built = true;
     const item = spot('merge');
+    builtLab(s);
     startResearch(s, 'slowburn');
     used.upkeep = derive(s).supply / 2;
     step(s, 0.1);
     const halfway = [item.progress, s.research?.[0].progress ?? 0];
     expect(Math.min(...halfway)).toBeGreaterThan(0);
-    used.upkeep = derive(s).supply;
+    used.upkeep += derive(s).supply - derive(s).demand;
     step(s, 0.1);
     expect(derive(s).shortage).toBe(0);
     expect([item.progress, s.research?.[0].progress]).toEqual(halfway);
@@ -378,6 +380,7 @@ describe('antimatter shortage', () => {
   it('is slowed by research', () => {
     const s = newGame(1, DEFAULT_TREE);
     expect(burnTime(s)).toBe(60);
+    builtLab(s);
     expect(startResearch(s, 'slowburn')).toBe(true);
     run(s, 6);
     expect(burnTime(s)).toBe(70);

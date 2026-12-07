@@ -65,6 +65,7 @@ import {
   phiInv,
   startEbb,
 } from './law';
+import { expireLottery, type LotteryState, lotteryStep, type Venue } from './lottery';
 import {
   type Labor,
   laborFactor,
@@ -99,6 +100,7 @@ import {
   grantAuto,
   LEGACY,
   nodeById,
+  priceTerms,
   researchCost,
   stat,
   statFactors,
@@ -211,6 +213,7 @@ export interface GameState {
   history: { gen: number; reached: Big; time: number }[];
   log?: LogEntry[];
   pop?: PopState;
+  lottery?: LotteryState;
 }
 
 export interface Derived {
@@ -248,6 +251,8 @@ export interface Derived {
   workers: Worker[];
   popDemand: number;
   popTax: number;
+  lab: boolean;
+  venue: Venue;
 }
 
 export function burnTime(s: GameState): number {
@@ -583,6 +588,7 @@ export function buildTerms(s: GameState, type: BType, bottleId: number | null): 
       op: 'mul',
       value: stat(s, 'costGen') ** (s.gen - 1),
     });
+  if (type !== 'bottle' && base > 0) terms.push(...priceTerms(s, 'buildPrice'));
   const n = countOf(s, type);
   const growth = statTerms(s, 'copyGrowth');
   let each = 1 + growth[0].value;
@@ -1205,6 +1211,18 @@ export function lawMap(s: GameState): Map<number, Law> {
   return new Map(s.bottles.map((b) => [b.id, b.law]));
 }
 
+export function nothingResearched(s: GameState): boolean {
+  return s.unlocked.every((type) => treeOf(s).start.includes(type));
+}
+
+export function needsLab(s: GameState): boolean {
+  return treeOf(s).start.includes('lab');
+}
+
+export function researchRuns(s: GameState, d: Pick<Derived, 'lab'>): boolean {
+  return d.lab || !needsLab(s);
+}
+
 export function canResearch(s: GameState, id: string): boolean {
   const n = nodeById(s, id);
   return (
@@ -1329,9 +1347,16 @@ export function derive(s: GameState): Derived {
   const genPower = new Map<number, number>();
   const docked = liveBottles(topo.docks);
   const labor = topo.labor;
+  let lab = false;
+  const venue: Venue = { kiosk: false, labWorkers: 0 };
   topo.graph.nodes.forEach((node, i) => {
     const b = requireValue(byId.get(topo.nodeIds[i]));
     const l = labor.get(b.id);
+    if (node.type === 'lab' && node.active) {
+      lab = true;
+      venue.labWorkers += l?.workingCount ?? 0;
+    }
+    if (node.type === 'kiosk' && node.active) venue.kiosk = true;
     if (node.type === 'generator' && b.built && !b.manualStop) {
       const u = genUtilization(s.gen, values.inputs[i][0]);
       const p = Math.max(0, evalTerms(generatorTerms(s, u)) + laborPower(s, 'generator', l, u));
@@ -1409,6 +1434,8 @@ export function derive(s: GameState): Derived {
     workers: topo.workers,
     popDemand: popDemand(s),
     popTax: s.pop?.tax ?? 0,
+    lab,
+    venue,
   };
 }
 
@@ -1499,7 +1526,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   }
   let budget = Math.max(0, d.supply - demand - stoppedUpkeep(s, d.docks)) * dt;
   const ps = popStep(s, budget, dt, d.linked, liveBottles(d.docks));
-  budget = ps.budget;
+  budget = ps.budget + lotteryStep(s, dt, s.time, d.venue, events);
   if (ps.born)
     events.push({
       kind: 'info',
@@ -1515,7 +1542,8 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
   const buying = BALANCE.countMode !== 'time';
   let spend = buying ? budget * BALANCE.countShare : 0;
   budget -= spend;
-  let forResearch = s.research?.length ? budget * (s.researchShare ?? 0.5) : 0;
+  const studying = researchRuns(s, d);
+  let forResearch = studying && s.research?.length ? budget * (s.researchShare ?? 0.5) : 0;
   budget -= forResearch;
   forResearch = advanceResearch(s, forResearch, events);
   budget += forResearch;
@@ -1535,7 +1563,7 @@ export function step(s: GameState, dt: number, events: GameEvent[] = []): Derive
     }
     if (budget <= 0 && s.refundPool <= 0) break;
   }
-  if (budget > 0) budget = advanceResearch(s, budget, events);
+  if (budget > 0 && studying) budget = advanceResearch(s, budget, events);
   if (buying) {
     spend += budget;
     const users = d.graph.nodes
@@ -1687,6 +1715,7 @@ export function ascend(s: GameState, sub = false, events: GameEvent[] = []): Bot
     s.gen += 1;
     const asc = s.gen - 1;
     expireGenTech(s);
+    expireLottery(s);
     s.research = [];
     grantAuto(s);
     if (asc >= treeOf(s).choiceFromAsc) s.pendingChoice = choices(s);

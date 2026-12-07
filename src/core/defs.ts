@@ -15,7 +15,9 @@ export type BType =
   | 'burner'
   | 'accel'
   | 'digitcopy'
-  | 'diag';
+  | 'diag'
+  | 'lab'
+  | 'kiosk';
 
 export type PipeKind = 'm' | 'r';
 export type PortKind = PipeKind | 'b';
@@ -219,6 +221,28 @@ export const DEFS: Record<BType, BDef> = {
     desc: 'ドックに接した瓶の増え方をカウントの数だけ段上げして1回適用する。対角化そのものの対角化。',
     ports: [inW(), outE(1), port(0, 1, 2, 'in', 'r'), dock()],
     color: 0xff66ff,
+  },
+  lab: {
+    name: '研究所',
+    en: 'Laboratory',
+    size: 3,
+    build: 30,
+    upkeep: 1,
+    desc: '研究なしで建てられる。研究所がないと研究は進まない。労働者が入ったスロットの数だけ、くじの成果の査読者が増える。',
+    ports: [],
+    color: 0xa8b8ff,
+    maxCount: 1,
+  },
+  kiosk: {
+    name: 'くじ売り場',
+    en: 'Lottery Kiosk',
+    size: 1,
+    build: 15,
+    upkeep: 0.5,
+    desc: '研究助成くじを Pop に売る無人の売り場。建っていないと、くじは売れない。広告の強さの上限は「射幸心の研究」の段で決まる。',
+    ports: [],
+    color: 0xffd45a,
+    maxCount: 1,
   },
 };
 

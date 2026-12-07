@@ -265,6 +265,55 @@ export function createBuildingVisual(
       visual.spinAxis = 'y';
       break;
     }
+    case 'lab': {
+      g.add(plate(size, mirror, 0.3, mat(0x242a40, 0, 0)));
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.5, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2),
+        mat(0x2a3050, c, 0.35),
+      );
+      dome.position.y = 0.3;
+      dome.castShadow = true;
+      const slit = box(0.1, 0.36, 0.52, mat(0x05060a, c, 1.6), 0.6);
+      const antenna = cyl(0.03, 0.03, 0.5, mat(0x5a6080, 0, 0), 8, 1.0);
+      const tip = new THREE.Mesh(
+        new THREE.SphereGeometry(0.07, 12, 8),
+        mat(0x101020, c, 2).clone(),
+      );
+      tip.position.y = 1.28;
+      const head = new THREE.Group();
+      head.add(dome, slit, antenna, tip);
+      g.add(head);
+      visual.spin = head;
+      visual.spinAxis = 'y';
+      visual.flicker = tip.material as THREE.MeshStandardMaterial;
+      visual.pulse = { base: 2, amp: 0.8, speed: 0.7 };
+      break;
+    }
+    case 'kiosk': {
+      g.add(box(0.5, 0.4, 0.4, mat(0x4a3a20, 0, 0)));
+      const awning = new THREE.Mesh(
+        new THREE.ConeGeometry(0.42, 0.22, 4),
+        mat(0x5a1020, 0xff3d6e, 0.6),
+      );
+      awning.position.y = 0.52;
+      awning.rotation.y = Math.PI / 4;
+      awning.castShadow = true;
+      const sign = box(0.36, 0.12, 0.04, mat(0x302000, c, 1.8).clone(), 0.72);
+      const drum = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.12, 0.14, 8),
+        mat(0x302810, c, 0.9),
+      );
+      const holder = new THREE.Group();
+      holder.rotation.z = Math.PI / 2;
+      holder.position.y = 0.86;
+      holder.add(drum);
+      g.add(awning, sign, holder);
+      visual.spin = drum;
+      visual.spinAxis = 'y';
+      visual.flicker = sign.material as THREE.MeshStandardMaterial;
+      visual.pulse = { base: 1.8, amp: 0.6, speed: 3.1 };
+      break;
+    }
     case 'digitcopy': {
       g.add(plate(size, mirror, 0.4, mat(0x203028, 0, 0)));
       const m = mat(0x102018, c, 1.4);

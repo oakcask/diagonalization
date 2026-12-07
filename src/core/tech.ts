@@ -14,7 +14,10 @@ export type Stat =
   | 'readCap'
   | 'readClass'
   | 'readDigits'
-  | 'costGen';
+  | 'costGen'
+  | 'researchPrice'
+  | 'buildPrice'
+  | 'hypeCap';
 
 export const STAT_BASE: Record<Stat, number> = {
   xfactor: 10,
@@ -30,12 +33,17 @@ export const STAT_BASE: Record<Stat, number> = {
   readClass: Infinity,
   readDigits: Infinity,
   costGen: 1,
+  researchPrice: 1,
+  buildPrice: 1,
+  hypeCap: 0,
 };
 
 export type Cond =
   | { kind: 'milestone'; id: string }
   | { kind: 'asc'; n: number }
   | { kind: 'node'; id: string; level?: number };
+
+export type Rarity = 1 | 2 | 3;
 
 export type Effect =
   | { kind: 'unlock'; type: BType }
@@ -44,8 +52,9 @@ export type Effect =
 export interface TechNode {
   id: string;
   name: string;
-  via: 'research' | 'auto' | 'choice';
+  via: 'research' | 'auto' | 'choice' | 'lottery';
   requires: Cond[];
+  rarity?: Rarity;
   cost?: {
     base: number;
     growth: 'linear' | 'exp';
@@ -173,6 +182,7 @@ export function validateTree(tree: TechTree): string[] {
     if (n.cost?.growth === 'exp' && !(n.cost.rho && n.cost.rho > 1))
       errors.push(`${n.id} needs rho > 1`);
     if (n.via === 'auto' && n.max !== 1) errors.push(`${n.id}: auto node needs max 1`);
+    if (n.via === 'lottery' && !n.rarity) errors.push(`${n.id} has no rarity`);
   }
   for (const n of tree.nodes)
     for (const c of n.requires) {
@@ -357,7 +367,13 @@ export function researchTerms(s: TechState, n: TechNode, ahead = 0): Term[] {
     rise(`取得済み × ${lv}`, lv),
     rise(`先にキューにある × ${ahead}`, ahead),
     { label: `第${s.gen}世代`, op: 'mul', value: genScale ** (s.gen - genFrom) },
+    ...priceTerms(s, 'researchPrice'),
   ];
+}
+
+export function priceTerms(s: TechState, statName: 'researchPrice' | 'buildPrice'): Term[] {
+  const [base, ...mods] = statTerms(s, statName);
+  return [...(base.value !== 1 ? [{ ...base, label: '物価', op: 'mul' as const }] : []), ...mods];
 }
 
 export function applyUnlocks(s: TechState, n: TechNode) {

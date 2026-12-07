@@ -25,6 +25,7 @@ export const IDLE_LIMIT_SECONDS = 36000;
 export interface Buy {
   list: string[];
   share: number;
+  hype?: number;
 }
 export type Policy = (s: GameState) => Buy;
 

@@ -2,6 +2,8 @@ import { fmt } from '../src/core/big';
 import { pose } from '../src/core/defs';
 import { type Hex, hexDist, hexKey, neighbors, parseHex } from '../src/core/hex';
 import { describeLaw, OMEGA } from '../src/core/law';
+import { lotteryOf, prizes } from '../src/core/lottery';
+import { employed, popOf } from '../src/core/pop';
 import {
   ascend,
   type Building,
@@ -11,6 +13,7 @@ import {
   type Derived,
   type GameState,
   makeBottle,
+  needsLab,
   newGame,
   place,
   remove,
@@ -43,6 +46,31 @@ type Tagged = Building & { pw?: true };
 const isPower = (b: Building) => (b as Tagged).pw === true;
 
 let powerSlots: (s: GameState) => Hex[] = () => POWER_SLOTS;
+
+const ASIDE_SLOTS: Hex[] = [
+  { q: 14, r: 5 },
+  { q: 14, r: 8 },
+  { q: 14, r: 11 },
+];
+let asideSlots: (s: GameState) => Hex[] = () => ASIDE_SLOTS;
+
+function placeAside(s: GameState, type: 'lab' | 'kiosk'): Building | null {
+  for (const at of asideSlots(s)) {
+    const b = place(s, type, at, pose());
+    if (b) return b;
+  }
+  return null;
+}
+
+function foundLab(s: GameState) {
+  if (needsLab(s) && !s.buildings.some((b) => b.type === 'lab') && !placeAside(s, 'lab'))
+    throw new Error('lab');
+}
+
+export function lotteryResearch(hype: number): string[] {
+  if (hype <= 0) return [];
+  return ['unlock-kiosk', ...Array<string>(Math.ceil(hype * 10 - 1e-9)).fill('hype')];
+}
 
 export function terrainSlots(s: GameState, l: Layout | null): Hex[] {
   const keep = new Set<string>();
@@ -202,12 +230,21 @@ export interface GenRun {
   ok: boolean;
   why: string;
   ready: number;
+  built: number;
   plan: Plan;
   power: PowerLog;
   bought: Record<string, number>;
   supply: Derived['breakdown'] | null;
   bottles: number[];
   sub?: string;
+  lottery: LotteryLog;
+}
+
+export interface LotteryLog {
+  pulls: number;
+  won: Record<string, number>;
+  peakWorkers: number;
+  peakLabWorkers: number;
 }
 
 export function runGen(
@@ -216,20 +253,24 @@ export function runGen(
   limit = IDLE_LIMIT_SECONDS,
   terrain = false,
 ): GenRun {
-  const list = [...plan.buy.list];
+  const list = [...lotteryResearch(plan.buy.hype ?? 0), ...plan.buy.list];
   s.researchShare = plan.buy.share;
+  lotteryOf(s).hype = plan.buy.hype ?? 0;
   const before: Record<string, number> = { ...s.tech };
   const r: GenRun = {
     gen: s.gen,
     ok: false,
     why: '',
     ready: NaN,
+    built: NaN,
     plan,
     power: { placed: 0, swapped: 0, cleared: 0 },
     bought: {},
     supply: null,
     bottles: [],
+    lottery: { pulls: 0, won: {}, peakWorkers: 0, peakLabWorkers: 0 },
   };
+  const pullsBefore = lotteryOf(s).pulls;
   const t0 = s.time;
   let phase: 'pre' | 'build' | 'run' = plan.initialRebottleCount > 0 ? 'pre' : 'build';
   for (const n of treeOf(s).nodes) if (n.upkeep) setTechStop(s, n.id, true);
@@ -240,10 +281,14 @@ export function runGen(
   hooks.deadline = limit;
   hooks.upkeep = undefined;
   hooks.tick = (st, d) => {
+    r.lottery.peakWorkers = Math.max(r.lottery.peakWorkers, employed(popOf(st)));
+    r.lottery.peakLabWorkers = Math.max(r.lottery.peakLabWorkers, d.venue.labWorkers);
     while (list.length && canResearch(st, list[0])) {
       if (list[0] === 'overdrive' && d.surplus < 8) break;
       startResearch(st, list.shift() as string);
     }
+    if (st.unlocked.includes('kiosk') && !st.buildings.some((b) => b.type === 'kiosk'))
+      placeAside(st, 'kiosk');
     if (phase === 'run' && !st.buildings.some((b) => !b.built))
       for (const id of [...(st.techStop ?? [])]) setTechStop(st, id, false);
     if (phase === 'pre') powerTick(st, Infinity, true, r.power, plan.initialRebottleCount);
@@ -270,11 +315,14 @@ export function runGen(
     if (phase === 'pre') {
       if (terrain) {
         powerSlots = (st) => terrainSlots(st, null);
+        asideSlots = powerSlots;
       } else {
         strip(s, plan.chain);
         widen(s);
         powerSlots = () => POWER_SLOTS;
+        asideSlots = () => ASIDE_SLOTS;
       }
+      foundLab(s);
       if (!s.bottles.some((b) => b.power - b.upkeep > 0.5)) throw new Error('nosub');
       const built = () => s.buildings.filter((b) => isPower(b) && b.built).length;
       runUntil(
@@ -293,11 +341,14 @@ export function runGen(
       const l = terrainLayout(s, plan.chain);
       inner = layoutPlacer(l);
       powerSlots = (st) => terrainSlots(st, l);
+      asideSlots = powerSlots;
     } else {
       inner = strip(s, plan.chain);
       widen(s);
       powerSlots = () => POWER_SLOTS;
+      asideSlots = () => ASIDE_SLOTS;
     }
+    foundLab(s);
     const placer = {
       ...inner,
       block(st: GameState, bl: Block) {
@@ -310,6 +361,7 @@ export function runGen(
       },
     };
     build(s, plan.chain, undefined, placer);
+    r.built = s.time - t0;
     phase = 'run';
     const w = runUntil(s, () => s.targetReached || s.status !== 'play', IDLE_LIMIT_SECONDS);
     if (s.status === 'collapsed') throw new Error('collapsed');
@@ -325,6 +377,11 @@ export function runGen(
     hooks.strict = undefined;
     hooks.fastAfter = undefined;
     hooks.deadline = undefined;
+  }
+  r.lottery.pulls = lotteryOf(s).pulls - pullsBefore;
+  for (const n of prizes(s)) {
+    const k = techLevel(s, n.id) - (before[n.id] ?? 0);
+    if (k > 0) r.lottery.won[n.id] = k;
   }
   r.bottles = s.buildings.filter((b) => isPower(b) && b.built).map((b) => b.bottleId ?? 0);
   for (const id in s.tech ?? {}) {

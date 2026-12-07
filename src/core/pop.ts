@@ -12,6 +12,8 @@ export interface PopState {
   fed: number;
   hungry: number[];
   tax?: number;
+  paid?: number;
+  distracted?: number;
 }
 
 export const POP = {
@@ -23,7 +25,7 @@ export const POP = {
   starvationSeconds: 30,
   feedPerSecond: 1,
   slotsPerCell: 1,
-  deviantPenalty: 0.5,
+  deviantPenalty: 1,
 };
 
 export const POP_BUFF: Partial<Record<BType, number>> = {
@@ -35,7 +37,11 @@ export const POP_BUFF: Partial<Record<BType, number>> = {
   bottle: 0.45,
 };
 
-const BUILDINGS_WITHOUT_WORKER_SLOTS: BType[] = ['well', 'gate'];
+const BUILDINGS_WITHOUT_WORKER_SLOTS: BType[] = ['well', 'gate', 'kiosk'];
+
+export function hasWorkerSlots(type: BType): boolean {
+  return !BUILDINGS_WITHOUT_WORKER_SLOTS.includes(type);
+}
 
 export function newPop(): PopState {
   return { count: 0, pool: 0, credits: 0, jobs: {}, fed: 0, hungry: [], tax: 0 };
@@ -53,7 +59,7 @@ interface Site {
   order: number;
 }
 
-interface PopHost extends TechState {
+export interface PopHost extends TechState {
   pop?: PopState;
   buildings: Site[];
 }
@@ -87,7 +93,7 @@ export function popOf(s: PopHost): PopState {
   return s.pop;
 }
 
-function hasActiveBuff(b: Site, buffExcludedBuildingIds: Set<number> | undefined): boolean {
+function staffedFirst(b: Site, buffExcludedBuildingIds: Set<number> | undefined): boolean {
   return !!POP_BUFF[b.type] && !buffExcludedBuildingIds?.has(b.id);
 }
 
@@ -119,24 +125,24 @@ function prioritizedWorkerCells(
         a.size === b.size &&
         a.built === b.built &&
         a.order === b.order &&
-        buff === hasActiveBuff(b, buffExcludedBuildingIds)
+        buff === staffedFirst(b, buffExcludedBuildingIds)
       );
     })
   )
     return cached.cells;
   const cells = s.buildings
-    .filter((b) => b.built && !BUILDINGS_WITHOUT_WORKER_SLOTS.includes(b.type))
+    .filter((b) => b.built && hasWorkerSlots(b.type))
     .sort(
       (a, b) =>
-        Number(hasActiveBuff(b, buffExcludedBuildingIds)) -
-          Number(hasActiveBuff(a, buffExcludedBuildingIds)) || a.order - b.order,
+        Number(staffedFirst(b, buffExcludedBuildingIds)) -
+          Number(staffedFirst(a, buffExcludedBuildingIds)) || a.order - b.order,
     )
     .flatMap((b) => cellsOf(b).map((h) => ({ key: hexKey(h), b })));
   slotCache.set(s, {
     sites: s.buildings.map((b) => ({
       ref: b,
       snapshot: { ...b },
-      buff: hasActiveBuff(b, buffExcludedBuildingIds),
+      buff: staffedFirst(b, buffExcludedBuildingIds),
     })),
     cells,
   });
@@ -153,8 +159,16 @@ export function employed(p: PopState): number {
   return n;
 }
 
-export function deviants(p: PopState): number {
+export function hungryDeviants(p: PopState): number {
   return Math.max(0, employed(p) - Math.min(p.fed, p.count));
+}
+
+export function distractedWorkers(p: PopState): number {
+  return Math.min(p.distracted ?? 0, employed(p) - hungryDeviants(p));
+}
+
+export function deviants(p: PopState): number {
+  return hungryDeviants(p) + distractedWorkers(p);
 }
 
 export function assignJobs(s: PopHost, buffExcludedBuildingIds?: Set<number>) {
@@ -276,6 +290,7 @@ export function popStep(
   p.credits -= buyers * consumptionPerPop;
   budget += buyers * consumptionPerPop * POP.taxRate;
   p.tax = (buyers * consumptionPerPop * POP.taxRate) / dt;
+  p.paid = buyers;
   p.fed = fed;
   const unfed = p.count - fed;
   while (p.hungry.length > unfed) p.hungry.pop();
@@ -286,7 +301,7 @@ export function popStep(
     p.count--;
     result.starved++;
   }
-  p.credits += (employed(p) - deviants(p)) * popWagePerSecond(s) * dt;
+  p.credits += (employed(p) - hungryDeviants(p)) * popWagePerSecond(s) * dt;
   if (unfed === 0 && linked) {
     const birthPoolDeposit = Math.min(budget, birthPoolDepositPerSecond(s) * dt);
     budget -= birthPoolDeposit;

@@ -3,6 +3,7 @@ import './style.css';
 import { BuildPanel } from './buildui';
 import { DEFS, pose } from './core/defs';
 import { type Hex, hexKey, hexLine, turn } from './core/hex';
+import { lotteryOf } from './core/lottery';
 import {
   ascend,
   type BottleSnap,
@@ -25,6 +26,7 @@ import {
   makeBottle,
   moveBuilding,
   newGame,
+  nothingResearched,
   occupancy,
   peekSnap,
   peekState,
@@ -127,6 +129,9 @@ const techPanel = new TechPanel({
   setStop: (id, stop) => setTechStop(s, id, stop),
   setShare: (v) => {
     s.researchShare = v;
+  },
+  setHype: (v) => {
+    lotteryOf(s).hype = v;
   },
 });
 
@@ -296,7 +301,7 @@ function start(state: GameState) {
   simulationSuspended = false;
   ui.closeModal();
   setPaused(false);
-  if (!s.unlocked.length) techPanel.open = true;
+  if (nothingResearched(s)) techPanel.open = true;
   if (s.pendingChoice) showChoice();
 }
 
@@ -364,7 +369,7 @@ function openBottleDialog(sub: boolean) {
         if (s.pendingChoice) showChoice();
       });
       ascend(s, sub, events);
-      if (!s.unlocked.length) techPanel.open = true;
+      if (nothingResearched(s)) techPanel.open = true;
       d = derive(s);
       handleEvents(events);
       saveIfStorageAvailable();

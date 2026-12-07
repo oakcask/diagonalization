@@ -155,11 +155,14 @@ export function termify(content: ReactNode, except?: string): ReactNode {
       return isValidElement(child) ? cloneElement(child, { key: child.key ?? i }) : child;
     });
   if (
-    isValidElement<{ children?: ReactNode; 'data-term'?: string; 'data-glossary'?: string }>(
-      content,
-    )
+    isValidElement<{
+      children?: ReactNode;
+      'data-term'?: string;
+      'data-glossary'?: string;
+      'data-verbatim'?: string;
+    }>(content)
   ) {
-    if (content.props['data-term']) return content;
+    if (content.props['data-term'] || content.props['data-verbatim'] !== undefined) return content;
     return cloneElement(
       content,
       undefined,

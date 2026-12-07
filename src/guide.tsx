@@ -1,6 +1,13 @@
 import { Fragment, type ReactNode } from 'react';
 import { DEFS, GENS, MAX_GEN } from './core/defs';
-import { canAscend, currentTarget, type Derived, type GameState } from './core/sim';
+import {
+  canAscend,
+  currentTarget,
+  type Derived,
+  type GameState,
+  needsLab,
+  nothingResearched,
+} from './core/sim';
 import { textOf } from './html';
 
 const KEY = 'diagonalization-guide';
@@ -63,7 +70,22 @@ export function guideStep(s: GameState, d: Derived): GuideStep | null {
         </>
       ),
     };
-  if (s.gen === 1 && !s.unlocked.length)
+  if (
+    needsLab(s) &&
+    !s.buildings.some((b) => b.type === 'lab') &&
+    (s.gen === 1 || (s.research ?? []).length)
+  )
+    return {
+      title: `${DEFS.lab.name}を建てる`,
+      body: (
+        <>
+          {DEFS.lab.name}がないと研究は進まない。研究なしで建てられるので、左のパレット（
+          {kbd('1')}
+          ）から選んで岩の上に置こう。配線はいらない。労働者が入ると、くじの成果の査読者も増える。
+        </>
+      ),
+    };
+  if (s.gen === 1 && nothingResearched(s))
     return (s.research ?? []).length
       ? {
           title: '研究を待つ',
