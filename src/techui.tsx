@@ -215,7 +215,7 @@ export class TechPanel {
         </button>
         <div className={`tech-body${this.open ? '' : ' hidden'}`}>
           <label className="tech-share">
-            余剰のうち研究に回す {withIcon('a', '反物質')} <b>{share}%</b>
+            予算 {withIcon('a', '反物質')} <b>{share}%</b>
             <input
               type="range"
               min="0"
@@ -227,7 +227,7 @@ export class TechPanel {
               onKeyUp={(e) => e.currentTarget.blur()}
             />
           </label>
-          <div className="tech-note">建設待ちがなければ、余剰はすべて研究に回ります</div>
+          <div className="tech-note">建設待ちがなければ、余剰はすべて研究に割り当てられる</div>
           <div className="tech-list">{this.cards}</div>
         </div>
         <div className={`tech-queue${this.open ? '' : ' hidden'}`}>
