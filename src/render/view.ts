@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { cmp } from '../core/big';
 import {
   type BType,
@@ -30,6 +29,7 @@ import {
 import { hasCell, type Terrain } from '../core/terrain';
 import { requireValue } from '../required';
 import { BANG_CHARGE_SECONDS, BigBang } from './bang';
+import { ScaledBloomPass } from './bloom';
 import { type FlowEffects, flowDensity, flowMaterial, flowStyleOf, ribbonGeometry } from './flowfx';
 import {
   boundsOf,
@@ -54,6 +54,7 @@ import {
   portMarker,
 } from './meshes';
 import { chasePhase, layerStart, stageAt, worldPhase } from './phase';
+import { applyQualityToScene, QUALITY_LEVELS, type RenderQuality } from './quality';
 import { cloudTexture, diskTexture, glowTexture, labelTexture } from './textures';
 import { Vortex } from './vortex';
 import { WorldView } from './world';
@@ -168,7 +169,10 @@ export class GameView {
   scene = new THREE.Scene();
   camera: THREE.PerspectiveCamera;
   composer: EffectComposer;
-  bloom: UnrealBloomPass;
+  bloom: ScaledBloomPass;
+  readonly bloomAllowed = !(import.meta.env.DEV && import.meta.env.VITE_E2E === '1');
+  quality: RenderQuality = QUALITY_LEVELS[0];
+  private qualityRefreshMs = 0;
   rockRoot = new THREE.Group();
   buildingsG = new THREE.Group();
   pipesG = new THREE.Group();
@@ -194,6 +198,32 @@ export class GameView {
   flowMesh: THREE.InstancedMesh;
   flowPhase = 0;
   flowEffects: FlowEffects = 'rich';
+
+  setQuality(level: number) {
+    const quality = QUALITY_LEVELS[level];
+    if (!quality || quality === this.quality) return;
+    this.quality = quality;
+    this.setFlowEffects(quality.flowEffects);
+    const pixelRatio = this.pixelRatio();
+    this.renderer.setPixelRatio(pixelRatio);
+    this.composer.setPixelRatio(pixelRatio);
+    this.bloom.setScale(quality.bloomScale);
+    this.bloom.enabled = this.bloomAllowed && quality.bloomScale > 0;
+    this.resize();
+    applyQualityToScene(this.scene, quality);
+  }
+
+  private pixelRatio() {
+    return Math.min(this.quality.pixelRatioCap, window.devicePixelRatio);
+  }
+
+  private refreshQuality(dt: number) {
+    if (this.quality === QUALITY_LEVELS[0]) return;
+    this.qualityRefreshMs += dt * 1000;
+    if (this.qualityRefreshMs < 1000) return;
+    this.qualityRefreshMs = 0;
+    applyQualityToScene(this.scene, this.quality);
+  }
 
   setFlowEffects(effects: FlowEffects) {
     if (effects === this.flowEffects) return;
@@ -267,7 +297,7 @@ export class GameView {
 
   constructor(private container: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    this.renderer.setPixelRatio(this.pixelRatio());
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     container.appendChild(this.renderer.domElement);
@@ -403,8 +433,8 @@ export class GameView {
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.75, 0.5, 0.82);
-    this.bloom.enabled = !(import.meta.env.DEV && import.meta.env.VITE_E2E === '1');
+    this.bloom = new ScaledBloomPass(new THREE.Vector2(256, 256), 0.75, 0.5, 0.82);
+    this.bloom.enabled = this.bloomAllowed;
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.resize();
@@ -451,6 +481,9 @@ export class GameView {
       new THREE.Mesh(geo, blueprintMat),
       new THREE.Mesh(geo, mat(0x201810, AMBER, 0.7, { transparent: true, opacity: 0.85 })),
     );
+    const ribbon = ribbonGeometry([new THREE.Vector3(), new THREE.Vector3(1, 0, 0)], [0, 1]);
+    for (const style of ['stream', 'plasma'] as const)
+      g.add(new THREE.Mesh(ribbon, flowMaterial(style, new THREE.Color(AMBER))));
     return g;
   }
 
@@ -1429,6 +1462,7 @@ export class GameView {
 
   frame(dt: number, paused: boolean) {
     this.time += dt;
+    this.refreshQuality(dt);
     const simDt = paused ? 0 : dt;
     for (const a of [...this.animations]) {
       a.t += dt;
