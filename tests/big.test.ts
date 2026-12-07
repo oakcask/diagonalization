@@ -14,6 +14,7 @@ import {
   norm,
   num,
   pow10,
+  sub,
   toNumber,
 } from '../src/core/big';
 import {
@@ -21,10 +22,14 @@ import {
   applyLaw,
   applyLifted,
   describeLaw,
+  ebbBurn,
+  ebbGrow,
+  ebbMatter,
   measureLaw,
   OMEGA,
   phi,
   phiInv,
+  startEbb,
 } from '../src/core/law';
 
 describe('Big', () => {
@@ -75,6 +80,65 @@ describe('Big', () => {
     const A = arrowBig(num(500), num(10));
     expect(A.n).toBe(1);
     expect(cmp(A, hyper(99, num(5)))).toBe(1);
+  });
+
+  it('subtracts nonnegative amounts across the exponent boundary', () => {
+    expect(sub(num(6000), num(500))).toEqual(num(5500));
+    expect(toNumber(sub(num(1e12), num(500)))).toBeCloseTo(1e12 - 500, 2);
+    expect(toNumber(sub(num(1e12), num(1e12 - 1)))).toBeCloseTo(1, 2);
+    expect(sub(num(10), num(20))).toEqual(num(0));
+    expect(sub(num(1e12), num(1e12))).toEqual(num(0));
+    expect(sub(hyper(3, num(10)), num(6000))).toEqual(hyper(3, num(10)));
+  });
+});
+
+describe('ebb growth', () => {
+  it('keeps a loss of 500 when the output grows from 6000 to a trillion', () => {
+    const from = num(6000);
+    const ebb = ebbBurn(startEbb(from), 500 / 6000);
+    const grown = ebbGrow(ebb, from, num(1e12));
+    expect(toNumber(ebbMatter(grown))).toBeCloseTo(1e12 - 500, 2);
+  });
+
+  it('preserves the lost amount while growing within an exponent coordinate', () => {
+    const from = num(1e12);
+    const ebb = ebbBurn(startEbb(from), 1 / 12);
+    expect(toNumber(ebbMatter(ebb))).toBeCloseTo(1e11, 2);
+    const grown = ebbGrow(ebb, from, num(1e13));
+    expect(toNumber(ebbMatter(grown))).toBeCloseTo(9.1e12, 1);
+  });
+
+  it('does not amplify a loss when growth is split across coordinate boundaries', () => {
+    const from = num(6000);
+    const ebb = ebbBurn(startEbb(from), 500 / 6000);
+    const halfway = num(1e10);
+    const to = num(1e12);
+    const split = ebbGrow(ebbGrow(ebb, from, halfway), halfway, to);
+    const whole = ebbGrow(ebb, from, to);
+    expect(toNumber(ebbMatter(split))).toBeCloseTo(toNumber(ebbMatter(whole)), 2);
+  });
+
+  it('adds growth below the peak without restoring the burned matter', () => {
+    const ebb = ebbBurn(startEbb(num(6000)), 500 / 6000);
+    expect(ebbMatter(ebbGrow(ebb, num(100), num(150)))).toEqual(num(5550));
+    expect(ebbGrow(ebb, num(150), num(100))).toBe(ebb);
+    expect(ebbGrow(ebb, num(6000), num(6000))).toBe(ebb);
+  });
+
+  it('changes coordinates when accumulated growth overtakes the peak', () => {
+    const ebb = ebbBurn(startEbb(num(1e9)), 0.1);
+    const grown = ebbGrow(ebb, num(0), num(9.5e9));
+    expect(toNumber(ebbMatter(grown))).toBeCloseTo(1.04e10, 3);
+  });
+
+  it('lets higher arrow classes dominate earlier losses', () => {
+    const from = hyper(50, num(10));
+    const ebb = ebbBurn(startEbb(from), 0.1);
+    const to: Big = { n: 1, k: 3, h: 5 };
+    const grown = ebbMatter(ebbGrow(ebb, from, to));
+    expect(grown.n).toBe(to.n);
+    expect(grown.k).toBe(to.k);
+    expect(grown.h).toBeCloseTo(to.h, 8);
   });
 });
 

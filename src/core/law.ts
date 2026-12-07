@@ -15,6 +15,7 @@ import {
   nestInv,
   num,
   pow10,
+  sub,
   ZERO,
 } from './big';
 
@@ -81,12 +82,10 @@ export function ebbMatter(e: Ebb): Big {
 
 export function ebbGrow(e: Ebb, from: Big, to: Big): Ebb {
   if (cmp(to, from) <= 0) return e;
-  const peak = max(e.peak, to);
+  const matter = add(ebbMatter(e), sub(to, from));
+  const peak = max(max(e.peak, to), matter);
   const j = lowestCoord(peak);
-  const y = j === lowestCoord(e.peak) ? e.y : nonnegativeCoordinate(j, ebbMatter(e));
-  const yt = nonnegativeCoordinate(j, to);
-  const near = j === 0 || yt >= y ? 1 : yt / y;
-  return { ...e, peak, y: y + (yt - nonnegativeCoordinate(j, from)) * near };
+  return { ...e, peak, y: nonnegativeCoordinate(j, matter) };
 }
 
 export function ebbBurn(e: Ebb, frac: number): Ebb {
