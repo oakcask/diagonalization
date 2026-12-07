@@ -30,6 +30,7 @@ import {
 import { hasCell, type Terrain } from '../core/terrain';
 import { requireValue } from '../required';
 import { BANG_CHARGE_SECONDS, BigBang } from './bang';
+import { type FlowEffects, flowDensity, flowMaterial, flowStyleOf, ribbonGeometry } from './flowfx';
 import {
   boundsOf,
   centroid,
@@ -107,6 +108,7 @@ interface FlowPath {
   kind: 'm' | 'r';
   node: number;
   port: number;
+  ribbon?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
 }
 
 interface Figure {
@@ -191,6 +193,13 @@ export class GameView {
   flows: FlowPath[] = [];
   flowMesh: THREE.InstancedMesh;
   flowPhase = 0;
+  flowEffects: FlowEffects = 'rich';
+
+  setFlowEffects(effects: FlowEffects) {
+    if (effects === this.flowEffects) return;
+    this.flowEffects = effects;
+    this.pipeSig = '';
+  }
   jetTime = 0;
   holeY = CELESTIAL_HEIGHT;
   hole = new THREE.Group();
@@ -874,7 +883,8 @@ export class GameView {
     for (const p of Object.values(s.pipes)) {
       const bad = d.badNets.has(hexKey(p));
       const color = bad ? 0xff2030 : p.kind === 'm' ? AMBER : CYAN;
-      const m = mat(0x201810, color, bad ? 1.5 : 0.7, { transparent: true, opacity: 0.85 });
+      const glowing = bad ? 1.5 : flowStyleOf(this.flowEffects, p.kind) === 'beads' ? 0.7 : 0.18;
+      const m = mat(0x201810, color, glowing, { transparent: true, opacity: 0.85 });
       const c = cellCenter(p).setY(0.12);
       const ends = d.pipeEnds.get(hexKey(p)) ?? [];
       const cut = ends.some((dd) => shut.get(`${hexKey(p)}:${dd}:${p.kind}`));
@@ -912,7 +922,20 @@ export class GameView {
       for (let i = 1; i < points.length; i++)
         cumulativeDistances.push(cumulativeDistances[i - 1] + points[i].distanceTo(points[i - 1]));
       const kind = portsOf(a.type, a.size)[e.fromPort].kind as PipeKind;
+      const style = flowStyleOf(this.flowEffects, kind);
+      const ribbon =
+        style === 'beads'
+          ? undefined
+          : new THREE.Mesh(
+              ribbonGeometry(points, cumulativeDistances),
+              flowMaterial(style, new THREE.Color(kind === 'm' ? AMBER : CYAN)),
+            );
+      if (ribbon) {
+        ribbon.renderOrder = 5;
+        this.pipesG.add(ribbon);
+      }
       this.flows.push({
+        ribbon,
         points,
         cumulativeDistances,
         length: cumulativeDistances[cumulativeDistances.length - 1],
@@ -1445,6 +1468,20 @@ export class GameView {
     const col = new THREE.Color();
     this.flows.forEach((f, fi) => {
       const mi = this.flowValues[fi] ?? -2;
+      if (f.ribbon) {
+        f.ribbon.visible = mi >= -1.5 && f.length > 0;
+        const u = f.ribbon.material.uniforms;
+        u.uTime.value = this.flowPhase / 0.6;
+        u.uPower.value = Math.min(1, Math.max(0, mi) / 20);
+        u.uDensity.value = flowDensity(mi);
+        if (f.kind === 'm')
+          u.uColor.value.setHSL(
+            0.09 - Math.min(0.2, Math.max(0, mi) * 0.012),
+            1,
+            0.55 + Math.min(0.2, Math.max(0, mi) * 0.01),
+          );
+        return;
+      }
       if (mi < -1.5 || f.length <= 0) return;
       const count = Math.max(2, Math.ceil(f.length * 2.2));
       const size = 0.06 + Math.min(0.08, Math.max(0, mi) * 0.004);
