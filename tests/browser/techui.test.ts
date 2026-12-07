@@ -161,7 +161,7 @@ test('研究助成くじ：売り場、広告の強さとその上限、排出�
   lotteryOf(s).hype = 0.8;
   await at(open);
   await expect.element(element('[data-lottery="hype"]')).toHaveTextContent('50%');
-  await expect.element(element('.lottery')).toMatchTextContent(/食費まで削らせている/);
+  await expect.element(element('.lottery')).toMatchTextContent(/Pop は食費に手を付けている/);
   expect(query('[data-lottery="odds"]').dataset.tip).toMatch(/1 \/ グラハム数/);
   expect(query('[data-lottery="price"]').textContent).toMatch(/^次の抽選まであと \d+ クレジット$/);
   expect(query('[data-lottery="price"]').dataset.tip).toMatch(/1 回の値段.*−100%/);

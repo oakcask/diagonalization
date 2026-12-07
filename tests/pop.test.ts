@@ -339,7 +339,7 @@ describe('ツールチップ', () => {
     expect(textOf(requireValue(stats.find((x) => x.label === '労働者')).value)).toBe('3 / 3 人');
   });
 
-  it('反物質の供給に税収が入る', () => {
+  it('税収は供給に入れず、Pop の正味の消費から引く', () => {
     const s = game(false);
     put(s, 'bigx', at(3, 2));
     popOf(s).count = 2;
@@ -348,7 +348,9 @@ describe('ツールチップ', () => {
     const d = derive(s);
     expect(d.popTax).toBeCloseTo(2 * POP.consumptionPerSecond * POP.taxRate);
     const tip = text(powerTip(s, d));
-    expect(tip).toContain('税収（Pop の購入）');
-    expect(tip).toContain(`供給 ${(d.supply + d.popTax).toFixed(1)} /秒`);
+    expect(tip).not.toContain('税収（Pop の購入）');
+    expect(tip).toContain(`供給 ${d.supply.toFixed(1)} /秒`);
+    expect(tip).toContain(`Pop の消費 ${(d.popDemand - d.popTax).toFixed(1)} /秒`);
+    expect(tip).toContain(`税収 −${d.popTax.toFixed(1)} /秒`);
   });
 });

@@ -959,11 +959,6 @@ export function powerTip(s: GameState, d: Derived): ReactNode {
       ),
     );
   if (bottles) supply.push(row(`封印宇宙 × ${bottles}`, `+${powerBreakdown.bottles.toFixed(1)}`));
-  if (d.popTax > 0)
-    supply.push(
-      row('税収（Pop の購入）', `+${d.popTax.toFixed(1)}`),
-      note('維持費には使えず、建設と研究に回る'),
-    );
   const demand: ReactNode[] = [];
   let stopped = 0;
   const byType = new Map<BType, { n: number; u: number }>();
@@ -988,7 +983,7 @@ export function powerTip(s: GameState, d: Derived): ReactNode {
       <div className="tn">
         {ICON.a}
         {' 供給 '}
-        {(d.supply + d.popTax).toFixed(1)}
+        {d.supply.toFixed(1)}
         {' /秒'}
       </div>
       {supply}
@@ -1014,20 +1009,17 @@ export function popLines(s: GameState, d: Derived): ReactNode[] {
   const hungry = p.count - Math.min(p.fed, p.count);
   const rows: ReactNode[] = [
     <div key="heading" className="tn">
-      {'Pop '}
-      {p.count}
-      {' 人 ・ 消費 '}
-      {d.popDemand.toFixed(1)}
+      {ICON.a}
+      {' Pop の消費 '}
+      {(d.popDemand - d.popTax).toFixed(1)}
       {' /秒'}
     </div>,
-    ...(d.popTax > 0
-      ? [
-          line('うち税収で戻る', `−${d.popTax.toFixed(1)} /秒`, 'good'),
-          line('正味の消費', `${(d.popDemand - d.popTax).toFixed(1)} /秒`),
-        ]
-      : []),
+    line('Pop あたり消費', `${popConsumptionPerSecond(s).toFixed(2)} /秒`),
+    line('税収', `−${d.popTax.toFixed(1)} /秒`, d.popTax > 0 ? 'good' : ''),
+    ...(d.popTax > 0 ? [note('維持費には使えず、建設と研究に回る')] : []),
     line('働いている', `${employedCount - deviantCount} 人（スロット ${slotCount(s)}）`),
-    line('暇', `${p.count - employedCount} 人`),
+    line('無職', `${p.count - employedCount} 人`),
+    line('クレジット', p.credits.toFixed(1)),
   ];
   const distracted = distractedWorkers(p);
   if (deviantCount - distracted)
@@ -1047,7 +1039,6 @@ export function popLines(s: GameState, d: Derived): ReactNode[] {
       ),
     );
   rows.push(
-    line('クレジット', p.credits.toFixed(1)),
     line(
       '食糧プール',
       `${p.pool.toFixed(1)} / ${birthPoolCapacity(s).toFixed(1)}（+${d.linked && !hungry ? birthPoolDepositPerSecond(s).toFixed(1) : '0'} /秒）`,
