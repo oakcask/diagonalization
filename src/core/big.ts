@@ -102,6 +102,16 @@ export function add(a: Big, b: Big): Big {
   return a;
 }
 
+export function sub(a: Big, b: Big): Big {
+  if (cmp(a, b) <= 0) return ZERO;
+  if (isPlain(a)) return num(a.h - b.h);
+  if (a.n === 0 && a.k === 1) {
+    const exponent = isPlain(b) ? Math.log10(Math.max(0, b.h)) : b.h;
+    return norm(0, 1, a.h + Math.log10(-Math.expm1((exponent - a.h) * Math.LN10)));
+  }
+  return a;
+}
+
 export function mulNum(a: Big, c: number): Big {
   if (c <= 0) return ZERO;
   if (isPlain(a)) return norm(0, 0, a.h * c);

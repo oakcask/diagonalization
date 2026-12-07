@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cmp, hyper, num } from '../src/core/big';
+import { cmp, hyper, num, toNumber } from '../src/core/big';
 import { footprint, G2, GOOGOL, GOOGOLPLEX, GRAHAM, orientPort, pose } from '../src/core/defs';
 import { canFlip, portsOf } from '../src/core/graph';
 import { HEX_DIRS, type Hex, hexKey, mirrorHex, neighbor, parseHex, turn } from '../src/core/hex';
@@ -316,6 +316,21 @@ describe('antimatter shortage', () => {
     s.wellCount += 1000;
     step(s, 0);
     expect(s.matter.h).toBeCloseTo(m + 1000);
+  });
+
+  it('reaches milestones after new output overtakes a previously burned amount', () => {
+    const { s, short } = setup(6000);
+    short(0.5);
+    run(s, 10);
+    const lost = s.wellCount - toNumber(s.matter);
+    short(0);
+    s.wellCount = 1e12;
+    step(s, 0);
+    expect(toNumber(s.matter)).toBeCloseTo(1e12 - lost, 2);
+    expect(s.milestones).not.toContain('cho');
+    s.wellCount += 1e6;
+    step(s, 0);
+    expect(s.milestones).toContain('cho');
   });
 
   it('does not collapse while nothing has been released', () => {
