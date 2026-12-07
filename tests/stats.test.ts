@@ -1,7 +1,9 @@
+import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { num, pow10, toNumber, ZERO } from '../src/core/big';
 import { GOOGOLPLEX, GRAHAM, pose } from '../src/core/defs';
 import { OMEGA } from '../src/core/law';
+import { lotteryOf, prizes, type RarityTier, rarityTier } from '../src/core/lottery';
 import {
   costOf,
   derive,
@@ -16,7 +18,7 @@ import {
   stalledUpstream,
   step,
 } from '../src/core/sim';
-import { researchCost, stat, statFactors } from '../src/core/tech';
+import { nodeById, researchCost, stat, statFactors } from '../src/core/tech';
 import { evalTerms } from '../src/core/terms';
 import { DEFAULT_TREE } from '../src/core/trees';
 import { requireValue } from '../src/required';
@@ -24,6 +26,7 @@ import {
   buildCostLines,
   facilityStats,
   matterTip,
+  PrizeList,
   powerTip,
   rateLabel,
   researchTip,
@@ -32,6 +35,9 @@ import {
 } from '../src/stats';
 
 import { markup, text } from './react-markup';
+
+const PRICE = requireValue(DEFAULT_TREE.base?.researchPrice);
+const tierRank = (tier: RarityTier) => [3, 2, 1, 'diagonal'].indexOf(tier);
 
 function line(tree = DEFAULT_TREE) {
   const s = newGame(3, tree);
@@ -160,21 +166,53 @@ describe('設備の表示', () => {
     const t = text(requireValue(stats(s, b.id).get('読み取りの上限')).lines);
     expect(t).toContain('多層スキャン 反物質不足で停止中');
   });
+  it('くじ売り場の詳細に、対角線天井までの回数と Pop の確信が出る', () => {
+    const { s } = line();
+    s.unlocked.push('kiosk');
+    const kiosk = requireValue(place(s, 'kiosk', { q: 6, r: 2 }, pose()));
+    expect(stats(s, kiosk.id).has('対角線天井まで')).toBe(false);
+    kiosk.built = true;
+    Object.assign(lotteryOf(s), { pulls: 7, dry: 100 });
+    const shown = stats(s, kiosk.id);
+    expect(text(requireValue(shown.get('対角線天井まで')).value).trim()).toBe('あと 3 回');
+    const belief = requireValue(shown.get('Pop の確信「そろそろ出る」'));
+    expect(text(belief.value).trim()).toBe('87%');
+    expect(text(belief.lines)).toMatch(/レア度 3 が出ていない連続 100 回 各回の抽選は独立です/);
+  });
+  it('くじ売り場の当たりの一覧は、グラハムの福音から順にレア度の高い順に並ぶ', () => {
+    const { s } = line();
+    s.tech = { ...s.tech, 'lot-rumor': 2 };
+    const list = createElement(PrizeList, { s });
+    const html = markup(list);
+    const order = [...html.matchAll(/data-prize-row="([^"]+)"/g)].map((m) => m[1]);
+    expect(order[0]).toBe('gospel');
+    expect(order.slice(1).sort()).toEqual(
+      prizes(s)
+        .map((n) => n.id)
+        .sort(),
+    );
+    const tiers = order.slice(1).map((id) => rarityTier(requireValue(nodeById(s, id))));
+    expect(tiers).toEqual([...tiers].sort((a, b) => tierRank(a) - tierRank(b)));
+    expect(text(list)).toMatch(/グラハムの福音 1 \/ グラハム数/);
+    expect(text(list)).toMatch(/泉の噂 Lv2/);
+    expect(text(list)).toMatch(/対角線上の新発見 天井のみ/);
+    expect(html).not.toContain('data-term');
+  });
   it('建設費の内訳', () => {
     const { s } = line();
-    expect(costOf(s, 'smallx', null).build).toBe(90);
-    expect(text(buildCostLines(s, 'smallx', null))).toContain('設置済み × 1 ×2');
-    expect(buildCostLines(s, 'generator', null)).toBe('');
+    expect(costOf(s, 'smallx', null).build).toBeCloseTo(90 * PRICE);
+    expect(text(buildCostLines(s, 'smallx', null))).toMatch(/物価 ×2\.6 設置済み × 1 ×2/);
+    expect(text(buildCostLines(s, 'generator', null))).toMatch(/基本の建設費 .* 物価 ×2\.6/);
   });
   it('素早い認可の割引が、量と割合で出る', () => {
     const { s, x } = line();
     s.buildings.push({ ...x, id: 9001 }, { ...x, id: 9002 });
     s.tech = { parallel: 2 };
-    expect(costOf(s, 'smallx', null).build).toBeCloseTo(45 * 1.81 ** 3);
+    expect(costOf(s, 'smallx', null).build).toBeCloseTo(45 * PRICE * 1.81 ** 3);
     expect(text(buildCostLines(s, 'smallx', null))).toMatch(
-      /266\.8 .*設置済み × 3 ×8 .*素早い認可 × 2 −93\.2（−26%）/,
+      /693\.8 .*設置済み × 3 ×8 .*素早い認可 × 2 −242\.2（−26%）/,
     );
-    expect(buildCostLines(s, 'generator', null)).toBe('');
+    expect(text(buildCostLines(s, 'generator', null))).toMatch(/基本の建設費 .* 物価 ×2\.6/);
   });
   it('研究の値段の内訳が、実際の値段と合う', () => {
     const { s } = line();
@@ -184,19 +222,20 @@ describe('設備の表示', () => {
       for (const ahead of [0, 2]) {
         const { base, growth, rho = 1, genScale = 1, genFrom = 1 } = requireValue(n.cost);
         const lv = (s.tech[n.id] ?? 0) + ahead;
-        const want = base * (growth === 'linear' ? lv + 1 : rho ** lv) * genScale ** (3 - genFrom);
+        const want =
+          base * (growth === 'linear' ? lv + 1 : rho ** lv) * genScale ** (3 - genFrom) * PRICE;
         expect(researchCost(s, n, ahead), n.id).toBeCloseTo(want);
       }
     const node = (id: string) => requireValue(DEFAULT_TREE.nodes.find((n) => n.id === id));
     const teeth = text(researchTip(s, node('teeth'), '増歯', 1));
     expect(teeth).toMatch(
-      /Lv4 .*◈ 308 .*取得済み × 2 \+60 .*先にキューにある × 1 \+30 .*第3世代 ×2.56/,
+      /Lv4 .*◈ 799 .*取得済み × 2 \+60 .*先にキューにある × 1 \+30 .*第3世代 ×2.56 物価 ×2.6/,
     );
-    expect(teeth).toMatch(/次の段（Lv5） ◈ 384 .*次の世代（Lv1 から） ◈ 123 /);
+    expect(teeth).toMatch(/次の段（Lv5） ◈ 999 .*次の世代（Lv1 から） ◈ 320 /);
     const digits = text(researchTip(s, node('digits'), '桁', 0));
     expect(digits).toContain('取得済み × 3 ×8');
     const tower = text(researchTip(s, node('tower'), '塔', 0));
-    expect(tower).toContain('20000');
+    expect(tower).toContain('52000');
     expect(tower).not.toContain('次の');
     expect(text(techUpkeepTip(s, node('digits')))).toContain('取得済み × 3 ×3');
     s.gen = 7;

@@ -1,5 +1,5 @@
 import { type BType, DEFS, UNLOCKS_BY_ASC } from './defs';
-import { LEGACY, patchTree, registerTree, type TechNode } from './tech';
+import { LEGACY, patchTree, type Rarity, registerTree, type TechNode } from './tech';
 
 type Cost = NonNullable<TechNode['cost']>;
 const RESEARCH_COST_GENERATION_SCALE = 1.6;
@@ -132,6 +132,19 @@ const ASC_UNLOCKS: TechNode[] = Object.entries(UNLOCKS_BY_ASC).flatMap(([asc, ty
 
 const COPIERS: TechNode[] = [unlock('digitcopy', 5000, [{ kind: 'asc', n: 4 }])];
 
+const HYPE_STEP = 0.1;
+const LOTTERY_RESEARCH: TechNode[] = [
+  unlock('kiosk', 20, []),
+  generationUpgrade(
+    'hype',
+    '射幸心の研究',
+    linearCost(10),
+    [{ kind: 'add', stat: 'hypeCap', by: HYPE_STEP }],
+    [{ kind: 'node', id: 'unlock-kiosk' }],
+    Math.round(1 / HYPE_STEP),
+  ),
+];
+
 const RESEARCH_BASE = patchTree(LEGACY, {
   id: 'research-base',
   start: [],
@@ -178,10 +191,54 @@ const ARROW = permanentReadClassUpgrade(
   80,
 );
 
+export const DIAGONAL_FIND = 'lot-diagonal';
+
+function prize(
+  id: string,
+  name: string,
+  rarity: Rarity,
+  effects: TechNode['effects'],
+  requires: TechNode['requires'] = [],
+): TechNode {
+  return {
+    id,
+    name,
+    via: 'lottery',
+    rarity,
+    requires,
+    scope: rarity === 3 ? 'permanent' : 'gen',
+    effects,
+  };
+}
+
+const PRIZES: TechNode[] = [
+  prize('lot-teeth', '偶然の歯車', 1, [{ kind: 'add', stat: 'xfactor', by: 0.7 }], hasBigx),
+  prize('lot-slowburn', '燃えにくい偶然', 1, [{ kind: 'add', stat: 'burnTime', by: 7 }]),
+  prize(
+    'lot-core',
+    '炉心のまぐれ',
+    1,
+    [{ kind: 'mul', stat: 'ratedGenerator', by: 1.17 }],
+    hasGenerator,
+  ),
+  prize('lot-drip', '泉のしずく', 1, [{ kind: 'add', stat: 'baseSupply', by: 4 }]),
+  prize('lot-grant', '少額の助成金', 1, [{ kind: 'mul', stat: 'researchPrice', by: 0.83 }]),
+  prize('lot-rotation', '回転の閃き', 2, [{ kind: 'mul', stat: 'iterRate', by: 1.21 }], hasIter),
+  prize('lot-rumor', '泉の噂', 2, [{ kind: 'add', stat: 'baseSupply', by: 11 }]),
+  prize('lot-permit', '審査の手違い', 2, [{ kind: 'mul', stat: 'copyGrowth', by: 0.89 }]),
+  prize('lot-bigrant', '大型助成金', 2, [{ kind: 'mul', stat: 'researchPrice', by: 0.58 }]),
+  prize('lot-revelation', '倍積の啓示', 3, [{ kind: 'mul', stat: 'xfactor', by: 1.7 }]),
+  prize('lot-loophole', '時間の抜け道', 3, [{ kind: 'add', stat: 'accelCap', by: 1 }]),
+  prize('lot-gusher', '反物質の湧出', 3, [{ kind: 'add', stat: 'baseSupply', by: 13 }]),
+  prize('lot-miracle', '施工の奇跡', 3, [{ kind: 'mul', stat: 'buildPrice', by: 0.69 }]),
+  { ...prize(DIAGONAL_FIND, '対角線上の新発見', 1, []), scope: 'permanent' },
+];
+
 export const DEFAULT_TREE = patchTree(RESEARCH_BASE, {
   id: 'v2-upkeep',
-  base: { readClass: 1, readDigits: 1 },
-  set: [DIGITS, TOWER, ARROW],
+  start: ['lab'],
+  base: { readClass: 1, readDigits: 1, researchPrice: 2.6, buildPrice: 2.6 },
+  set: [DIGITS, TOWER, ARROW, ...LOTTERY_RESEARCH, ...PRIZES],
 });
 export const TREES = [LEGACY, DEFAULT_TREE];
 for (const t of TREES) registerTree(t);

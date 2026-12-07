@@ -24,7 +24,7 @@ test('タイトルのシード・ガイド設定と研究パネルの操作が�
     .poll(() => page.evaluate(() => window.game.s.research.map((r) => r.id)))
     .toEqual(['unlock-bigx']);
   await expect(page.locator('#tech .tq')).toHaveCount(1);
-  const slider = page.locator('#tech input');
+  const slider = page.locator('#tech .tech-share input');
   await slider.focus();
   await slider.press('ArrowRight');
   await expect.poll(() => page.evaluate(() => window.game.s.researchShare)).toBe(0.6);

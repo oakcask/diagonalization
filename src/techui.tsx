@@ -1,25 +1,40 @@
 import { type CSSProperties, Fragment, type ReactNode } from 'react';
 import { DEFS, NAMED } from './core/defs';
-import { canPromoteResearch, canQueueResearch, type Derived, type GameState } from './core/sim';
 import {
-  activeLevel,
+  effectiveHype,
+  hasLottery,
+  hypeCap,
+  LOTTERY,
+  lotteryOf,
+  prizes,
+  reviewers,
+  savingsOnlyHype,
+  ticketPrice,
+} from './core/lottery';
+import {
+  canPromoteResearch,
+  canQueueResearch,
+  type Derived,
+  type GameState,
+  researchRuns,
+} from './core/sim';
+import {
   available,
   type Cond,
   condMet,
   nodeById,
   researchCost,
   runState,
-  type Stat,
-  stat,
   type TechNode,
   techLevel,
   techUpkeep,
   treeOf,
 } from './core/tech';
+import { effectLines } from './effects';
 import { fmtCost, short, tipAttr, tipText, withIcon } from './html';
 import { Mounts } from './react-ui';
 import { requireValue } from './required';
-import { researchTip, techUpkeepTip } from './stats';
+import { lotteryValueTip, oddsTip, RarityMark, researchTip, techUpkeepTip } from './stats';
 import { queueEta } from './ui';
 
 export interface TechHandlers {
@@ -28,29 +43,8 @@ export interface TechHandlers {
   promote(index: number): void;
   setStop(id: string, stop: boolean): void;
   setShare(v: number): void;
+  setHype(v: number): void;
 }
-
-const times = (x: number) => `×${short(x)}`;
-const CLASS_NAMES = ['', '桁', '塔（10↑↑）', '矢印3本（10↑↑↑）'];
-
-const STATS: Record<Stat, [string, (x: number) => string]> = {
-  xfactor: ['倍積エンジンの倍率', times],
-  iterRate: ['時間で回る速さ', (x) => `${short(x)}/秒`],
-  iterStart: ['建てたときの回数', short],
-  iterUpkeep: ['再帰的リアクター自体の維持費', times],
-  accelCap: ['時間圧縮機の上限', times],
-  baseSupply: ['基本供給への上乗せ', (x) => `+${short(x)}`],
-  burnTime: ['物質が燃え尽きるまでの基本時間', (x) => `${short(x)}秒`],
-  ratedGenerator: ['対消滅炉・具現化装置の定格', times],
-  copyGrowth: ['2台目以降の建設費', (x) => `1台ごとに ×${short(1 + x)}`],
-  readCap: [
-    'カウントで回した出力の上限',
-    (x) => (x >= 1 - 1e-9 ? 'なし' : `世代の範囲の ${Math.round(x * 100)}%`),
-  ],
-  readClass: ['デジタイザーが読める級', (x) => CLASS_NAMES[x] ?? `級 ${x}`],
-  readDigits: ['デジタイザーが読める高さ', short],
-  costGen: ['世代ごとの建設費', times],
-};
 
 function nodeName(n: TechNode): string {
   const e = n.effects[0];
@@ -63,17 +57,6 @@ function condText(s: GameState, c: Cond): string {
     return `「${NAMED.find((m) => m.id === c.id)?.name ?? c.id}」を超える`;
   const n = nodeById(s, c.id);
   return `${n ? nodeName(n) : c.id}${(c.level ?? 1) > 1 ? ` Lv${c.level}` : ''}`;
-}
-
-function effectLines(s: GameState, n: TechNode): string[] {
-  const lv = techLevel(s, n.id);
-  const full = lv >= (n.max ?? Infinity);
-  return n.effects.map((e) => {
-    if (e.kind === 'unlock') return `${DEFS[e.type].name}を建てられる`;
-    const [label, f] = STATS[e.stat];
-    const at = (x: number) => f(stat(s, e.stat, (m) => (m.id === n.id ? x : activeLevel(s, m))));
-    return `${label} ${at(lv)}${full ? '' : ` → ${at(lv + 1)}`}`;
-  });
 }
 
 const RUN_TEXT = {
@@ -228,13 +211,25 @@ export class TechPanel {
             />
           </label>
           <div className="tech-note">建設待ちがなければ、余剰はすべて研究に割り当てられる</div>
+          {!researchRuns(s, d) && (
+            <div className="tech-note bad" data-tech-note="lab">
+              {DEFS.lab.name}がないので研究が進まない（研究なしで建てられる）
+            </div>
+          )}
+          {this.lottery(s, d)}
           <div className="tech-list">{this.cards}</div>
         </div>
         <div className={`tech-queue${this.open ? '' : ' hidden'}`}>
           <h3>
             研究キュー
             <span data-eta {...tipText(eta?.tip ?? '')}>
-              {!q.length ? '' : eta ? eta.text : '余剰がない'}
+              {!q.length
+                ? ''
+                : !researchRuns(s, d)
+                  ? `${DEFS.lab.name}がない`
+                  : eta
+                    ? eta.text
+                    : '余剰がない'}
             </span>
           </h3>
           <div className="tq-rows">
@@ -303,6 +298,123 @@ export class TechPanel {
       ? this.host.querySelector(`[data-card="${cardId}"]`)?.getBoundingClientRect().top
       : undefined;
     if (body && before != null && after != null) body.scrollTop += after - before;
+  }
+
+  private lottery(s: GameState, d: Derived) {
+    if (!hasLottery(s)) return null;
+    const l = lotteryOf(s);
+    const cap = Math.round(hypeCap(s) * 100);
+    const live = effectiveHype(s, d.venue);
+    const hype = Math.round(Math.min(l.hype, hypeCap(s)) * 100);
+    const price = ticketPrice(s);
+    const won = prizes(s).filter((n) => techLevel(s, n.id) > 0);
+    const greedy = live > savingsOnlyHype() + 1e-9;
+    const mood = !d.venue.kiosk
+      ? `${DEFS.kiosk.name}が建っていないので、くじは売れない`
+      : cap === 0
+        ? '「射幸心の研究」を進めないと広告を出せない'
+        : live === 0
+          ? 'Pop は貯金に手を付けていない'
+          : greedy
+            ? 'Pop は食費に手を付けている'
+            : 'Pop は余裕資金で買っている';
+    return (
+      <section className="lottery">
+        <h3>
+          研究助成くじ
+          <span data-lottery="odds" {...tipAttr(oddsTip())}>
+            胴元：あなた
+          </span>
+        </h3>
+        <label className="lottery-hype">
+          広告の強さ <b data-lottery="hype">{live ? `${hype}%` : '販売停止'}</b>
+          <span className="dim" data-lottery="cap">
+            （上限 {cap}%）
+          </span>
+          <input
+            type="range"
+            min="0"
+            max={Math.max(cap, 10)}
+            step="10"
+            value={hype}
+            disabled={cap === 0}
+            onChange={(e) => this.handlers.setHype(Number(e.currentTarget.value) / 100)}
+            onPointerUp={(e) => e.currentTarget.blur()}
+            onKeyUp={(e) => e.currentTarget.blur()}
+          />
+        </label>
+        <div className={`tech-note${greedy || !d.venue.kiosk ? ' bad' : ''}`}>{mood}</div>
+        <div className="tr" data-lottery="price" {...tipAttr(lotteryValueTip(s, d))}>
+          <span>次の抽選まで</span>
+          <b className="m">あと {fmtCost(Math.max(0, price - l.fund))} クレジット</b>
+        </div>
+        <div className="gauge">
+          <div className="prog" style={{ width: `${Math.min(100, (l.fund / price) * 100)}%` }} />
+        </div>
+        <h3>
+          査読待ち
+          <span
+            data-lottery="reviewers"
+            {...tipText(
+              `外部の査読者 ${LOTTERY.baseReviewers} 人に、${DEFS.lab.name}で働く労働者の数だけ加わる`,
+            )}
+          >
+            査読者 {reviewers(d.venue)} 人
+          </span>
+        </h3>
+        {l.review.length ? (
+          l.review.map((p, i) => {
+            const n = nodeById(s, p.id);
+            return (
+              <div key={p.ticket} className="lr" data-review={i}>
+                <span>
+                  {n ? (
+                    <>
+                      <RarityMark n={n} /> {n.name}
+                    </>
+                  ) : (
+                    p.id
+                  )}
+                </span>
+                <span className="m">
+                  {i < reviewers(d.venue) ? `あと ${Math.ceil(p.left)} 秒` : '順番待ち'}
+                </span>
+                <div className="gauge">
+                  <div className="prog" style={{ width: `${(1 - p.left / p.total) * 100}%` }} />
+                </div>
+              </div>
+            );
+          })
+        ) : (
+          <span className="dim">（なし）</span>
+        )}
+        {won.length > 0 && (
+          <>
+            <h3>当たった成果</h3>
+            {won.map((n) => (
+              <div key={n.id} className="tc" data-prize={n.id}>
+                <div className="th">
+                  <b>
+                    <RarityMark n={n} /> {n.name}
+                  </b>
+                  <span className="badge">Lv{techLevel(s, n.id)}</span>
+                  <span className="tag">{n.scope === 'permanent' ? '永続' : 'この世代'}</span>
+                </div>
+                {n.effects.length ? (
+                  effectLines(s, n).map((text) => (
+                    <div key={text} className="tl">
+                      {text}
+                    </div>
+                  ))
+                ) : (
+                  <div className="tl">これまでのどの成果とも、少なくとも 1 か所は違う</div>
+                )}
+              </div>
+            ))}
+          </>
+        )}
+      </section>
+    );
   }
 
   private card(s: GameState, n: TechNode) {

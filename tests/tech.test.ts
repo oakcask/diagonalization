@@ -29,6 +29,9 @@ import {
 import { evalTerms } from '../src/core/terms';
 import { DEFAULT_TREE, TREES } from '../src/core/trees';
 import { requireValue } from '../src/required';
+import { builtLab } from './lab';
+
+const PRICE = requireValue(DEFAULT_TREE.base?.researchPrice);
 
 const node = (id: string, rest: Partial<TechNode> = {}): TechNode => ({
   id,
@@ -77,53 +80,60 @@ describe('テクノロジーツリー', () => {
     const lost = patchTree(LEGACY, { id: 'y', drop: ['unlock-burner'] });
     expect(validateTree(lost)).toContain('burner is never unlocked');
   });
-  it('legacy 以外では、施設は自分で研究するまで解放されない', () => {
+  it('legacy 以外では、研究所のほかの施設は自分で研究するまで解放されない', () => {
     for (const t of TREES)
-      if (t.id !== LEGACY.id)
+      if (t.id !== LEGACY.id) {
+        expect(t.start, t.id).toEqual(['lab']);
         expect(
-          [...t.start, ...t.nodes.filter((n) => n.via !== 'research').map((n) => n.id)],
+          t.nodes
+            .filter((n) => n.via !== 'research' && n.effects.some((e) => e.kind === 'unlock'))
+            .map((n) => n.id),
           t.id,
         ).toEqual([]);
+      }
     const s = newGame(1, DEFAULT_TREE);
-    expect(s.unlocked).toEqual([]);
+    expect(s.unlocked).toEqual(['lab']);
+    builtLab(s);
     expect(queueResearch(s, 'unlock-iterator')).toBe(false);
     for (const t of ['bigx', 'splitter', 'generator', 'merge', 'smallx'] as const) {
       expect(queueResearch(s, `unlock-${t}`), t).toBe(true);
-      for (let i = 0; i < 60; i++) step(s, 0.25);
+      for (let i = 0; i < 60 * PRICE; i++) step(s, 0.25);
       expect(s.unlocked).toContain(t);
     }
     s.gen = MAX_GEN - 1;
     ascend(s);
+    builtLab(s);
     expect(s.pendingChoice).toBeNull();
-    for (let i = 0; i < 400; i++) step(s, 0.25);
+    for (let i = 0; i < 400 * PRICE; i++) step(s, 0.25);
     const types = Object.values(UNLOCKS_BY_ASC).flat();
     for (const type of [...types, 'digitcopy'] as const) expect(s.unlocked).not.toContain(type);
     expect(queueResearch(s, 'unlock-iterator')).toBe(false);
     expect(obtainable(s, 'diag')).toBe(true);
     expect(obtainable(newGame(1, DEFAULT_TREE), 'diag')).toBe(false);
     expect(queueResearch(s, 'unlock-bottle')).toBe(true);
-    for (let i = 0; i < 4000; i++) step(s, 0.25);
+    for (let i = 0; i < 4000 * PRICE; i++) step(s, 0.25);
     for (const type of [...types.filter((t) => t !== 'bottle'), 'digitcopy'])
       expect(queueResearch(s, `unlock-${type}`), type).toBe(true);
-    for (let i = 0; i < 12000; i++) step(s, 0.25);
+    for (let i = 0; i < 12000 * PRICE; i++) step(s, 0.25);
     for (const type of [...types, 'digitcopy'] as const) expect(s.unlocked).toContain(type);
   });
   it('施設はアセンションで失い、研究し直す。詰め直しでは失わない', () => {
     const s = newGame(1, DEFAULT_TREE);
     s.gen = 2;
+    builtLab(s);
     for (const t of ['bigx', 'bottle', 'iterator']) {
       queueResearch(s, `unlock-${t}`);
-      for (let i = 0; i < 400; i++) step(s, 0.25);
+      for (let i = 0; i < 400 * PRICE; i++) step(s, 0.25);
     }
-    expect(s.unlocked).toEqual(['bigx', 'bottle', 'iterator']);
+    expect(s.unlocked).toEqual(['lab', 'bigx', 'bottle', 'iterator']);
     ascend(s, true);
-    expect(s.unlocked).toEqual(['bigx', 'bottle', 'iterator']);
+    expect(s.unlocked).toEqual(['lab', 'bigx', 'bottle', 'iterator']);
     s.tech = { ...s.tech, tower: 1 };
     ascend(s);
-    expect(s.unlocked).toEqual([]);
+    expect(s.unlocked).toEqual(['lab']);
     expect(s.tech).toEqual({ tower: 1 });
     const iter = DEFAULT_TREE.nodes.find((n) => n.id === 'unlock-iterator') as TechNode;
-    expect(researchCost(s, iter)).toBeCloseTo(600 * 1.6);
+    expect(researchCost(s, iter)).toBeCloseTo(600 * 1.6 * PRICE);
     expect(queueResearch(s, 'unlock-iterator')).toBe(false);
     expect(queueResearch(s, 'unlock-bottle')).toBe(true);
     const l = newGame(1);
@@ -138,14 +148,28 @@ describe('テクノロジーツリー', () => {
     const teeth = DEFAULT_TREE.nodes.find((n) => n.id === 'teeth') as TechNode;
     expect(startResearch(s, 'teeth')).toBe(false);
     s.tech = { 'unlock-bigx': 1 };
-    expect(researchCost(s, teeth)).toBe(30);
+    expect(researchCost(s, teeth)).toBeCloseTo(30 * PRICE);
+    builtLab(s);
     expect(startResearch(s, 'teeth')).toBe(true);
     expect(startResearch(s, 'teeth')).toBe(false);
     expect(startResearch(s, 'rotation')).toBe(false);
-    for (let i = 0; i < 20; i++) step(s, 0.25);
+    for (let i = 0; i < 20 * PRICE; i++) step(s, 0.25);
     expect(techLevel(s, 'teeth')).toBe(1);
     expect(xfactor(s)).toBe(11);
-    expect(researchCost(s, teeth)).toBe(60);
+    expect(researchCost(s, teeth)).toBeCloseTo(60 * PRICE);
+  });
+  it('研究所が稼働していないと研究は進まない', () => {
+    const s = newGame(1, DEFAULT_TREE);
+    queueResearch(s, 'unlock-bigx');
+    for (let i = 0; i < 400; i++) step(s, 0.25);
+    expect(s.research?.[0].progress).toBe(0);
+    const lab = builtLab(s);
+    for (let i = 0; i < 4; i++) step(s, 0.25);
+    const moving = s.research?.[0].progress ?? 0;
+    expect(moving).toBeGreaterThan(0);
+    lab.manualStop = true;
+    for (let i = 0; i < 4; i++) step(s, 0.25);
+    expect(s.research?.[0].progress).toBe(moving);
   });
   it('tree の情報が無い古いセーブは legacy とみなす', () => {
     const s = newGame(1);
@@ -184,9 +208,9 @@ describe('テクノロジーツリー', () => {
     queueResearch(s, 'teeth');
     queueResearch(s, 'teeth');
     queueResearch(s, 'core');
-    expect(s.research?.map((r) => r.cost)).toEqual([30, 60, 60]);
+    expect(s.research?.map((r) => r.cost / PRICE)).toEqual([30, 60, 60]);
     cancelResearch(s, 0);
-    expect(s.research?.map((r) => [r.id, r.cost])).toEqual([
+    expect(s.research?.map((r) => [r.id, r.cost / PRICE])).toEqual([
       ['teeth', 30],
       ['core', 60],
     ]);
@@ -201,7 +225,7 @@ describe('テクノロジーツリー', () => {
     for (const id of ['core', 'teeth', 'core', 'teeth', 'teeth']) queueResearch(s, id);
     requireValue(s.research)[0].progress = 5;
     expect(promoteResearch(s, 3)).toBe(true);
-    expect(s.research?.map((r) => [r.id, r.cost, r.progress])).toEqual([
+    expect(s.research?.map((r) => [r.id, r.cost / PRICE, r.progress])).toEqual([
       ['teeth', 30, 0],
       ['teeth', 60, 0],
       ['core', 60, 5],

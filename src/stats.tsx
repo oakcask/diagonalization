@@ -1,13 +1,35 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { type Big, cmp, fmt, isPlain, log10, num, pow10, ZERO } from './core/big';
 import { type BType, DEFS, GENS, genRange, MAX_GEN, namedById, type PortDef } from './core/defs';
 import { portsOf } from './core/graph';
 import { describeLaw, lowestCoord, OMEGA } from './core/law';
 import {
+  belief,
+  betPerSecond,
+  creditValueTerms,
+  foodValueTerms,
+  GRAHAM_GOSPEL,
+  LOTTERY,
+  lotteryOf,
+  prizeOdds,
+  prizes,
+  pullsUntilDiagonal,
+  RARITY_MARK,
+  RARITY_NAME,
+  type RarityTier,
+  rarityMark,
+  rarityScope,
+  rarityTier,
+  rarityTip,
+  ticketPrice,
+} from './core/lottery';
+import {
   birthPoolCapacity,
   birthPoolDepositPerSecond,
   deviants,
+  distractedWorkers,
   employed,
+  hasWorkerSlots,
   type Labor,
   laborTerms,
   POP,
@@ -62,8 +84,22 @@ import {
   upkeepNodes,
 } from './core/tech';
 import { evalTerms, type Term } from './core/terms';
+import { DIAGONAL_FIND } from './core/trees';
+import { effectLines } from './effects';
 import { guideNote } from './guide';
-import { antimatter, fmtCost, fmtPct, ICON, row, short, sig, textOf, withIcon } from './html';
+import {
+  antimatter,
+  fmtCost,
+  fmtPct,
+  ICON,
+  row,
+  short,
+  sig,
+  textOf,
+  tipAttr,
+  tipText,
+  withIcon,
+} from './html';
 
 export interface Stat {
   label: ReactNode;
@@ -655,7 +691,7 @@ function stalledLines(stalled: Building[]): ReactNode[] {
 }
 
 function laborStat(s: GameState, d: Derived, b: Building): Stat | null {
-  if (DEFS[b.type].fixed || !b.built) return null;
+  if (DEFS[b.type].fixed || !b.built || !hasWorkerSlots(b.type)) return null;
   const l: Labor = d.labor.get(b.id) ?? { workingCount: 0, deviantCount: 0 };
   const slots = b.size * POP.slotsPerCell;
   const value = (
@@ -670,7 +706,12 @@ function laborStat(s: GameState, d: Derived, b: Building): Stat | null {
   const lines: ReactNode[] = [line('働いている', `${l.workingCount} 人`)];
   if (l.deviantCount) lines.push(line('異端者（労働を拒否）', `${l.deviantCount} 人`, 'bad'));
   const k = POP_BUFF[b.type];
-  if (!k) lines.push(note('この設備には、まだ労働者のバフがない'));
+  if (b.type === 'lab')
+    lines.push(
+      line('1人あたり', 'くじの成果の査読者 +1'),
+      note('研究所には、バフのある設備が埋まったあとの手の空いた労働者が入る'),
+    );
+  else if (!k) lines.push(note('この設備には、まだ労働者のバフがない'));
   else
     lines.push(
       line(
@@ -687,12 +728,93 @@ function laborStat(s: GameState, d: Derived, b: Building): Stat | null {
   return { label: '労働者', value, lines };
 }
 
+const RARITY_ORDER: RarityTier[] = [3, 2, 1, 'diagonal'];
+
+function prizeTip(s: GameState, n: TechNode): ReactNode {
+  const diagonal = n.id === DIAGONAL_FIND;
+  const effects = effectLines(s, n);
+  return (
+    <>
+      <div className="tn">{n.name}</div>
+      {line(
+        diagonal ? '対角線天井でだけ出る' : rarityTip(n),
+        n.scope === 'permanent' ? '永続' : 'この世代',
+      )}
+      {effects.length
+        ? effects.map((text) => <Fragment key={text}>{note(text)}</Fragment>)
+        : note('効果はない。これまでのどれとも違うことだけは保証されている')}
+      {!diagonal && prizeOdds(s, n) === 0 && note('今は条件を満たしていないので出ない')}
+    </>
+  );
+}
+
+export function PrizeList({ s }: { s: GameState }) {
+  const listed = prizes(s).sort(
+    (a, b) => RARITY_ORDER.indexOf(rarityTier(a)) - RARITY_ORDER.indexOf(rarityTier(b)),
+  );
+  return (
+    <details className="prize-list">
+      <summary>当たりの一覧（{listed.length + 1} 種）</summary>
+      <div
+        className="row prize"
+        data-prize-row="gospel"
+        {...tipText('表示義務のため掲載しています')}
+      >
+        <span className="k">
+          {tierMark('gospel', GRAHAM_GOSPEL.mark)} {GRAHAM_GOSPEL.name}
+        </span>
+        <span className="v">{GRAHAM_GOSPEL.odds}</span>
+      </div>
+      {listed.map((n) => {
+        const odds = prizeOdds(s, n);
+        const lv = techLevel(s, n.id);
+        return (
+          <div key={n.id} className="row prize" data-prize-row={n.id} {...tipAttr(prizeTip(s, n))}>
+            <span className="k">
+              <RarityMark n={n} /> {n.name}
+              {lv > 0 && <span className="badge">Lv{lv}</span>}
+            </span>
+            <span className="v">
+              {n.id === DIAGONAL_FIND ? '天井のみ' : odds > 0 ? fmtPct(odds) : '対象外'}
+            </span>
+          </div>
+        );
+      })}
+    </details>
+  );
+}
+
+function kioskStats(s: GameState): Stat[] {
+  const l = lotteryOf(s);
+  return [
+    {
+      label: '対角線天井まで',
+      value: <span data-lottery="pity">あと {pullsUntilDiagonal(l)} 回</span>,
+      lines: [
+        line('通算の販売', `${l.pulls} 回`),
+        note(
+          `通算 ${LOTTERY.pityEvery} 回ごとに、これまでに出たどれとも違う成果が出ます（対角線天井）`,
+        ),
+      ],
+    },
+    {
+      label: 'Pop の確信「そろそろ出る」',
+      value: <span data-lottery="belief">{Math.round(belief(l) * 100)}%</span>,
+      lines: [
+        line(`${RARITY_NAME[3]} が出ていない連続`, `${l.dry} 回`),
+        note('各回の抽選は独立です。'),
+      ],
+    },
+  ];
+}
+
 export function facilityStats(s: GameState, d: Derived, b: Building): Stat[] {
   const nodeIndex = d.nodeIds.indexOf(b.id);
   const stats = [stateStat(s, d, b)];
   if (!DEFS[b.type].fixed) stats.push(upkeepStat(s, d, b));
   const ls = laborStat(s, d, b);
   if (ls) stats.push(ls);
+  if (b.type === 'kiosk' && b.built) stats.push(...kioskStats(s));
   if (nodeIndex < 0) return stats;
   stats.push(...powerStats(s, d, b, nodeIndex), ...workStats(s, d, b, nodeIndex));
   const stalled = stalledUpstream(s, d, b.id);
@@ -899,7 +1021,14 @@ export function popLines(s: GameState, d: Derived): ReactNode[] {
     line('無職', `${p.count - employedCount} 人`),
     line('クレジット', p.credits.toFixed(1)),
   ];
-  if (deviantCount) rows.push(line('異端者（労働を拒否）', `${deviantCount} 人`, 'bad'));
+  const distracted = distractedWorkers(p);
+  if (deviantCount - distracted)
+    rows.push(line('異端者（労働を拒否）', `${deviantCount - distracted} 人`, 'bad'));
+  if (distracted)
+    rows.push(
+      line('上の空（食費までくじに回した）', `${distracted} 人`, 'bad'),
+      note('上の空の Pop は異端者と同じく設備の足を引く。賃金は出る'),
+    );
   if (hungry)
     rows.push(
       line('反物質を受け取れていない', `${hungry} 人`, 'bad'),
@@ -1140,4 +1269,68 @@ function growthRows(s: GameState, d: Derived, j: number | null): ReactNode[] {
   if (g.parts.length > 1 && Math.abs(rest) > Math.abs(g.total) * 0.01)
     rows.push(line('同時に進む分', `${rateLabel(coord, rest, d.gate)}${share(rest)}`, tone(rest)));
   return rows;
+}
+
+export function lotteryValueTip(s: GameState, d: Derived): ReactNode {
+  const bet = betPerSecond(s, d.venue);
+  const l = lotteryOf(s);
+  return [
+    row('1 回の値段', `${fmtCost(ticketPrice(s))} クレジット`),
+    line('この世代に引いた回数', `${l.pullsThisGen} 回`),
+    note(`引くたびに ×${LOTTERY.priceGrowth} ずつ値上がりし、世代が変わると戻る`),
+    line('貯まった購入資金', `${fmtCost(l.fund)} クレジット`),
+    <div key="heading" className="tn">
+      クレジット 1 の行き先
+    </div>,
+    ...termLines(creditValueTerms(), { fmt: short }),
+    row('反物質として戻る', withIcon('a', short(evalTerms(creditValueTerms())))),
+    ...termLines(foodValueTerms(), { fmt: short }),
+    row('食費なら戻る', withIcon('a', short(evalTerms(foodValueTerms())))),
+    line('Pop にとっての期待値', '−100%', 'bad'),
+    note('当たった成果はすべて工場のものになる'),
+    row('いまの売上', `${short(bet)} クレジット/秒`),
+    row('胴元の取り分', antimatter(bet * LOTTERY.houseCut)),
+  ];
+}
+
+const tierMark = (tier: RarityTier, text: string) => (
+  <em className="rarity" data-rarity={tier} data-verbatim="">
+    {text}
+  </em>
+);
+
+export function RarityMark({ n }: { n: TechNode }) {
+  return (
+    <em className="rarity" data-rarity={rarityTier(n)} data-verbatim="" {...tipText(rarityTip(n))}>
+      {rarityMark(n)}
+    </em>
+  );
+}
+
+export function oddsTip(): ReactNode {
+  return [
+    <div key="heading" className="tn">
+      排出率
+    </div>,
+    ...([3, 2, 1] as const).map((k) => (
+      <Fragment key={k}>
+        {line(
+          <>
+            {tierMark(k, RARITY_MARK[k])} {RARITY_NAME[k]}（{rarityScope(k)}）
+          </>,
+          fmtPct(LOTTERY.odds[k]),
+        )}
+      </Fragment>
+    )),
+    line(
+      <>
+        {tierMark('gospel', GRAHAM_GOSPEL.mark)} {GRAHAM_GOSPEL.name}
+      </>,
+      GRAHAM_GOSPEL.odds,
+    ),
+    note('最後の 1 行は表示義務のため掲載しています'),
+    note(
+      `通算 ${LOTTERY.pityEvery} 回ごとに、これまでに出たどれとも違う成果が出ます（対角線天井）`,
+    ),
+  ];
 }
