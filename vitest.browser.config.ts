@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
-import { mouseDown, mouseUp } from './tests/browser/commands.ts';
+import { mouseDown, mouseMove, mouseUp } from './tests/browser/commands.ts';
 
 export default defineConfig({
   plugins: [react()],
@@ -17,7 +17,7 @@ export default defineConfig({
       provider: playwright({ actionTimeout: 5_000 }),
       instances: [{ browser: 'chromium' }],
       viewport: { width: 1400, height: 860 },
-      commands: { mouseDown, mouseUp },
+      commands: { mouseDown, mouseMove, mouseUp },
       trace: { mode: 'retain-on-failure', tracesDir: 'test-results/components/traces' },
     },
   },

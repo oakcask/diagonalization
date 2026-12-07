@@ -18,3 +18,17 @@ export function finish() {
     b.progress = b.cost;
   }
 }
+
+export async function waitForBuildingVisuals(page) {
+  await page.waitForFunction(() => {
+    const { s, view } = window.game;
+    return s.buildings.every((building) => view.buildingVisualsById.has(building.id));
+  });
+}
+
+export async function waitForAscension(page) {
+  await page.waitForFunction(() => {
+    const { s, view } = window.game;
+    return s.bottles.length === 1 && !view.shelfLock;
+  });
+}

@@ -9,14 +9,6 @@ test.beforeEach(async ({ page }) => {
   await expect(pause(page)).toContainText('停止');
 });
 
-test('経過時間の下にコントロールが並ぶ', async ({ page }, info) => {
-  const clock = await panel(page).locator('.clock').boundingBox();
-  const controls = await panel(page).locator('.controls').boundingBox();
-  expect(clock.y + clock.height).toBeLessThanOrEqual(controls.y);
-  await expect(panel(page).locator('.clock')).toContainText(/経過\s*\d+:\d\d/);
-  await page.locator('#topbar').screenshot({ path: info.outputPath('topbar.png') });
-});
-
 test('- と + で速さの段階を変える', async ({ page }) => {
   await expect(speed(page, 1)).toHaveClass('on');
   for (const [key, n] of [

@@ -1,12 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { finish, strip } from './util.mjs';
+import { finish, strip, waitForAscension, waitForBuildingVisuals } from './util.mjs';
 
 const at = (page, q, r) => page.evaluate(([q, r]) => window.game.screen(q, r), [q, r]);
 const peekFromTip = async (page) => {
   await page.locator('#palette [data-tool="bottle:1"]').hover();
   await page.locator('#tooltip [data-peek="1"]').click();
 };
-const shot = (page, name) => page.screenshot({ path: test.info().outputPath(`${name}.png`) });
 
 test('詰めた瓶の中を、労働者の配置ごと覗ける', async ({ page }) => {
   await page.goto('/?seed=3&autostart=1');
@@ -23,16 +22,15 @@ test('詰めた瓶の中を、労働者の配置ごと覗ける', async ({ page 
   const sealed = await page.evaluate(() => window.game.s.wellType);
   const hole = () => page.evaluate(() => window.game.view.holeType);
   await page.evaluate(finish);
-  await page.waitForTimeout(1500);
+  await waitForBuildingVisuals(page);
   await page.click('[data-act="sub"]');
   await page.click('[data-act="ok"]');
   await page.waitForFunction(() => window.game.s.bottles.length === 1);
   await expect(page.locator('#palette [data-tool="bottle:1"]')).toHaveClass(/locked/);
   const bar = page.locator('#peekbar');
-  await expect(async () => {
-    await peekFromTip(page);
-    await expect(bar).toBeVisible({ timeout: 500 });
-  }).toPass({ timeout: 15_000 });
+  await waitForAscension(page);
+  await peekFromTip(page);
+  await expect(bar).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(bar).toBeHidden();
   if (await page.locator('#tech').isHidden()) await page.keyboard.press('t');
@@ -52,7 +50,6 @@ test('詰めた瓶の中を、労働者の配置ごと覗ける', async ({ page 
   await expect(page.locator('#inspector [data-act="remove"]')).toBeHidden();
   const workers = () => page.evaluate(() => window.game.view.workersG.children.length);
   expect(await workers()).toBe(3);
-  await shot(page, 'peek');
   await page.waitForTimeout(500);
   expect(await page.evaluate(() => window.game.s.time)).toBe(time);
 
@@ -63,7 +60,6 @@ test('詰めた瓶の中を、労働者の配置ごと覗ける', async ({ page 
   await expect(page.locator('#tech')).toBeVisible();
   expect(await workers()).toBe(0);
   expect(await hole()).toBe(await page.evaluate(() => window.game.s.wellType));
-  await shot(page, 'back');
 });
 
 test('クリア後の結果に瓶の絵が並び、押すと中を覗いて結果に戻れる', async ({ page }) => {
@@ -77,11 +73,11 @@ test('クリア後の結果に瓶の絵が並び、押すと中を覗いて結�
     g.s.pop.count = 2;
   });
   await page.evaluate(finish);
-  await page.waitForTimeout(1000);
+  await waitForBuildingVisuals(page);
   await page.click('[data-act="sub"]');
   await page.click('[data-act="ok"]');
   await page.waitForFunction(() => window.game.s.bottles.length === 1);
-  await page.waitForTimeout(7000);
+  await waitForAscension(page);
   await page.evaluate(() => {
     const g = window.game;
     g.s.status = 'cleared';
@@ -90,14 +86,11 @@ test('クリア後の結果に瓶の絵が並び、押すと中を覗いて結�
   const jar = page.locator('#modal .monument [data-act="peek"][data-id="1"]');
   await expect(jar).toBeVisible({ timeout: 10_000 });
   await expect(jar.locator('img.pic')).toHaveAttribute('src', /^data:image\/png/);
-  await shot(page, 'result');
 
   await jar.click();
   const bar = page.locator('#peekbar');
   await expect(bar).toContainText('瓶 #1 の中');
   await expect(page.locator('#modal')).toBeHidden();
-  await page.waitForTimeout(2500);
-  await shot(page, 'result-peek');
   await page.keyboard.press('Escape');
   await expect(bar).toBeHidden();
   await expect(jar).toBeVisible();
@@ -120,11 +113,11 @@ test('崩壊後の結果からも覗けて、戻ると崩壊した姿に戻る',
     g.s.pop.count = 2;
   });
   await page.evaluate(finish);
-  await page.waitForTimeout(1000);
+  await waitForBuildingVisuals(page);
   await page.click('[data-act="sub"]');
   await page.click('[data-act="ok"]');
   await page.waitForFunction(() => window.game.s.bottles.length === 1);
-  await page.waitForTimeout(7000);
+  await waitForAscension(page);
   await page.evaluate(() => {
     const g = window.game;
     g.s.status = 'collapsed';
@@ -148,18 +141,13 @@ test('崩壊後の結果からも覗けて、戻ると崩壊した姿に戻る',
   await expect(page.locator('#peekbar')).toContainText('瓶 #1 の中');
   expect((await light()).exposure).toBe(1);
   await expect.poll(() => page.evaluate(() => window.game.view.workersG.children.length)).toBe(2);
-  await page.waitForTimeout(1500);
-  await shot(page, 'collapse-peek');
   await page.keyboard.press('Escape');
   await expect(jar).toBeVisible();
   expect(await light()).toEqual(dark);
   expect(await page.evaluate(() => window.game.view.buildingVisualsById.size)).toBe(0);
-  await shot(page, 'collapse-back');
   await page.locator('#modal [data-act="peek"][data-id="final"]').click();
   await expect(page.locator('#peekbar')).toContainText('墓標');
   expect((await light()).exposure).toBe(1);
-  await page.waitForTimeout(1500);
-  await shot(page, 'grave-peek');
   await page.keyboard.press('Escape');
   await expect(jar).toBeVisible();
   expect(await light()).toEqual(dark);

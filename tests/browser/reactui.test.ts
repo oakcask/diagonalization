@@ -264,3 +264,75 @@ test('ツールチップの React 要素を計測でき、閉じた後も再表�
     await act(() => stack.close(0));
   }
 });
+
+test('経過時間の下にコントロールが並ぶ', async () => {
+  const clock = query('.tb.state .clock').getBoundingClientRect();
+  const controls = query('.tb.state .controls').getBoundingClientRect();
+  expect(clock.bottom).toBeLessThanOrEqual(controls.top);
+  await expect.element(element('.tb.state .clock')).toMatchTextContent(/経過\s*\d+:\d\d/);
+});
+
+async function hoverTerm(selector: string) {
+  await element(selector).hover();
+  await act(() => ui.tooltip(null, 0, 0));
+}
+
+async function moveTooltip(x: number, y: number, now: number) {
+  await commands.mouseMove(x, y);
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(now);
+  try {
+    await act(() => ui.tooltip(null, x, y));
+  } finally {
+    clock.mockRestore();
+  }
+}
+
+test('巨大数の用語をたどれ、説明への移動中と滞在中は閉じない', async () => {
+  await element('[data-act="milestones"]').click();
+  await update();
+  await hoverTerm('#milestones [data-term="googolplex"]');
+  await expect.element(element('#tooltip')).toMatchTextContent(/10\^10\^100/);
+  await hoverTerm('#tooltip [data-term="googol"]');
+  await expect.element(element('.tooltip.sub')).toMatchTextContent(/10¹⁰⁰/);
+  await expect.element(element('#tooltip')).toMatchTextContent(/10\^10\^100/);
+
+  const parent = query('#tooltip').getBoundingClientRect();
+  const child = query('.tooltip.sub').getBoundingClientRect();
+  const term = query('#tooltip [data-term="googol"]').getBoundingClientRect();
+  const x = term.x + term.width / 2;
+  const y = child.y + child.height / 2;
+  let now = performance.now();
+  for (const nextX of [
+    x + (parent.right - x) / 2,
+    (parent.right + child.x) / 2,
+    child.x + child.width / 2,
+    child.x + child.width / 2,
+  ]) {
+    now += 600;
+    await moveTooltip(nextX, y, now);
+    await expect.element(element('.tooltip.sub')).toBeVisible();
+    await expect.element(element('#tooltip')).toBeVisible();
+  }
+  await moveTooltip(1300, 300, now + 600);
+  expect(fixture.querySelectorAll('.tooltip.sub')).toHaveLength(0);
+});
+
+test('深い層の用語説明ほど上に重なる', async () => {
+  await element('[data-act="milestones"]').click();
+  await update();
+  for (const selector of [
+    '#milestones [data-term="graham"]',
+    '#tooltip [data-term="hexation"]',
+    '.tooltip.sub [data-term="pentation"]',
+  ]) {
+    await hoverTerm(selector);
+  }
+  const layers = Array.from(fixture.querySelectorAll<HTMLElement>('.tooltip'));
+  expect(layers).toHaveLength(3);
+  expect(layers[2].textContent).toContain('テトレーションのくり返し');
+  for (const [i, layer] of layers.entries()) {
+    const rect = layer.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    expect(layers.findIndex((el) => el.contains(hit))).toBeGreaterThanOrEqual(i);
+  }
+});
