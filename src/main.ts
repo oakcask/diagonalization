@@ -46,6 +46,8 @@ import { DEFAULT_TREE, TREES } from './core/trees';
 import { guideOn, setGuide } from './guide';
 import { finishLoading, prepare } from './loading';
 import { ascendLine, collapseLine, LogPanel, layerLine, rebottleLine, stageLine } from './log';
+import { QualityGovernor } from './render/governor';
+import { LOWEST_QUALITY } from './render/quality';
 import { bottleThumb } from './render/thumb';
 import { cellCenter, GameView } from './render/view';
 import { TechPanel } from './techui';
@@ -614,9 +616,12 @@ function dockSpots(): DockSpot[] {
 }
 
 let last = performance.now();
+const qualityGovernor = new QualityGovernor(LOWEST_QUALITY);
 function loop(now: number) {
-  const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
+  const frameMs = now - last;
+  const dt = Math.max(0, Math.min(0.1, frameMs / 1000));
   last = now;
+  view.setQuality(qualityGovernor.observe(frameMs));
   if (s) {
     const running = !peek && !simulationSuspended && !paused && s.status === 'play';
     if (running) {
@@ -693,6 +698,7 @@ if (import.meta.env.DEV)
       return d;
     },
     view,
+    qualityGovernor,
     events: (evs: GameEvent[]) => handleEvents(evs),
     place: (t: string, q: number, r: number, rot = 0, b: number | null = null, mirror = false) =>
       place(s, t as never, { q, r }, pose(rot, mirror), b),

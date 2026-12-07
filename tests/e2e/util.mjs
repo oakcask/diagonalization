@@ -22,7 +22,10 @@ export function finish() {
 export async function waitForBuildingVisuals(page) {
   await page.waitForFunction(() => {
     const { s, view } = window.game;
-    return s.buildings.every((building) => view.buildingVisualsById.has(building.id));
+    return (
+      view.terrain === s.terrain &&
+      s.buildings.every((building) => view.buildingVisualsById.has(building.id))
+    );
   });
 }
 
