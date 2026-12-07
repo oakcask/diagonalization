@@ -35,5 +35,8 @@ test('タイトルのシード・ガイド設定と研究パネルの操作が�
   await expect(page.locator('#tech .tech-body')).toBeHidden();
   await page.keyboard.press('t');
   await expect(page.locator('#tech .tech-body')).toBeVisible();
+  await page.locator('[data-act="milestones"]').click();
+  await page.locator('#milestones [data-term="googolplex"]').first().hover();
+  await expect(page.locator('#tooltip')).toContainText('10^10^100');
   expect(errors).toEqual([]);
 });

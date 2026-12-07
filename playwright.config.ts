@@ -8,7 +8,7 @@ export default defineConfig({
   testMatch: '**/*.spec.mjs',
   fullyParallel: false,
   workers: 1,
-  reporter: 'list',
+  reporter: [['list'], ['json', { outputFile: 'test-results/e2e-report.json' }]],
   timeout: SWIFTSHADER_RENDER_TIMEOUT_MS,
   use: {
     baseURL: 'http://127.0.0.1:5180',

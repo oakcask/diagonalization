@@ -89,7 +89,7 @@ test('配置順・最優先への移動・選択・停止と撤去のキーボ�
   await expect(page.locator('#inspector')).toBeHidden();
 });
 
-test('ツールチップと配置', async ({ page }, testInfo) => {
+test('ツールチップと配置', async ({ page }) => {
   const [id] = await populate(page, 1);
   const progress = page.locator(`#build [data-prog="${id}"]`);
   await progress.hover();
@@ -110,7 +110,6 @@ test('ツールチップと配置', async ({ page }, testInfo) => {
   expect(panel.y + panel.height).toBeLessThanOrEqual(palette.y + palette.height);
   expect(panel.x + panel.width).toBeLessThanOrEqual(tech.x);
   expect(tools.y + tools.height).toBeLessThanOrEqual(panel.y);
-  await page.locator('#build').screenshot({ path: testInfo.outputPath('build.png') });
 });
 
 test('研究のないツリーでも表示する', async ({ page }) => {

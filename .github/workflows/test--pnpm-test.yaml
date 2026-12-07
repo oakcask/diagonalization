@@ -87,6 +87,14 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium
       - name: Run ${{ matrix.name }}
         run: ${{ matrix.command }}
+      - name: Upload E2E timing report
+        if: always() && matrix.name == 'e2e'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: playwright-e2e-report
+          path: test-results/e2e-report.json
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Upload UI test failure artifacts
         if: failure() && matrix.browser
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
