@@ -40,9 +40,11 @@ test('スロットを埋めた Pop がマスの上に人型で出て、異端と
   await expect
     .poll(async () => (await figures(page)).filter((f) => f.state > 0).length)
     .toBeGreaterThan(0);
+  await page.locator('[data-act="pause"]').click();
   await page.evaluate(() => {
     const p = window.game.s.pop;
-    p.hungry = p.hungry.map(() => 25);
+    p.fed = 0;
+    p.hungry = Array(p.count).fill(25);
   });
   await expect.poll(async () => (await figures(page)).some((f) => f.state === 2)).toBe(true);
 });
