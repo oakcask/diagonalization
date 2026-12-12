@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { describe, expect, it } from 'vitest';
 import { num, pow10, toNumber, ZERO } from '../src/core/big';
 import { GOOGOLPLEX, GRAHAM, pose } from '../src/core/defs';
+import { proseText } from '../src/core/expr';
 import { OMEGA } from '../src/core/law';
 import { lotteryOf, prizes, type RarityTier, rarityTier } from '../src/core/lottery';
 import {
@@ -296,24 +297,24 @@ describe('設備の表示', () => {
   it('1 にごく近い累乗は、今の値に対する倍率で表す', () => {
     const at = pow10(num(5.384e15));
     const d = (digits: number) => Math.log10(1 + digits / 5.384e15);
-    expect(rateLabel(2, 1.37654e-9 * Math.LOG10E, at)).toMatch(/^×10\^7,411,291 \/秒$/);
-    expect(rateLabel(2, -1.37654e-9 * Math.LOG10E, at)).toMatch(/^÷10\^7,411,291 \/秒$/);
-    expect(rateLabel(2, d(1e13), at)).toBe('×10^10^13.0 /秒');
-    expect(rateLabel(2, Math.log10(1.5), at)).toBe('^1.50 /秒');
-    expect(rateLabel(2, 1e-3, GRAHAM)).toMatch(/^\^1\.002/);
+    expect(proseText(rateLabel(2, 1.37654e-9 * Math.LOG10E, at))).toMatch(/^×10\^7,411,291 \/秒$/);
+    expect(proseText(rateLabel(2, -1.37654e-9 * Math.LOG10E, at))).toMatch(/^÷10\^7,411,291 \/秒$/);
+    expect(proseText(rateLabel(2, d(1e13), at))).toBe('×10^10^13.0 /秒');
+    expect(proseText(rateLabel(2, Math.log10(1.5), at))).toBe('^1.50 /秒');
+    expect(proseText(rateLabel(2, 1e-3, GRAHAM))).toMatch(/^\^1\.002/);
   });
   it('毎秒の変化がごく小さければ、1 進むのにかかる時間で表す', () => {
-    expect(rateLabel(0, 0.5, num(3))).toBe('+0.50 /秒');
-    expect(rateLabel(0, 1 / 30, num(3))).toBe('30秒ごとに +1');
-    expect(rateLabel(0, -1 / 90, num(3))).toBe('1.5分ごとに −1');
-    expect(rateLabel(1, 1 / (3 * 86400), num(3))).toBe('3日ごとに ×10');
-    expect(rateLabel(1, -1 / 7200, num(3))).toBe('2時間ごとに ÷10');
-    expect(rateLabel(2, 1e-9, GRAHAM)).toBe('32年ごとに ^10');
-    expect(rateLabel(3, 1 / 600, GRAHAM)).toBe('10分ごとに 塔 +1段');
-    expect(rateLabel(3, 2, GRAHAM)).toBe('塔 +2段 /秒');
-    expect(rateLabel(OMEGA, 1e-12, GRAHAM)).toBe('3.17e4年ごとに 矢印の入れ子 +1重');
+    expect(proseText(rateLabel(0, 0.5, num(3)))).toBe('+0.50 /秒');
+    expect(proseText(rateLabel(0, 1 / 30, num(3)))).toBe('30秒ごとに +1');
+    expect(proseText(rateLabel(0, -1 / 90, num(3)))).toBe('1.5分ごとに −1');
+    expect(proseText(rateLabel(1, 1 / (3 * 86400), num(3)))).toBe('3日ごとに ×10');
+    expect(proseText(rateLabel(1, -1 / 7200, num(3)))).toBe('2時間ごとに ÷10');
+    expect(proseText(rateLabel(2, 1e-9, GRAHAM))).toBe('32年ごとに ^10');
+    expect(proseText(rateLabel(3, 1 / 600, GRAHAM))).toBe('10分ごとに 塔 +1段');
+    expect(proseText(rateLabel(3, 2, GRAHAM))).toBe('塔 +2段 /秒');
+    expect(proseText(rateLabel(OMEGA, 1e-12, GRAHAM))).toBe('3.17e4年ごとに 矢印の入れ子 +1重');
     const at = pow10(num(5.384e15));
-    expect(rateLabel(2, Math.LOG10E / 3600 / 5.384e15, at)).toBe('1時間ごとに ×10');
+    expect(proseText(rateLabel(2, Math.LOG10E / 3600 / 5.384e15, at))).toBe('1時間ごとに ×10');
   });
   it('桁数の伸びを、流量の桁数と並べて出す', () => {
     const { s, x } = line();

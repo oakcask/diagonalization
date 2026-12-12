@@ -291,10 +291,12 @@ test('巨大数の用語をたどれ、説明への移動中と滞在中は閉�
   await element('[data-act="milestones"]').click();
   await update();
   await hoverTerm('#milestones [data-term="googolplex"]');
-  await expect.element(element('#tooltip')).toMatchTextContent(/10\^10\^100/);
+  const rendered = (selector: string) => expect.poll(() => fixture.querySelector(selector));
+  const tower = '#tooltip math[data-text="10^グーゴル = 10^10^100"]';
+  await rendered(`${tower} msup msup`).not.toBeNull();
   await hoverTerm('#tooltip [data-term="googol"]');
-  await expect.element(element('.tooltip.sub')).toMatchTextContent(/10¹⁰⁰/);
-  await expect.element(element('#tooltip')).toMatchTextContent(/10\^10\^100/);
+  await rendered('.tooltip.sub math[data-text="10¹⁰⁰"] msup').not.toBeNull();
+  await rendered(tower).not.toBeNull();
 
   const parent = query('#tooltip').getBoundingClientRect();
   const child = query('.tooltip.sub').getBoundingClientRect();

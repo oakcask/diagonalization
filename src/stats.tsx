@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { type Big, cmp, fmt, isPlain, log10, num, pow10, ZERO } from './core/big';
 import { type BType, DEFS, GENS, genRange, MAX_GEN, namedById, type PortDef } from './core/defs';
+import type { Prose } from './core/expr';
 import { portsOf } from './core/graph';
 import { describeLaw, lowestCoord, OMEGA } from './core/law';
 import {
@@ -100,6 +101,7 @@ import {
   tipText,
   withIcon,
 } from './html';
+import { fmtMath, proseNodes } from './math';
 
 export interface Stat {
   label: ReactNode;
@@ -118,9 +120,9 @@ function line(k: ReactNode, v: ReactNode, tone: Tone = ''): ReactNode {
     </div>
   );
 }
-const note = (text: string) => (
+const note = (text: Prose) => (
   <>
-    <div className="tr sub note">{text}</div>
+    <div className="tr sub note">{proseNodes(text)}</div>
   </>
 );
 const bad = (text: string) => (
@@ -201,24 +203,24 @@ function digitGainForSmallPowerChange(at: Big, d: number): Big | null {
   return pow10(num(y + Math.log10(x)));
 }
 
-export function rateLabel(j: number, d: number, at: Big): string {
+export function rateLabel(j: number, d: number, at: Big): Prose {
   const sign = d < 0 ? '−' : '+';
   if (j === 0) {
     if (isSlowRate(d)) return formatInterval(d, `${sign}1`);
-    return `${sign}${fmt(num(Math.abs(d)))} /秒`;
+    return `$${sign}${fmt(num(Math.abs(d)))}$ /秒`;
   }
   const times = d < 0 ? '÷' : '×';
   if (j === 1)
-    return slowFactor(d) ? formatInterval(d, `${times}10`) : `×${formatPowerOfTenFactor(d)} /秒`;
+    return slowFactor(d) ? formatInterval(d, `${times}10`) : `$×${formatPowerOfTenFactor(d)}$ /秒`;
   if (j === 2) {
     const gain = digitGainForSmallPowerChange(at, d);
     if (!gain)
       return slowFactor(d)
         ? formatInterval(d, `^${d < 0 ? '0.1' : '10'}`)
-        : `^${formatPowerOfTenFactor(d)} /秒`;
+        : `$^${formatPowerOfTenFactor(d)}$ /秒`;
     if (isPlain(gain) && slowFactor(gain.h)) return formatInterval(gain.h, `${times}10`);
     const n = isPlain(gain) ? formatPowerOfTenFactor(gain.h) : fmt(pow10(gain));
-    return `${times}${n} /秒`;
+    return `$${times}${n}$ /秒`;
   }
   const unit =
     j === 3
@@ -227,7 +229,7 @@ export function rateLabel(j: number, d: number, at: Big): string {
         ? (x: string) => `矢印の入れ子 ${x}重`
         : (x: string) => {
             const arrows = j - 1;
-            return `10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`} 高さ ${x}`;
+            return `$10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`}$ 高さ ${x}`;
           };
   return isSlowRate(d) ? formatInterval(d, unit(`${sign}1`)) : `${unit(signed(d))} /秒`;
 }
@@ -266,7 +268,7 @@ function dockText(s: GameState, d: Derived, b: Building): ReactNode {
   const bottle = k && s.bottles.find((x) => x.id === k.bottle.bottleId);
   if (bottle) {
     const note = k.live ? '' : !b.built || !k.bottle.built ? '（建設中）' : '（瓶を停止中）';
-    return `瓶 #${bottle.id} ${describeLaw(bottle.law)}${note}`;
+    return proseNodes(`瓶 #${bottle.id} ${describeLaw(bottle.law)}${note}`);
   }
   return bad(bottleAtDock(s, b) ? '瓶は別のリアクターが使用中' : '瓶がない（素通し）');
 }
@@ -308,7 +310,7 @@ function stateStat(s: GameState, d: Derived, b: Building): Stat {
   ]);
 }
 
-export function gapText(a: Big, b: Big): string {
+export function gapText(a: Big, b: Big): Prose {
   for (let j = 1; j <= OMEGA; j++) {
     const ya = plainPhi(j, a);
     const yb = plainPhi(j, b);
@@ -316,12 +318,12 @@ export function gapText(a: Big, b: Big): string {
     const x = yb - ya;
     if (j === 1 && x >= 100) continue;
     if (j === 2 && cmp(a, num(10)) <= 0) continue;
-    if (j === 1) return `×${fmt(pow10(num(x)))}`;
-    if (j === 2) return `^${fmt(pow10(num(x)))}`;
+    if (j === 1) return `$×${fmt(pow10(num(x)))}$`;
+    if (j === 2) return `$^${fmt(pow10(num(x)))}$`;
     if (j === 3) return `塔 +${sig(x)}段`;
     if (j >= OMEGA) return `矢印の入れ子 +${sig(x)}重`;
     const arrows = j - 1;
-    return `10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`} 高さ +${sig(x)}`;
+    return `$10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`}$ 高さ +${sig(x)}`;
   }
   return '比べられないほど大きい差';
 }
@@ -329,7 +331,7 @@ export function gapText(a: Big, b: Big): string {
 const MARKS = [0.25, 0.5, 0.75, 1];
 
 function markLines(at: (u: number) => Big, rated: number, u: number | null): ReactNode[] {
-  const unit = (x: Big) => withIcon('m', fmt(x));
+  const unit = (x: Big) => withIcon('m', fmtMath(x));
   const reached = (m: number) => u !== null && u >= m - 1e-9;
   return [
     line(
@@ -359,8 +361,8 @@ function shortLines(at: (u: number) => Big, v: Big, u: number): ReactNode[] {
   if (u >= 1) return [];
   if (isPlain(v) && v.h <= 0) return [line('足りない量', '物質が流れていない', 'bad')];
   const next = MARKS.find((m) => u < m - 1e-9) ?? 1;
-  const to = (m: number) => line(`${fmtPct(m)} まであと`, gapText(v, at(m)), 'bad');
-  const start = u <= 0 ? [line('動き出すまであと', gapText(v, at(0)), 'bad')] : [];
+  const to = (m: number) => line(`${fmtPct(m)} まであと`, proseNodes(gapText(v, at(m))), 'bad');
+  const start = u <= 0 ? [line('動き出すまであと', proseNodes(gapText(v, at(0))), 'bad')] : [];
   return [...start, to(next), ...(next < 1 ? [to(1)] : [])];
 }
 
@@ -372,17 +374,17 @@ function genScaleLines(gen: number): ReactNode[] {
   const prev =
     gen <= 1
       ? ''
-      : `${fmtPct(genFloorUtil(gen))} は ${fmt(GEN_FLOOR_INPUT)}。${start} は前の目標「${targetName(gen - 1)}」。`;
+      : `${fmtPct(genFloorUtil(gen))} は $${fmt(GEN_FLOOR_INPUT)}$。${start} は前の目標「${targetName(gen - 1)}」。`;
   const lines: ReactNode[] = [
     note(
-      `0% は ${fmt(genInputAt(gen, 0))}。${prev}100% は、そこから今の目標「${targetName(gen)}」までの ${span} の級`,
+      `0% は $${fmt(genInputAt(gen, 0))}$。${prev}100% は、そこから今の目標「${targetName(gen)}」までの ${span} の級`,
     ),
     note('間は値そのものではなく、桁数や塔の高さなどの級で測る'),
   ];
   if (gen < MAX_GEN)
     lines.push(
-      line(`次の世代の ${start}`, withIcon('m', fmt(genInputAt(gen + 1, GEN_START_UTIL)))),
-      line('次の世代の 100%', withIcon('m', fmt(genInputAt(gen + 1, 1)))),
+      line(`次の世代の ${start}`, withIcon('m', fmtMath(genInputAt(gen + 1, GEN_START_UTIL)))),
+      line('次の世代の 100%', withIcon('m', fmtMath(genInputAt(gen + 1, 1)))),
     );
   return lines;
 }
@@ -424,7 +426,11 @@ function powerStats(s: GameState, d: Derived, b: Building, nodeIndex: number): S
       value: util[1],
       lines: [
         ...(isGate && !d.linked ? [line('特異点との配線', 'つながっていない', 'bad')] : []),
-        line(isGate ? '届いている物質' : '今の入力', withIcon('m', fmt(v)), u < 1 ? 'bad' : 'good'),
+        line(
+          isGate ? '届いている物質' : '今の入力',
+          withIcon('m', fmtMath(v)),
+          u < 1 ? 'bad' : 'good',
+        ),
         ...shortLines(at, v, u),
         ...markLines(at, full, u),
         ...genScaleLines(s.gen),
@@ -440,8 +446,8 @@ function powerStats(s: GameState, d: Derived, b: Building, nodeIndex: number): S
         value: eff[1],
         lines: over
           ? [
-              line('定格に達する入力', withIcon('m', fmt(rated))),
-              line('今の入力は定格の', gapText(rated, v), 'bad'),
+              line('定格に達する入力', withIcon('m', fmtMath(rated))),
+              line('今の入力は定格の', proseNodes(gapText(rated, v)), 'bad'),
               note('超えた分は捨てられる。発散プリズムで分けると、ほかに回せる'),
             ]
           : [],
@@ -490,7 +496,7 @@ function readLimitStat(s: GameState, out: Big): Stat | null {
     label: '読み取りの上限',
     value: (
       <>
-        {withIcon('r', fmt(limit))}
+        {withIcon('r', fmtMath(limit))}
         {full ? <> {bad('達している')}</> : ''}
       </>
     ),
@@ -498,7 +504,7 @@ function readLimitStat(s: GameState, out: Big): Stat | null {
       line('読める級', sig(evalTerms(klass))),
       ...omitSingleLineBreakdown(termLines(klass)),
       ...idleLines(s, 'readClass'),
-      note('上限は 10 ↑^級 高さ（級 1 は 10 の「高さ」乗）'),
+      note('上限は $10↑^級 高さ$（級 1 は 10 の「高さ」乗）'),
       line('高さ', sig(evalTerms(statTerms(s, 'readDigits')))),
       ...omitSingleLineBreakdown(termLines(statTerms(s, 'readDigits'))),
       ...idleLines(s, 'readDigits'),
@@ -541,7 +547,7 @@ function workStats(s: GameState, d: Derived, b: Building, nodeIndex: number): St
       '回数',
       <>
         {'入力 2 '}
-        {withIcon('r', fmt(inputs[2]))}
+        {withIcon('r', fmtMath(inputs[2]))}
       </>,
     );
   else if (b.type === 'iterator') {
@@ -557,15 +563,15 @@ function workStats(s: GameState, d: Derived, b: Building, nodeIndex: number): St
   if (b.type === 'diag')
     add(
       '段上げ m',
-      node.hasCountInput ? withIcon('r', fmt(inputs[2])) : '未接続（瓶を1回だけ適用）',
+      node.hasCountInput ? withIcon('r', fmtMath(inputs[2])) : '未接続（瓶を1回だけ適用）',
     );
   if (node.cap != null && node.active && bottle) {
     const hit = mindex(outputs[1]) >= node.cap - 1e-6;
     const [lo, hi] = genRange(s.gen);
     add('出力の上限', hit ? bad('達している') : '余裕あり', [
       ...termLines(statTerms(s, 'readCap'), { pct: true }),
-      line('0% の値', withIcon('m', fmt(lo))),
-      line('100% の値', withIcon('m', fmt(hi))),
+      line('0% の値', withIcon('m', fmtMath(lo))),
+      line('100% の値', withIcon('m', fmtMath(hi))),
       note('カウントで回した出力は、世代の範囲のこの割合まで'),
     ]);
   }
@@ -577,7 +583,7 @@ function workStats(s: GameState, d: Derived, b: Building, nodeIndex: number): St
     const mine = d.accelAdd.get(b.id) ?? 0;
     const labor = laborTerms(s, b.type, d.labor.get(b.id));
     add('速さへの上乗せ', node.active ? `+${sig(mine)}` : bad('+0'), [
-      line('カウント', withIcon('r', fmt(inputs[0]))),
+      line('カウント', withIcon('r', fmtMath(inputs[0]))),
       note('log₁₀(1 + カウント)'),
       ...(labor.length
         ? termLines([
@@ -605,8 +611,8 @@ function outputLines(
 ): ReactNode[] {
   const node = d.graph.nodes[nodeIndex];
   const inputs = d.values.inputs[nodeIndex];
-  const m = (v: Big) => withIcon('m', fmt(v));
-  const r = (v: Big) => withIcon('r', fmt(v));
+  const m = (v: Big) => withIcon('m', fmtMath(v));
+  const r = (v: Big) => withIcon('r', fmtMath(v));
   if (b.type === 'well') {
     const used = d.graph.edges.filter((e) => e.from === nodeIndex).length;
     return used > 1
@@ -855,7 +861,7 @@ export function facilityStats(s: GameState, d: Derived, b: Building): Stat[] {
         </>
       ),
       value: isConnected ? (
-        withIcon(p.kind, fmt(v))
+        withIcon(p.kind, fmtMath(v))
       ) : cut ? (
         bad('閉鎖（流れが切れている）')
       ) : (
@@ -1069,7 +1075,7 @@ function flowEffect(s: GameState, d: Derived, b: Building): ReactNode {
         <>
           {f}
           {' を '}
-          {withIcon('r', node.hasCountInput ? fmt(inputs[2]) : node.count.toFixed(1))}
+          {withIcon('r', node.hasCountInput ? fmtMath(inputs[2]) : node.count.toFixed(1))}
           {' 回'}
         </>
       );
@@ -1079,7 +1085,7 @@ function flowEffect(s: GameState, d: Derived, b: Building): ReactNode {
         <>
           {f}
           {' を '}
-          {withIcon('r', fmt(inputs[2]))}
+          {withIcon('r', fmtMath(inputs[2]))}
           {' 段上げ'}
         </>
       ) : (
@@ -1091,14 +1097,14 @@ function flowEffect(s: GameState, d: Derived, b: Building): ReactNode {
       return (
         <>
           {'カウント '}
-          {withIcon('r', fmt(d.values.outputs[nodeIndex][1]))}
+          {withIcon('r', fmtMath(d.values.outputs[nodeIndex][1]))}
         </>
       );
     case 'digitcopy':
       return (
         <>
           {'カウント '}
-          {withIcon('r', fmt(d.values.outputs[nodeIndex][2]))}
+          {withIcon('r', fmtMath(d.values.outputs[nodeIndex][2]))}
         </>
       );
     default:
@@ -1111,7 +1117,7 @@ const GOOGOL = namedById('googol').value;
 export function matterTip(
   s: GameState,
   d: Derived,
-  growth: { label: ReactNode; title: string },
+  growth: { label: ReactNode; title: Prose },
   j: number | null,
 ): ReactNode {
   const rows: ReactNode[] = [
@@ -1119,7 +1125,7 @@ export function matterTip(
       {ICON.m}
       {' 具現化された物質'}
     </div>,
-    row('世界にある量', withIcon('m', fmt(d.matter))),
+    row('世界にある量', withIcon('m', fmtMath(d.matter))),
     row('生成速度（直近6秒）', growth.label),
     note(growth.title),
   ];
@@ -1129,7 +1135,8 @@ export function matterTip(
   const up = upstream(s, d, gate.id);
   if (!d.linked) rows.push(line('特異点から具現化装置までの配線', '途切れている', 'bad'));
   else {
-    if (cmp(d.gate, d.matter) < 0) rows.push(line('今の流量', withIcon('m', fmt(d.gate)), 'bad'));
+    if (cmp(d.gate, d.matter) < 0)
+      rows.push(line('今の流量', withIcon('m', fmtMath(d.gate)), 'bad'));
     rows.push(...growthRows(s, d, j));
   }
   if (d.shortage > 0)
@@ -1147,7 +1154,7 @@ export function matterTip(
     <div className="tn">速さを決めているもの</div>,
     row('特異点の湧き出し', withIcon('m', `+${d.linked ? wellRate(s) : 0} /秒`)),
     line(`第${s.gen}世代`, `${wellRate(s)} /秒`),
-    line('今の累計', withIcon('m', fmt(num(s.wellCount)))),
+    line('今の累計', withIcon('m', fmtMath(num(s.wellCount)))),
   );
   if (!d.linked) rows.push(line('配線が途切れている', '×0', 'bad'));
   if (used > 1) rows.push(line('口で等分', `÷${used}`, 'bad'));
@@ -1205,7 +1212,7 @@ export function matterTip(
         row(
           '読み取りの上限',
           <>
-            {withIcon('r', fmt(limit))}
+            {withIcon('r', fmtMath(limit))}
             {over ? <> {bad('達している')}</> : ''}
           </>,
         ),
@@ -1238,13 +1245,15 @@ function growthRows(s: GameState, d: Derived, j: number | null): ReactNode[] {
   const coord = j ?? (cmp(d.gate, GOOGOL) < 0 ? 0 : lowestCoord(d.gate, 1));
   const g = growthParts(s, d, coord);
   if (!g) return [];
-  const rows: ReactNode[] = [row('流量の伸び（今後1秒）', rateLabel(coord, g.total, d.gate))];
+  const rows: ReactNode[] = [
+    row('流量の伸び（今後1秒）', proseNodes(rateLabel(coord, g.total, d.gate))),
+  ];
   const gain = coord === 2 ? digitGainForSmallPowerChange(d.gate, g.total) : null;
   if (gain)
     rows.push(
       line(
         '桁数の伸び',
-        `${g.total < 0 ? '−' : '+'}${fmt(gain)} 桁（全 ${fmt(log10(d.gate))} 桁）`,
+        proseNodes(`$${g.total < 0 ? '−' : '+'}${fmt(gain)}$ 桁（全 $${fmt(log10(d.gate))}$ 桁）`),
       ),
     );
   const sum = g.parts.reduce((a, p) => a + p.d, 0);
@@ -1261,13 +1270,19 @@ function growthRows(s: GameState, d: Derived, j: number | null): ReactNode[] {
     rows.push(
       line(
         name(p),
-        p.tiny ? '測れないほど小さい' : `${rateLabel(coord, p.d, d.gate)}${share(p.d)}`,
+        p.tiny ? '測れないほど小さい' : proseNodes(`${rateLabel(coord, p.d, d.gate)}${share(p.d)}`),
         tone(p.d),
       ),
     );
   const rest = g.total - sum;
   if (g.parts.length > 1 && Math.abs(rest) > Math.abs(g.total) * 0.01)
-    rows.push(line('同時に進む分', `${rateLabel(coord, rest, d.gate)}${share(rest)}`, tone(rest)));
+    rows.push(
+      line(
+        '同時に進む分',
+        proseNodes(`${rateLabel(coord, rest, d.gate)}${share(rest)}`),
+        tone(rest),
+      ),
+    );
   return rows;
 }
 
