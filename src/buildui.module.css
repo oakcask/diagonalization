@@ -70,6 +70,7 @@
 }
 .progress {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 11px;
 }
 .promote {

@@ -1,5 +1,6 @@
 import { requireValue } from '../required';
 import { type Big, hyper, norm, num, pow10 } from './big';
+import type { Prose } from './expr';
 import { type Hex, type HexDir, mirrorHex, rotateHex, turn } from './hex';
 
 export type BType =
@@ -254,7 +255,7 @@ export interface Named {
   id: string;
   name: string;
   value: Big;
-  note: string;
+  note: Prose;
 }
 
 const tower = (h: number) => hyper(2, num(h));
@@ -267,49 +268,54 @@ export const GRAHAM: Big = { n: 63, k: 4, h: 2.4 };
 export const TREE3: Big = { n: 1e15, k: 0, h: 1e9 };
 
 export const NAMED: Named[] = [
-  { id: 'hyaku', name: '百', value: num(100), note: '10²' },
-  { id: 'man', name: '万', value: num(1e4), note: '10⁴' },
-  { id: 'oku', name: '億', value: num(1e8), note: '10⁸' },
-  { id: 'cho', name: '兆', value: norm(0, 1, 12), note: '10¹²' },
-  { id: 'kei', name: '京', value: norm(0, 1, 16), note: '10¹⁶' },
-  { id: 'goku', name: '極', value: norm(0, 1, 48), note: '10⁴⁸' },
-  { id: 'muryo', name: '無量大数', value: norm(0, 1, 68), note: '10⁶⁸' },
-  { id: 'universe', name: '観測可能な宇宙の原子数', value: norm(0, 1, 80), note: '≈10⁸⁰' },
-  { id: 'googol', name: 'グーゴル', value: GOOGOL, note: '10¹⁰⁰' },
-  { id: 'centillion', name: 'センティリオン', value: norm(0, 1, 303), note: '10³⁰³' },
-  { id: 'millillion', name: 'ミリリオン', value: norm(0, 1, 3003), note: '10³⁰⁰³' },
-  { id: 'micrillion', name: 'マイクリリオン', value: norm(0, 1, 3000003), note: '10³⁰⁰⁰⁰⁰³' },
+  { id: 'hyaku', name: '百', value: num(100), note: '$10²$' },
+  { id: 'man', name: '万', value: num(1e4), note: '$10⁴$' },
+  { id: 'oku', name: '億', value: num(1e8), note: '$10⁸$' },
+  { id: 'cho', name: '兆', value: norm(0, 1, 12), note: '$10¹²$' },
+  { id: 'kei', name: '京', value: norm(0, 1, 16), note: '$10¹⁶$' },
+  { id: 'goku', name: '極', value: norm(0, 1, 48), note: '$10⁴⁸$' },
+  { id: 'muryo', name: '無量大数', value: norm(0, 1, 68), note: '$10⁶⁸$' },
+  { id: 'universe', name: '観測可能な宇宙の原子数', value: norm(0, 1, 80), note: '$≈10⁸⁰$' },
+  { id: 'googol', name: 'グーゴル', value: GOOGOL, note: '$10¹⁰⁰$' },
+  { id: 'centillion', name: 'センティリオン', value: norm(0, 1, 303), note: '$10³⁰³$' },
+  { id: 'millillion', name: 'ミリリオン', value: norm(0, 1, 3003), note: '$10³⁰⁰³$' },
+  { id: 'micrillion', name: 'マイクリリオン', value: norm(0, 1, 3000003), note: '$10³⁰⁰⁰⁰⁰³$' },
   {
     id: 'mersenne',
     name: '最大の既知素数',
     value: norm(0, 1, 136279841 * Math.log10(2)),
-    note: '2¹³⁶²⁷⁹⁸⁴¹−1',
+    note: '$2¹³⁶²⁷⁹⁸⁴¹−1$',
   },
   {
     id: 'fukasetsu',
     name: '不可説不可説転',
     value: pow10(pow10(num(Math.log10(7) + 122 * Math.log10(2)))),
-    note: '10^(7×2¹²²)',
+    note: '$10^(7×2¹²²)$',
   },
   {
     id: 'mm127',
     name: 'MM₁₂₇',
     value: pow10(pow10(num(Math.log10(Math.log10(2)) + 127 * Math.log10(2)))),
-    note: '2^(2¹²⁷−1)−1',
+    note: '$2^(2¹²⁷−1)−1$',
   },
-  { id: 'googolplex', name: 'グーゴルプレックス', value: GOOGOLPLEX, note: '10^10^100' },
-  { id: 'skewes', name: 'スキューズ数', value: pow10(pow10(pow10(num(34)))), note: '10^10^10^34' },
+  { id: 'googolplex', name: 'グーゴルプレックス', value: GOOGOLPLEX, note: '$10^10^100$' },
+  {
+    id: 'skewes',
+    name: 'スキューズ数',
+    value: pow10(pow10(pow10(num(34)))),
+    note: '$10^10^10^34$',
+  },
   {
     id: 'googolplexplex',
     name: 'グーゴルプレックスプレックス',
     value: pow10(GOOGOLPLEX),
-    note: '10^10^10^100',
+    note: '$10^10^10^100$',
   },
   {
     id: 'skewes2',
     name: '第二スキューズ数',
     value: pow10(pow10(pow10(num(964)))),
-    note: '10^10^10^964',
+    note: '$10^10^10^964$',
   },
   { id: 'tet10', name: '10↑↑10', value: tower(10), note: '10 の 10 段の塔' },
   { id: 'tet100', name: '10↑↑100', value: tower(100), note: 'テトレーション' },
@@ -321,9 +327,9 @@ export const NAMED: Named[] = [
     id: 'arrowgoogol',
     name: 'グーゴル本の矢印',
     value: { n: 1, k: 1, h: 100 },
-    note: '10↑^(10¹⁰⁰)10',
+    note: '$10↑^(10¹⁰⁰)10$',
   },
-  { id: 'g2', name: 'g₂', value: G2, note: '矢印が g₁ 本' },
+  { id: 'g2', name: 'g₂', value: G2, note: '矢印が $g₁$ 本' },
   { id: 'g10', name: 'g₁₀', value: { n: 9, k: 4, h: 2.4 }, note: '矢印の入れ子 10 段' },
   { id: 'graham', name: 'グラハム数 g₆₄', value: GRAHAM, note: 'クリア' },
   { id: 'tree3', name: 'TREE(3)', value: TREE3, note: '届かない星' },

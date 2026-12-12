@@ -29,6 +29,7 @@ import {
   type Size,
   TREE3,
 } from './defs';
+import type { Prose } from './expr';
 import {
   canFlip,
   type EvaluationContext,
@@ -166,7 +167,7 @@ export interface GameEvent {
     | 'clear'
     | 'stage';
   text: string;
-  sub?: string;
+  sub?: Prose;
   bottle?: number;
   t: number;
 }

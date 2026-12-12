@@ -1,3 +1,4 @@
+import { proseText } from './core/expr';
 import { requireValue } from './required';
 import './style.css';
 import { BuildPanel } from './buildui';
@@ -381,7 +382,7 @@ function handleEvents(evs: GameEvent[]) {
   for (const e of evs) {
     if (e.kind === 'milestone') {
       ui.banner(e.text, e.sub);
-      log.push('milestone', `${e.text}（${e.sub}）に到達`);
+      log.push('milestone', `${e.text}（${proseText(e.sub ?? '')}）に到達`);
     } else if (e.kind === 'target') log.push('milestone', `${e.text} ― ${e.sub}`);
     else if (e.kind === 'ascend') {
       ui.banner(e.text, e.sub);

@@ -16,7 +16,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:component": "vitest run --config vitest.browser.config.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "font:math": "node tools/fonts/subset-math.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -32,9 +33,12 @@
     "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/browser-playwright": "^5.1.2",
+    "harfbuzzjs": "^1.6.4",
     "playwright": "^1.65.1",
+    "subset-font": "^2.10.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wawoff2": "^2.0.1"
   }
 }

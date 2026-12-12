@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-test('タイトルのシード・ガイド設定と研究パネルの操作がゲームに反映される', async ({ page }) => {
+test('タイトルのシード・ガイド設定と研究パネルの操作がゲームに反映される', async ({
+  page,
+}, testInfo) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => {
@@ -37,6 +39,23 @@ test('タイトルのシード・ガイド設定と研究パネルの操作が�
   await expect(page.locator('#tech .tech-body')).toBeVisible();
   await page.locator('[data-act="milestones"]').click();
   await page.locator('#milestones [data-term="googolplex"]').first().hover();
-  await expect(page.locator('#tooltip')).toContainText('10^10^100');
+  const powerTower = page
+    .locator('#tooltip math[data-text="10^グーゴル = 10^10^100"] > msup')
+    .last();
+  await expect(powerTower.locator('msup')).toBeVisible();
+  const bottoms = await Promise.all(
+    [':scope > mn', ':scope > msup > mn >> nth=0', ':scope > msup > mn >> nth=1'].map(
+      async (selector) => {
+        const box = await powerTower.locator(selector).boundingBox();
+        return box.y + box.height;
+      },
+    ),
+  );
+  expect(bottoms[1]).toBeLessThan(bottoms[0]);
+  expect(bottoms[2]).toBeLessThan(bottoms[1]);
+  await testInfo.attach('googolplex-tooltip', {
+    body: await page.locator('#tooltip').screenshot(),
+    contentType: 'image/png',
+  });
   expect(errors).toEqual([]);
 });
