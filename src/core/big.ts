@@ -1,3 +1,5 @@
+import { type Formula, formula } from './expr';
+
 export interface Big {
   n: number;
   k: number;
@@ -253,6 +255,9 @@ export function strength(a: Big): string {
   if (a.k === 1) return 'f₂';
   return 'f₁';
 }
+
+export const fmtFormula = (a: Big): Formula => formula(fmt(a));
+export const strengthFormula = (a: Big): Formula => formula(strength(a));
 
 export function toNumber(a: Big): number {
   if (isPlain(a)) return a.h;

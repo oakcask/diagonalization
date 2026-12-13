@@ -1,4 +1,5 @@
 import { type Big, cmp, fmt, gte, isPlain, log10, mulNum, norm, num, pow10 } from './big';
+import type { Prose } from './expr';
 
 const YEAR = 365.25 * 86400;
 
@@ -19,8 +20,8 @@ const UNITS: { name: string; years: Big }[] = [
 const RECURRENCE = pow10(pow10(num(120)));
 
 export interface Wait {
-  text: string;
-  years?: string;
+  text: Prose;
+  years?: Prose;
 }
 
 const count = (x: number) => String(Number(Math.max(1, x).toFixed(2)));
@@ -38,12 +39,12 @@ export function fmtWait(sec: Big): Wait {
   }
   let y = mulNum(sec, 1 / YEAR);
   if (cmp(y, num(1)) < 0) y = num(1);
-  const years = `約 ${fmt(y)} 年`;
+  const years = `約 $${fmt(y)}$ 年`;
   if (gte(y, RECURRENCE)) return { text: 'ポアンカレ回帰時間より長い', years };
   let unit: (typeof UNITS)[number] | undefined;
   for (const u of UNITS) if (gte(y, u.years)) unit = u;
   if (!unit) return { text: years };
   const ly = log10(y);
   const ratio = isPlain(ly) ? norm(0, 1, ly.h - log10(unit.years).h) : y;
-  return { text: `${unit.name} ×${fmt(ratio)}`, years };
+  return { text: `${unit.name} $×${fmt(ratio)}$`, years };
 }

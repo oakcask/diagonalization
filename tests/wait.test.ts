@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { type Big, hyper, mulNum, norm, num, pow10 } from '../src/core/big';
-import { fmtWait } from '../src/core/wait';
+import { proseText } from '../src/core/expr';
+import { fmtWait, type Wait } from '../src/core/wait';
 
-const years = (y: Big) => fmtWait(mulNum(y, 365.25 * 86400));
+const shown = (w: Wait) => ({
+  text: proseText(w.text),
+  ...(w.years ? { years: proseText(w.years) } : {}),
+});
+const years = (y: Big) => shown(fmtWait(mulNum(y, 365.25 * 86400)));
 const e = (x: number) => pow10(num(x));
 
 describe('fmtWait', () => {
   it('rolls over to the next unit below a year', () => {
-    const t = (s: number) => fmtWait(num(s)).text;
+    const t = (s: number) => shown(fmtWait(num(s))).text;
     expect(t(0)).toBe('約 1 秒');
     expect(t(59)).toBe('約 59 秒');
     expect(t(59.5)).toBe('約 1 分');

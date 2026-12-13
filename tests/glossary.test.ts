@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { NAMED } from '../src/core/defs';
 import { GLOSSARY, glossaryContent, termify } from '../src/glossary';
+import { proseNodes } from '../src/math';
 import { markup } from './react-markup';
 
 const terms = (node: Parameters<typeof markup>[0]) =>
@@ -18,10 +19,9 @@ describe('termify', () => {
       ['googolplex', 'グーゴルプレックス'],
       ['googol', 'グーゴル'],
     ]);
-    expect(terms(termify('10↑↑↑↑2.40 ・ 10↑^5 2.00 ・ f₂∘f₂'))).toEqual([
+    expect(terms(termify('10↑↑↑↑2.40 ・ 10↑^5 2.00'))).toEqual([
       ['hexation', '↑↑↑↑'],
       ['arrows', '↑^'],
-      ['fgh', 'f₂∘f₂'],
     ]);
   });
 
@@ -35,9 +35,15 @@ describe('termify', () => {
   });
 
   it('does not mistake subscripts inside words for terms', () => {
-    expect(terms(termify('log₁₀(1 + カウント) ・ g₆₄ ・ (f₃)'))).toEqual([
-      ['graham', 'g₆₄'],
-      ['fgh', 'f₃'],
+    expect(terms(termify('log₁₀(1 + カウント) ・ g₆₄'))).toEqual([['graham', 'g₆₄']]);
+  });
+
+  it('links terms inside formulas from their structure', () => {
+    const html = markup(proseNodes('バッジ $f₂∘f₂$ と $10↑^5 2.00$'));
+    expect(html.match(/data-term="\w+"/g)).toEqual([
+      'data-term="fgh"',
+      'data-term="fgh"',
+      'data-term="arrows"',
     ]);
   });
 

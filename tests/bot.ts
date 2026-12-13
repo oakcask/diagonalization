@@ -1,5 +1,6 @@
 import { fmt } from '../src/core/big';
 import { type BType, DEFS, pose } from '../src/core/defs';
+import { proseText } from '../src/core/expr';
 import { type Hex, hexKey } from '../src/core/hex';
 import { describeLaw } from '../src/core/law';
 import {
@@ -277,7 +278,7 @@ export function playthrough(seed = 1, verbose = true, layout: Layouter = strip) 
     total += w.t;
     const b = ascend(s);
     say(
-      `   bottle #${b.id}: ${describeLaw(b.law)} size=${b.size} upkeep=${b.upkeep.toFixed(1)} build=${b.build.toFixed(0)} power=${b.power.toFixed(1)} gate=${fmt(w.d.gate)}`,
+      `   bottle #${b.id}: ${proseText(describeLaw(b.law))} size=${b.size} upkeep=${b.upkeep.toFixed(1)} build=${b.build.toFixed(0)} power=${b.power.toFixed(1)} gate=${fmt(w.d.gate)}`,
     );
   }
   say(`total ${(total / 60).toFixed(1)} min, status=${s.status}, max=${fmt(s.maxValue)}`);

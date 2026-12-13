@@ -1,5 +1,5 @@
 import { type CSSProperties, Fragment, type ReactNode } from 'react';
-import { type Big, cmp, fmt, isPlain, num, strength, toNumber } from './core/big';
+import { type Big, cmp, isPlain, num, strength, toNumber } from './core/big';
 import {
   BREAKTHROUGHS,
   type BType,
@@ -10,6 +10,8 @@ import {
   type Named,
   namedById,
 } from './core/defs';
+import type { Prose } from './core/expr';
+import { proseText } from './core/expr';
 import { canFlip, portsOf } from './core/graph';
 import { type Hex, hexKey } from './core/hex';
 import { describeLaw, lawClass, lowestCoord, phi } from './core/law';
@@ -48,6 +50,7 @@ import {
   tipText,
   withIcon,
 } from './html';
+import { fmtMath, math, proseNodes, strengthMath } from './math';
 import { Mounts } from './react-ui';
 import { requireValue } from './required';
 import {
@@ -109,12 +112,12 @@ const tipKey = (label: string, ...keys: string[]) =>
       ))}
     </>,
   );
-const tipDef = (name: string, en: string, desc: string, extra: ReactNode = null) =>
+const tipDef = (name: string, en: string, desc: Prose, extra: ReactNode = null) =>
   tipAttr(
     <>
       <div className="tn">{name}</div>
       {en ? <div className="te">{en}</div> : ''}
-      <div className="td">{desc}</div>
+      <div className="td">{proseNodes(desc)}</div>
       {extra}
     </>,
   );
@@ -194,7 +197,10 @@ export function fmtTime(sec: number): string {
 
 export function queueEta(sec: number): { text: string; tip?: string } {
   const f = fmtWait(num(Math.max(0, sec)));
-  return { text: `すべて終わるまで ${f.text}`, tip: f.years };
+  return {
+    text: `すべて終わるまで ${proseText(f.text)}`,
+    tip: f.years && proseText(f.years),
+  };
 }
 
 function nextMilestone(s: GameState) {
@@ -438,7 +444,14 @@ export class UI {
         </small>
       </>
     );
-    const law = b ? ` ・ ${lawClass(b.law)}：${describeLaw(b.law)}` : '';
+    const law = b ? (
+      <>
+        {` ・ ${lawClass(b.law)}：`}
+        {proseNodes(describeLaw(b.law))}
+      </>
+    ) : (
+      ''
+    );
     this.mounts.render(
       el,
       <>
@@ -525,7 +538,7 @@ export class UI {
             <span className="badge">{growth.label}</span>
           </div>
 
-          <div className="val">{fmt(d.matter)}</div>
+          <div className="val">{fmtMath(d.matter)}</div>
 
           <div className="lab">
             {burn ?? (
@@ -539,7 +552,7 @@ export class UI {
                   </>
                 )}
                 {'最大 '}
-                {fmt(s.maxValue)}
+                {fmtMath(s.maxValue)}
               </>
             )}
           </div>
@@ -576,7 +589,8 @@ export class UI {
         </div>
 
         <div className="val">
-          <span className="dim">次 ▸</span> {next.name} <span className="badge">{next.note}</span>
+          <span className="dim">次 ▸</span> {next.name}{' '}
+          <span className="badge">{proseNodes(next.note)}</span>
         </div>
       </>,
     );
@@ -720,7 +734,7 @@ export class UI {
   rate: Pace | null = null;
   stuck = false;
   rewinding = false;
-  growth(s: GameState, d: Derived): { label: string; title: string } {
+  growth(s: GameState, d: Derived): { label: ReactNode; title: Prose } {
     this.meter.record(s, d);
     const sm = this.meter.samples;
     this.rate = null;
@@ -733,14 +747,15 @@ export class UI {
       const j = cmp(first.v, GOOGOL) < 0 ? 0 : lowestCoord(first.v, 1);
       const at = (v: Big) => (j === 0 ? toNumber(v) : (plainPhi(j, v) ?? 0));
       return {
-        label: rateLabel(j, (at(end.v) - at(first.v)) / (end.t - first.t), end.v),
+        label: proseNodes(rateLabel(j, (at(end.v) - at(first.v)) / (end.t - first.t), end.v)),
         title: '反物質の不足で燃える量が、増える量を上回っています',
       };
     }
     if (!d.linked)
       return { label: '停止', title: '配線がつながっていないので、具現化装置が止まっています' };
     const span = this.meter.span();
-    if (!span) return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
+    if (!span)
+      return { label: strengthMath(d.matter), title: '値の大きさから見た急成長階層での目安' };
     const [a, , c] = span;
     this.stuck = cmp(c.v, a.v) <= 0;
     if (this.stuck)
@@ -752,8 +767,8 @@ export class UI {
       const rate = (toNumber(c.v) - toNumber(a.v)) / (c.t - a.t);
       this.rate = { j: 0, d: rate, a: rate };
       return {
-        label: rateLabel(0, rate, c.v),
-        title: `毎秒の増分（値の大きさの目安 ${strength(d.matter)}）`,
+        label: proseNodes(rateLabel(0, rate, c.v)),
+        title: `毎秒の増分（値の大きさの目安 $${strength(d.matter)}$）`,
       };
     }
     const clock = s.wellCount / wellRate(s) - (s.time - c.t);
@@ -762,11 +777,11 @@ export class UI {
       const { j, d: rate } = this.rate;
       const growthClass = lawClass({ kind: 'shift', j, d: rate });
       return {
-        label: rateLabel(j, rate, c.v),
-        title: `増え方：${growthClass}級（値の大きさの目安 ${strength(d.matter)}）`,
+        label: proseNodes(rateLabel(j, rate, c.v)),
+        title: `増え方：${growthClass}級（値の大きさの目安 $${strength(d.matter)}$）`,
       };
     }
-    return { label: strength(d.matter), title: '値の大きさから見た急成長階層での目安' };
+    return { label: strengthMath(d.matter), title: '値の大きさから見た急成長階層での目安' };
   }
 
   eta(d: Derived, next: Named): ReactNode {
@@ -781,12 +796,12 @@ export class UI {
         ''
       );
     const tip = f.years
-      ? tipText(f.text === f.years ? f.text : `${f.text}（${f.years}）`)
-      : { ...tipText(f.text), 'data-tip-clipped': '' };
+      ? tipText(proseNodes(f.text === f.years ? f.text : `${f.text}（${f.years}）`))
+      : { ...tipText(proseNodes(f.text)), 'data-tip-clipped': '' };
     return (
       <span className="wait" {...tip}>
         {'・ 見込み '}
-        {f.text}
+        {proseNodes(f.text)}
       </span>
     );
   }
@@ -815,7 +830,7 @@ export class UI {
       else {
         const f: Wait = this.waitText(d.matter, n.value) ?? { text: '―' };
         wait = f.text;
-        if (f.years) tip = tipText(f.years);
+        if (f.years) tip = tipText(proseNodes(f.years));
       }
       const classNames = [
         reached ? 'reached' : '',
@@ -826,7 +841,7 @@ export class UI {
         <div key={n.id} className={`ms-row ${classNames}`}>
           <span className="ic">{reached ? '✓' : n === next ? '▸' : '・'}</span>
           <span className="nm">
-            {n.name} <span className="note">{n.note}</span>
+            {n.name} <span className="note">{proseNodes(n.note)}</span>
             {tag ? (
               <>
                 {' '}
@@ -836,8 +851,11 @@ export class UI {
               ''
             )}
           </span>
-          <span className="wait" {...(tip ?? { ...tipText(wait), 'data-tip-clipped': '' })}>
-            {wait}
+          <span
+            className="wait"
+            {...(tip ?? { ...tipText(proseNodes(wait)), 'data-tip-clipped': '' })}
+          >
+            {proseNodes(wait)}
           </span>
         </div>
       );
@@ -1050,7 +1068,7 @@ export class UI {
           </span>
           <span className="key"></span>
           <span className="cost">
-            {lawClass(b.law)}：{describeLaw(b.law)}
+            {lawClass(b.law)}：{proseNodes(describeLaw(b.law))}
             {cost}
           </span>
         </button>
@@ -1156,8 +1174,8 @@ export class UI {
           {b.type === 'diag' && (
             <>
               <br />
-              カウント m を入れると、瓶の増え方を m 段持ち上げる。m
-              が巨大なら矢印の本数そのものが巨大数になる（f_ω）。
+              カウント {math('m')} を入れると、瓶の増え方を {math('m')} 段持ち上げる。
+              {math('m')} が巨大なら矢印の本数そのものが巨大数になる（{math('f_ω')}）。
             </>
           )}
         </div>
@@ -1334,13 +1352,13 @@ export class UI {
   }
 
   bannerId = 0;
-  banner(title: string, sub = '') {
+  banner(title: string, sub: Prose = '') {
     const b = $('banner');
     this.mounts.render(
       b,
       <div key={++this.bannerId} className="b">
         <div className="t">{title}</div>
-        <div className="s">{sub}</div>
+        <div className="s">{proseNodes(sub)}</div>
       </div>,
       { terms: false },
     );
@@ -1460,7 +1478,7 @@ export function tooltipContent(s: GameState, d: Derived, cell: Hex): ReactNode {
           cut ? (
             <span className="bad">瓶の閉じた口で切れている</span>
           ) : flow ? (
-            withIcon(p.kind, fmt(flow))
+            withIcon(p.kind, fmtMath(flow))
           ) : (
             <span style={{ color: 'var(--dim)' }}>なし</span>
           ),
@@ -1569,7 +1587,7 @@ function burnText(s: GameState, d: Derived): ReactNode {
   return (
     <>
       {'燃え尽きるまで '}
-      <b className="left">{left}</b>
+      <b className="left">{proseNodes(left)}</b>
       {cut}
     </>
   );
@@ -1691,7 +1709,7 @@ export function ascendContent(s: GameState, preview: Bottle, sub: boolean): Reac
           <tr>
             <th>この瓶の増え方</th>
             <td className="m">
-              {lawClass(preview.law)}：{describeLaw(preview.law)}
+              {lawClass(preview.law)}：{proseNodes(describeLaw(preview.law))}
             </td>
           </tr>
 
@@ -1723,7 +1741,7 @@ export function ascendContent(s: GameState, preview: Bottle, sub: boolean): Reac
             <tr>
               <th>次の大目標</th>
               <td>
-                {next.name}（{next.note}）
+                {next.name}（{proseNodes(next.note)}）
               </td>
             </tr>
           ) : (
@@ -1849,7 +1867,7 @@ export function resultContent(
       <div className="orb"></div>
       {cleared ? '到達' : '墓標'}
       <br />
-      {strength(s.maxValue)}
+      {strengthMath(s.maxValue)}
     </>
   );
   const lastJar =
@@ -1877,12 +1895,12 @@ export function resultContent(
 
       <p>到達した最大の数</p>
 
-      <div className="big">{fmt(s.maxValue)}</div>
+      <div className="big">{fmtMath(s.maxValue)}</div>
 
       <p>
         強さ：
         <span className="badge" style={{ fontSize: '14px' }}>
-          {strength(s.maxValue)}
+          {strengthMath(s.maxValue)}
         </span>
         {'　第'}
         {s.gen}
@@ -1911,7 +1929,7 @@ export function resultContent(
                   第{h.gen}
                   世代
                 </td>
-                <td className="m">{fmt(h.reached)}</td>
+                <td className="m">{fmtMath(h.reached)}</td>
                 <td className="m">{fmtTime(h.time)}</td>
               </tr>
             </>

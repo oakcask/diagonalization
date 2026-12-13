@@ -77,3 +77,11 @@ EVAL_MIRROR=1,2 pnpm test layout --disable-console-intercept
 Create the `EVAL_SAVE` directory before running. `EVAL_SMART=1` selects the `v2-upkeep` tree; a tree ID selects another tree. Terrain replay uses `EVAL_TREE` (default `v2-upkeep`). Fit evaluation retries unsuccessful layouts with wider search and more materializer candidates.
 
 With the development server running, capture screenshots using `node tests/e2e/shot.mjs <url> <outdir>` or world stages using `node tests/e2e/world.mjs <outdir>`.
+
+## Fonts
+
+Formulas are rendered as MathML in [Noto Sans Math](https://github.com/notofonts/math), © 2022 The Noto Project Authors, licensed under the [SIL Open Font License 1.1](public/fonts/noto-sans-math/OFL.txt). The game ships a subset generated from a pinned upstream revision; the source, hash and glyph ranges are in `tools/fonts/math-font.json`.
+
+```sh
+pnpm font:math  # Regenerate public/fonts/noto-sans-math/ after changing the ranges
+```

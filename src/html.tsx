@@ -1,8 +1,12 @@
 import { isValidElement, type ReactNode } from 'react';
+import type { Formula } from './core/expr';
+import { MathFormula } from './math';
 
 export function textOf(node: ReactNode): string {
   if (node == null || typeof node === 'boolean') return '';
   if (Array.isArray(node)) return node.map(textOf).join('');
+  if (isValidElement<{ formula: Formula }>(node) && node.type === MathFormula)
+    return node.props.formula.text;
   if (isValidElement<{ children?: ReactNode }>(node)) return textOf(node.props.children);
   return String(node);
 }

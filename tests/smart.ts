@@ -1,5 +1,6 @@
 import { fmt } from '../src/core/big';
 import { pose } from '../src/core/defs';
+import { proseText } from '../src/core/expr';
 import { type Hex, hexDist, hexKey, neighbors, parseHex } from '../src/core/hex';
 import { describeLaw, OMEGA } from '../src/core/law';
 import { lotteryOf, prizes } from '../src/core/lottery';
@@ -608,7 +609,7 @@ export function smartSearch(tree: TechTree, opt: SearchOpt = {}): Node[] {
           const s = structuredClone(a.end);
           const b = finish(s, drop);
           if (b.law.kind !== 'shift' || b.law.j < LAW_FLOOR[g - 1]) continue;
-          const bottle = `#${b.id} ${describeLaw(b.law)} power=${b.power.toFixed(1)} upkeep=${b.upkeep.toFixed(1)} build=${b.build.toFixed(0)}`;
+          const bottle = `#${b.id} ${proseText(describeLaw(b.law))} power=${b.power.toFixed(1)} upkeep=${b.upkeep.toFixed(1)} build=${b.build.toFixed(0)}`;
           next.push({
             s,
             total: node.total + a.r.ready,

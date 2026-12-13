@@ -13,6 +13,7 @@ import {
   type Pose,
   type Size,
 } from '../core/defs';
+import { proseText } from '../core/expr';
 import { portsOf } from '../core/graph';
 import { type Hex, hexAdd, hexKey, hexToXY, parseHex, turn, xyToHex } from '../core/hex';
 import {
@@ -564,7 +565,7 @@ export class GameView {
       g.add(new THREE.LineSegments(lg, lm));
       const { tex } = labelTexture(
         namedNumber.name,
-        namedNumber.note,
+        proseText(namedNumber.note),
         special ? '#ffd27a' : '#e8e0ff',
       );
       const labelMaterial = new THREE.SpriteMaterial({

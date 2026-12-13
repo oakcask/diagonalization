@@ -1,0 +1,37 @@
+{
+  "family": "Noto Sans Math",
+  "upstream": {
+    "repository": "https://github.com/google/fonts",
+    "commit": "dbd1ab6e65dc59bcda3ca8de9fd372f58f98e0af",
+    "font": {
+      "path": "ofl/notosansmath/NotoSansMath-Regular.ttf",
+      "sha256": "3f495fe933c06786e4d5f6d86b8ee70b6753a68ee3b9d87528726de0f6e2c47d"
+    },
+    "license": {
+      "path": "ofl/notosansmath/OFL.txt",
+      "sha256": "c9c63b8ed6cf76b2ce0c58b241acfc1195c2c928334c989c7047cbdac58773d9"
+    }
+  },
+  "output": "public/fonts/noto-sans-math",
+  "file": "NotoSansMath-Regular.subset.woff2",
+  "ranges": [
+    ["0020", "007E"],
+    ["00B7", "00B7"],
+    ["00D7", "00D7"],
+    ["0391", "03A9"],
+    ["03B1", "03C9"],
+    ["2026", "2026"],
+    ["2032", "2033"],
+    ["210E", "210E"],
+    ["2190", "2193"],
+    ["21A6", "21A6"],
+    ["2212", "2212"],
+    ["2218", "2218"],
+    ["221E", "221E"],
+    ["2248", "2248"],
+    ["2260", "2265"],
+    ["226A", "226B"],
+    ["1D434", "1D467"],
+    ["1D6E2", "1D71B"]
+  ]
+}

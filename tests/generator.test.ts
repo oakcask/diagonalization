@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mulNum, num, toNumber, ZERO } from '../src/core/big';
 import { DEFS, GENS, NAMED, namedById } from '../src/core/defs';
+import { proseText } from '../src/core/expr';
 import {
   GEN_START_UTIL,
   genEfficiency,
@@ -68,11 +69,13 @@ describe('対消滅炉の稼働率と効率', () => {
     }
   });
   it('足りない量', () => {
-    expect(gapText(num(100), num(800))).toBe('×8.00');
-    expect(gapText(namedById('googol').value, namedById('centillion').value)).toMatch(/^\^3\.03/);
+    expect(proseText(gapText(num(100), num(800)))).toBe('×8.00');
+    expect(proseText(gapText(namedById('googol').value, namedById('centillion').value))).toMatch(
+      /^\^3\.03/,
+    );
     const vs = [num(0.5), ...GENS.map((g) => namedById(g.target).value)];
     for (let i = 0; i + 1 < vs.length; i++)
-      expect(gapText(vs[i], vs[i + 1])).not.toMatch(/NaN|Infinity|undefined|-/);
+      expect(proseText(gapText(vs[i], vs[i + 1]))).not.toMatch(/NaN|Infinity|undefined|-/);
   });
   it('表示', () => {
     const rated = genRatedInput(1);

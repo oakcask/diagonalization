@@ -13,6 +13,29 @@
   --mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
+@font-face {
+  font-family: "Noto Sans Math";
+  src: url("/fonts/noto-sans-math/NotoSansMath-Regular.subset.woff2") format("woff2");
+  font-display: swap;
+}
+
+math {
+  font-family: "Noto Sans Math", math;
+}
+math mo:not([lspace]) {
+  font-size: 1.2em;
+}
+math :is(msup, msub) > :not(:first-child) {
+  font-size: max(0.75em, 9px);
+}
+math mn {
+  font-family: var(--math-digits, "Noto Sans Math"), "Noto Sans Math", math;
+  font-variant-numeric: tabular-nums;
+}
+math mtext {
+  font-family: var(--math-digits, "Noto Sans JP"), "Noto Sans JP", "Hiragino Sans", sans-serif;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -82,6 +105,7 @@ button {
 }
 .tb .val {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 14px;
   white-space: nowrap;
   overflow: hidden;
@@ -179,6 +203,7 @@ button {
 }
 .ms-row .note {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 10px;
   color: var(--dim);
 }
@@ -192,6 +217,7 @@ button {
 }
 .ms-row .wait {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 11px;
   color: var(--text);
   text-align: right;
@@ -243,6 +269,7 @@ button {
 .tb .prog-num b {
   color: var(--text);
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-weight: 400;
 }
 .gauge {
@@ -373,6 +400,7 @@ button {
 .badge {
   display: inline-block;
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 11px;
   padding: 0 6px;
   border-radius: 9px;
@@ -423,6 +451,7 @@ button {
 }
 .tb.burn .left {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 13px;
   letter-spacing: 0;
 }
@@ -512,6 +541,7 @@ button {
 }
 .tool .key {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 10px;
   color: var(--dim);
   border: 1px solid var(--line);
@@ -521,6 +551,7 @@ button {
 }
 .tool .cost {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 10.5px;
   color: var(--dim);
   grid-column: 2;
@@ -574,6 +605,7 @@ button {
 }
 #inspector .row .v {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   text-align: right;
   word-break: break-all;
 }
@@ -829,6 +861,7 @@ button {
   color: #d8ccff;
   margin-top: 6px;
   font-family: var(--mono);
+  --math-digits: var(--mono);
 }
 @keyframes bannerIn {
   0% {
@@ -907,6 +940,7 @@ button {
 }
 .card td.m {
   font-family: var(--mono);
+  --math-digits: var(--mono);
 }
 .choices {
   display: grid;
@@ -927,6 +961,7 @@ button {
 }
 .big {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 24px;
   color: var(--amber);
   text-shadow: 0 0 14px rgba(255, 179, 71, 0.6);
@@ -942,6 +977,7 @@ button {
 }
 #hint kbd {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -1010,6 +1046,7 @@ input.seed {
   border-radius: 6px;
   padding: 6px 8px;
   font-family: var(--mono);
+  --math-digits: var(--mono);
   width: 120px;
 }
 
@@ -1044,8 +1081,14 @@ input.seed {
   text-decoration: underline dotted color-mix(in srgb, currentColor 55%, transparent);
   text-underline-offset: 3px;
 }
+math .term {
+  border-bottom: 1px dotted color-mix(in srgb, currentColor 55%, transparent);
+}
 :is(#tooltip, .tooltip) .term {
   text-decoration-color: var(--violet);
+}
+:is(#tooltip, .tooltip) math .term {
+  border-bottom-color: var(--violet);
 }
 :is(#tooltip, .tooltip).place {
   display: grid;
@@ -1080,6 +1123,7 @@ input.seed {
 :is(#tooltip, .tooltip) kbd {
   display: inline-block;
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 10px;
   line-height: 1.5;
   color: var(--dim);
@@ -1136,6 +1180,7 @@ input.seed {
 }
 :is(#tooltip, .tooltip) .tr b {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-weight: 400;
   text-align: right;
   word-break: break-all;
@@ -1321,6 +1366,7 @@ input.seed {
 }
 #tech .m {
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 11px;
 }
 #tech [data-tech] {
@@ -1413,6 +1459,7 @@ input.seed {
   min-width: 4.6em;
   text-align: right;
   font-family: var(--mono);
+  --math-digits: var(--mono);
   font-size: 10.5px;
   color: var(--dim);
   opacity: 0.8;

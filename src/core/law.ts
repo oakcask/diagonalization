@@ -18,6 +18,7 @@ import {
   sub,
   ZERO,
 } from './big';
+import type { Prose } from './expr';
 
 export const OMEGA = KLIM + 1;
 
@@ -169,18 +170,18 @@ function sig(x: number): string {
   return x.toFixed(2).replace(/\.?0+$/, '');
 }
 
-export function describeLaw(law: Law): string {
-  if (law.kind === 'const') return `定数（${fmt(law.v)}）`;
+export function describeLaw(law: Law): Prose {
+  if (law.kind === 'const') return `定数（$${fmt(law.v)}$）`;
   const { j, d } = law;
   if (Math.abs(d) < 1e-9) return '素通し';
   if (j === 0) return `+${sig(d)}（加算）`;
   if (j === 1)
-    return d >= 0 ? `×${fmt(pow10(num(d)))}（乗算）` : `×${(10 ** d).toPrecision(3)}（縮小）`;
-  if (j === 2) return `^${fmt(pow10(num(d)))}（累乗）`;
-  if (j === 3) return `指数の塔 +${sig(d)}段（10↑↑）`;
-  if (j >= OMEGA) return `矢印の入れ子 +${sig(d)}重（f_ω級）`;
+    return d >= 0 ? `$×${fmt(pow10(num(d)))}$（乗算）` : `×${(10 ** d).toPrecision(3)}（縮小）`;
+  if (j === 2) return `$^${fmt(pow10(num(d)))}$（累乗）`;
+  if (j === 3) return `指数の塔 +${sig(d)}段（$10↑↑$）`;
+  if (j >= OMEGA) return `矢印の入れ子 +${sig(d)}重（$f_ω$級）`;
   const arrows = j - 1;
-  return `10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`} +${sig(d)}`;
+  return `$10${arrows <= 4 ? '↑'.repeat(arrows) : `↑^${arrows}`}$ +${sig(d)}`;
 }
 
 export function lawClass(law: Law): string {
